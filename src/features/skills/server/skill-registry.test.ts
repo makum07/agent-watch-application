@@ -12,8 +12,10 @@ import {
 import {
   createAnalysisCycle,
   deleteAnalysisCycle,
-  getSkillDetail,
   listAnalysisCycles,
+} from './skill-analysis-cycles';
+import {
+  getSkillDetail,
   listSkillExecutions,
   listSkillFeedbackIds,
   listSkills,

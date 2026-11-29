@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   listAnalysisCycles,
-  getSkillDetail,
   getNextCycleNumber,
   createAnalysisCycle,
+} from '@/features/skills/server/skill-analysis-cycles';
+import {
+  getSkillDetail,
   listSkillFeedbackIds,
 } from '@/features/skills/server/skill-registry';
 import {
   generateAnalysisPrompt,
   generatePromptPreview,
-  runSkillAnalysis,
-} from '@/features/skills/server/self-healing-controller';
+} from '@/features/skills/server/skill-analysis-prompt';
+import { runSkillAnalysis } from '@/features/skills/server/self-healing-controller';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';

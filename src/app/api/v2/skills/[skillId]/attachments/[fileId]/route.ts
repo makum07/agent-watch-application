@@ -3,7 +3,7 @@ import {
   getContextFile,
   getContextFileRawBuffer,
   deleteContextFile,
-} from '@/features/skills/server/skill-registry';
+} from '@/features/skills/server/skill-documents';
 import { toViewedDocument } from '@/features/skills/server/context-document-upload';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 

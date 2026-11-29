@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  getSkillDetail,
-  createContextFile,
-} from '@/features/skills/server/skill-registry';
+import { getSkillDetail } from '@/features/skills/server/skill-registry';
+import { createContextFile } from '@/features/skills/server/skill-documents';
 import {
   ContextUploadError,
   contextDocumentsDir,
