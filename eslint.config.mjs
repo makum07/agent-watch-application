@@ -14,6 +14,7 @@ const serverOnlyModules = [
   "@/lib/sources",
   "@/lib/session-cost",
   "@/lib/pricing/pricebank",
+  "@/config/env",
   "@/features/*/server/*",
   "../server/*",
 ];

@@ -5,9 +5,10 @@ import { WebSocketServer } from 'ws';
 import { initServices } from './src/lib/services/index';
 import { initWsServer } from './src/lib/websocket/ws-server';
 import { startThresholdMonitor } from './src/features/alerts/server/threshold-monitor';
+import { env } from './src/config/env';
 
-const dev = process.env.NODE_ENV !== 'production';
-const port = parseInt(process.env.PORT || '3456', 10);
+const dev = env.NODE_ENV !== 'production';
+const port = env.PORT;
 
 const app = next({ dev, port });
 const handle = app.getRequestHandler();

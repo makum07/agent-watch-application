@@ -16,6 +16,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { registerJob, unregisterJob, isJobCancelled, killProcessTree } from './job-control';
+import { env } from '@/config/env';
 
 export type ClaudePermissionOptions =
   // Read-only / analysis-only runs — no edits expected, so skip the
@@ -185,14 +186,13 @@ export function writePermissionHookSettings(
   filePrefix: string,
   cycleId: string,
 ): { settingsPath: string; cleanup: () => void } {
-  const port = String(process.env.PORT || 3000);
   const hookSettings = {
     hooks: {
       PreToolUse: [{
         matcher: 'Edit|Write',
         hooks: [{
           type: 'http',
-          url: `http://localhost:${port}/api/v2/hooks/permission`,
+          url: `http://localhost:${env.PORT}/api/v2/hooks/permission`,
           timeout: 600,
         }],
       }],

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import Script from 'next/script';
-import { TooltipProvider } from '@/components/ui/tooltip';
+import { AppProvider } from './provider';
 import { spaceGrotesk } from '@/lib/fonts';
 import './globals.css';
 import { cn } from "@/lib/utils";
@@ -35,7 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem('aw-theme')||'dark';document.documentElement.classList.toggle('dark',t==='dark');}catch(e){}` }}
         />
-        <TooltipProvider>{children}</TooltipProvider>
+        <AppProvider>{children}</AppProvider>
       </body>
     </html>
   );

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import { getSources } from '@/lib/sources';
+import { env } from '@/config/env';
 
 const dbs = new Map<string, Database.Database>();
 
@@ -21,7 +22,7 @@ export function getDatabase(sourceId?: string): Database.Database {
   const key = sourceId ?? 'default';
   if (dbs.has(key)) return dbs.get(key)!;
 
-  const baseDbPath = process.env.CLAUDE_DB_PATH || path.join(process.cwd(), 'data', 'agentwatch.db');
+  const baseDbPath = env.CLAUDE_DB_PATH || path.join(process.cwd(), 'data', 'agentwatch.db');
   const dbPath = sourceId && sourceId !== 'default'
     ? baseDbPath.replace(/\.db$/, `-${sourceId}.db`)
     : baseDbPath;

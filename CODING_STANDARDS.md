@@ -27,13 +27,28 @@ ESLint (`import/no-restricted-paths` in `eslint.config.mjs`) enforces the rules 
 - `src/components/shared/` never imports a feature.
 - A feature never imports from another feature. When a screen needs two features, compose them in the route: a page view next to the route (`src/app/home-client.tsx`) renders one feature and passes the other's components in as props (`SessionBrowser` takes `navbarRight` and `renderSourceSettings`). Shared UI takes feature content the same way: the navbar has a `search` slot instead of importing the session search. Each migrated feature gets its own zone in `eslint.config.mjs`.
 
-Inside a feature, use only the folders the feature needs: `api/` (fetch functions), `components/`, `hooks/`, `stores/`, `types/`, `utils/` and `server/` (code that runs only on the server). `src/features/sources/` is the reference example. Import files directly, by path. Index files that re-export a folder (barrel files) slow builds and hide dependencies.
+Inside a feature, use only the folders the feature needs: `api/` (see "Data fetching"), `components/`, `hooks/`, `stores/`, `types/`, `utils/` and `server/` (code that runs only on the server). `src/features/sources/` is the reference example. Import files directly, by path. Index files that re-export a folder (barrel files) slow builds and hide dependencies.
 
 Infrastructure that many features use stays shared in `src/lib/`, even when one feature seems to own its concept: `src/lib/sources.ts` resolves the active data source for every route handler, so it is not part of the `sources` feature.
 
+## Data fetching
+
+Client code calls AgentWatch's own routes the bulletproof-react way:
+
+- Every request goes through `api` in `src/lib/api-client.ts`. It throws an `ApiError` carrying the route's `{ error }` message and status.
+- A feature's `api/` folder has one file per endpoint, named for the operation: `get-sources.ts`, `create-source.ts`, `delete-source.ts`. A query file exports the fetcher (`getSources`), its query options (`getSourcesQueryOptions`) and a hook (`useSources`). A mutation file exports the fetcher, its zod input schema when it takes user input, and a hook (`useCreateSource`) that invalidates the queries it changes.
+- Components read server data through these hooks, never with `fetch` in an effect. Shared defaults (`staleTime: 0`, so live data refetches on every mount; no retries; no refetch on window focus) live in `src/lib/react-query.ts`; `src/app/provider.tsx` supplies the client.
+- Forms use react-hook-form with the mutation's zod schema.
+- When the server pushes a change over the WebSocket, invalidate the affected query instead of refetching by hand.
+
+## Configuration
+
+- Server settings come from `env` in `src/config/env.ts`, which validates them with zod at startup. Add a new setting to its schema and to `.env.local.example`; never read `process.env` directly for app settings.
+- Build page links with `paths` from `src/config/paths.ts`.
+
 ## Server and client
 
-- Code that touches the file system, SQLite, child processes or the WebSocket server is **server-only**: in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
+- Code that touches the file system, SQLite, child processes or the WebSocket server is **server-only**: `src/config/env.ts`; in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
 - Route handlers stay thin: read the request, call a service, and return `NextResponse.json`. Business logic belongs in a service, where it can be tested without HTTP.
 - A route handler reports failure as `{ error }` with a 4xx or 5xx status.
 

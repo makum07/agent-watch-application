@@ -1,5 +1,6 @@
 import path from 'path';
 import { getPreference, setPreference } from '@/lib/services/preferences';
+import { env } from '@/config/env';
 
 export interface SourceConfig {
   id: string;
@@ -11,7 +12,7 @@ export interface SourceConfig {
 // AGENTWATCH_SOURCES format: "Label:/mount/path,Label2:/mount/path2"
 // Colons in paths are fine because we split on the FIRST colon only.
 function getBaseSources(): SourceConfig[] {
-  const raw = process.env.AGENTWATCH_SOURCES;
+  const raw = env.AGENTWATCH_SOURCES;
   if (raw) {
     return raw.split(',').map(entry => {
       const colonIdx = entry.indexOf(':');
@@ -21,7 +22,7 @@ function getBaseSources(): SourceConfig[] {
     });
   }
   const home = process.env.HOME || process.env.USERPROFILE || '';
-  const claudeHome = process.env.CLAUDE_HOME || path.join(home, '.claude');
+  const claudeHome = env.CLAUDE_HOME || path.join(home, '.claude');
   return [{ id: 'default', label: 'Default', path: claudeHome }];
 }
 

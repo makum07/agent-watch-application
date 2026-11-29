@@ -20,6 +20,7 @@ import {
 import { translateStreamEvent, createStreamLogger, createCycleBroadcaster } from '@/lib/services/cli-stream-log';
 import { sanitizeClaudeCliModel } from '@/lib/claude-models';
 import { registerJob, unregisterJob, isJobCancelled, cancelJob } from '@/lib/services/job-control';
+import { env } from '@/config/env';
 
 interface DbFeedbackItem {
   id: string;
@@ -202,7 +203,7 @@ async function runClaudeResumeAsync(
   type WslCtx = { distro: string; wslCwd: string };
   let wslCtx: WslCtx | undefined;
   let sessionDb = db;
-  const rawSources = process.env.AGENTWATCH_SOURCES ?? '';
+  const rawSources = env.AGENTWATCH_SOURCES ?? '';
   if (rawSources) {
     for (const entry of rawSources.split(',')) {
       const ci = entry.indexOf(':');

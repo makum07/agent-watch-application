@@ -9,9 +9,10 @@ import { computeCostFromJsonl } from '@/lib/session-cost';
 import type { ThresholdAlert } from '@/types/events';
 import { fmtCost, fmtDuration, fmtTokens, stripTags } from '../utils/format';
 import { mapAlertRow } from './alert-store';
+import { env } from '@/config/env';
 
 const ACTIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
-const CHECK_INTERVAL_MS = parseInt(process.env.ALERT_CHECK_INTERVAL_MS || '120000', 10);
+const CHECK_INTERVAL_MS = env.ALERT_CHECK_INTERVAL_MS;
 
 function getThresholds() {
   const costThreshold = getPreference('alertCostThreshold');
@@ -275,7 +276,7 @@ async function sendConsolidatedTeamsNotification(sessions: BreachingSession[], c
   const webhook = getPreference('teamsWebhookUrl');
   if (!webhook) return;
 
-  const publicUrl = process.env.AGENTWATCH_PUBLIC_URL || `http://localhost:${process.env.PORT || 3456}`;
+  const publicUrl = env.AGENTWATCH_PUBLIC_URL || `http://localhost:${env.PORT}`;
   const now = new Date();
   const checkedAt = `${fmtDate(now)}  ${fmtTime(now)}`;
   const totalCost = sessions.reduce((s, x) => s + x.cost, 0);
