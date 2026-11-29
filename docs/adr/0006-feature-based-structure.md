@@ -1,0 +1,25 @@
+# Organise code by feature (bulletproof-react)
+
+Code is grouped by technical kind today (`components/`, `store/`, `hooks/`, `lib/services/`), so one feature such as feedback is spread over five folders, and nothing stops features depending on each other. We are moving to the [bulletproof-react](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md) layout: everything under `src/`, one folder per feature in `src/features/`, and dependencies that point one way (shared → features → app), enforced by ESLint. We chose it over a layer-based layout because most changes here are made one feature at a time, and it is the convention most React developers already know.
+
+## Consequences
+
+- Server code a feature owns (its services and route logic) moves into `src/features/<feature>/server/`. Infrastructure several features use (`lib/db`, `lib/parser`, the session ingester, the Claude Code CLI runner, pricing, the WebSocket server) stays shared in `src/lib/`.
+- The workspace's panes show several features side by side, so the workspace composes them in its route instead of importing them.
+
+## Migration
+
+One pull request per step, with the app running after each. Each feature step moves files only (no logic changes), updates imports, and adds an ESLint zone that stops other features importing it.
+
+1. Move `app/`, `components/`, `hooks/`, `lib/`, `store/` and `types/` under `src/`, and point the `@/*` path at `./src/*`.
+2. `sources`: data source switcher and settings (small; proves the pattern).
+3. `alerts`: threshold alerts page, threshold monitor.
+4. `sessions`: home page session list, search, pins, session history.
+5. `agents`: agent detail and its tabs.
+6. `session-analytics`: hierarchy, timeline, context flow, analytics, cost, cross-agent search, export.
+7. `execution-analysis`: the analysis panel, its store and the execution analyzer.
+8. `feedback`: feedback panel and store, improvements, edit approval.
+9. `skills`: skills dashboard, skill registry, skill analysis, self-healing, context documents.
+10. `workspace`: shell, panes, snapshots; last, because it composes the others.
+
+After the moves, split the files that exceed the size limit in `CODING_STANDARDS.md`, starting with `execution-analyzer.ts`, `feedback-panel.tsx` and `analysis-history.tsx`.
