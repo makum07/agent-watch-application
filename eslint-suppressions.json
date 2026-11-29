@@ -59,31 +59,13 @@
       "count": 1
     }
   },
-  "src/features/session-analytics/components/agent-execution-card.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/session-analytics/components/analytics-dashboard.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/features/session-analytics/components/cross-agent-search.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    },
     "react/no-unescaped-entities": {
       "count": 2
     }
   },
   "src/features/session-analytics/components/execution-timeline.tsx": {
     "react-hooks/purity": {
-      "count": 1
-    }
-  },
-  "src/features/session-analytics/components/session-artifacts-pane.tsx": {
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },

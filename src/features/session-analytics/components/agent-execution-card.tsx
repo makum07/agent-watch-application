@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   ChevronRight, ChevronDown, Clock, DollarSign, Wrench,
   MessageSquare, Users, AlertTriangle, Shield, List, Loader2,
@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { cn, formatDuration, formatCost, formatTokens } from '@/lib/utils';
 import type { AgentFacts, ToolTimelineEntry } from '@/types/analytics';
-import * as analyticsApi from '../api/session-analytics';
+import { useToolTimeline } from '../api/get-tool-timeline';
 
 interface AgentExecutionCardProps {
   agent: AgentFacts;
@@ -26,18 +26,15 @@ const statusConfig: Record<string, { color: string; bg: string; label: string }>
 
 export function AgentExecutionCard({ agent, sessionId, onAgentClick }: AgentExecutionCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const [toolTimeline, setToolTimeline] = useState<ToolTimelineEntry[] | null>(null);
-  const [timelineLoading, setTimelineLoading] = useState(false);
+  // Loaded the first time the card is expanded, then kept.
+  const timelineQuery = useToolTimeline({
+    sessionId,
+    agentId: agent.agentId,
+    queryConfig: { enabled: expanded, staleTime: Infinity },
+  });
+  const toolTimeline: ToolTimelineEntry[] | null = timelineQuery.data ?? null;
+  const timelineLoading = timelineQuery.isFetching;
   const sc = statusConfig[agent.status] || statusConfig.unknown;
-
-  useEffect(() => {
-    if (!expanded || toolTimeline !== null || timelineLoading) return;
-    setTimelineLoading(true);
-    analyticsApi.fetchToolTimeline(sessionId, agent.agentId)
-      .then(data => setToolTimeline(data))
-      .catch(() => setToolTimeline([]))
-      .finally(() => setTimelineLoading(false));
-  }, [expanded, sessionId, agent.agentId, toolTimeline, timelineLoading]);
 
   return (
     <div className="rounded-md border border-[var(--aw-bg-2)] bg-[var(--aw-bg-1)] overflow-hidden">

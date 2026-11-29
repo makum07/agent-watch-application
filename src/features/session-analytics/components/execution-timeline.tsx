@@ -9,7 +9,7 @@ import { formatDuration, formatTokens, cn } from '@/lib/utils';
 import { ZoomIn, ZoomOut, X, RotateCcw, Activity, Layers, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import type { Agent } from '@/types/session';
 import type { PaneTab, LayoutNode } from '@/types/workspace';
-import * as analyticsApi from '../api/session-analytics';
+import { useSessionArtifacts } from '../api/get-session-artifacts';
 
 const LABEL_WIDTH = 168;
 const ROW_HEIGHT = 32;
@@ -104,8 +104,9 @@ export function ExecutionTimeline({ sessionId, paneId, isSingleTab }: ExecutionT
   // New: view mode and markers
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showMarkers, setShowMarkers] = useState(true);
-  const [artifacts, setArtifacts] = useState<ArtifactMarker[]>([]);
-  const [markersLoaded, setMarkersLoaded] = useState(false);
+  // Artifact markers load only while markers are shown.
+  const markersQuery = useSessionArtifacts({ sessionId, queryConfig: { enabled: showMarkers } });
+  const artifacts: ArtifactMarker[] = useMemo(() => markersQuery.data ?? [], [markersQuery.data]);
 
   
 
@@ -119,13 +120,6 @@ export function ExecutionTimeline({ sessionId, paneId, isSingleTab }: ExecutionT
     return () => ro.disconnect();
   }, []);
 
-  // Fetch artifact markers lazily (only when markers are enabled)
-  useEffect(() => {
-    if (!showMarkers || markersLoaded) return;
-    analyticsApi.fetchSessionArtifacts(sessionId)
-      .then(rows => { setArtifacts(rows); setMarkersLoaded(true); })
-      .catch(() => setMarkersLoaded(true));
-  }, [sessionId, showMarkers, markersLoaded]);
 
   // Group artifacts by agent for quick lookup
   const artifactsByAgent = useMemo(() => {

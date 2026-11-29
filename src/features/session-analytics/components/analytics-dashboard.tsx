@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   Users, Zap, Clock, DollarSign, Gauge, BarChart3, Database,
   ChevronRight, Loader2, ArrowRight, Download,
@@ -12,7 +12,7 @@ import { useSessionStore } from '@/store/session-store';
 import { formatTokens, formatDuration, formatCost, cn } from '@/lib/utils';
 import { getAgentDisplay } from '@/lib/agent-display';
 import { AgentExecutionCard } from './agent-execution-card';
-import * as analyticsApi from '../api/session-analytics';
+import { useSessionAnalytics } from '../api/get-session-analytics';
 import type { ExecutionFacts } from '@/types/analytics';
 import type { PaneTab, LayoutNode } from '@/types/workspace';
 
@@ -25,19 +25,12 @@ interface AnalyticsDashboardProps {
 }
 
 export function AnalyticsDashboard({ sessionId, paneId, executionAnalysis }: AnalyticsDashboardProps) {
-  const [facts, setFacts] = useState<ExecutionFacts | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const analyticsQuery = useSessionAnalytics({ sessionId });
+  const facts: ExecutionFacts | null = analyticsQuery.data ?? null;
+  const loading = analyticsQuery.isPending;
+  const error = analyticsQuery.error ? String(analyticsQuery.error) : null;
   const { agentMap } = useSessionStore();
 
-  useEffect(() => {
-    setLoading(true);
-    setError(null);
-    analyticsApi.fetchSessionAnalytics(sessionId)
-      .then(data => setFacts(data))
-      .catch(err => setError(String(err)))
-      .finally(() => setLoading(false));
-  }, [sessionId]);
 
   const openAgent = (agentId: string) => {
     const agent = agentMap.get(agentId);

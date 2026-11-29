@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { Search, Loader2, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -9,7 +9,9 @@ import { findOtherPane, getFirstPaneId } from '@/lib/workspace-utils';
 import { cn } from '@/lib/utils';
 import type { SearchResult } from '@/types/session';
 import type { PaneTab } from '@/types/workspace';
-import * as analyticsApi from '../api/session-analytics';
+import { keepPreviousData } from '@tanstack/react-query';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useSearchSessionMessages } from '../api/search-session-messages';
 
 interface CrossAgentSearchProps {
   sessionId: string;
@@ -46,41 +48,23 @@ function highlightSnippet(snippet: string, matchOffset: number, query: string): 
 export function CrossAgentSearch({ sessionId, paneId, isSingleTab }: CrossAgentSearchProps) {
   const { session, agentMap } = useSessionStore();
   const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query, 350);
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [selectedAgentTypes, setSelectedAgentTypes] = useState<string[]>([]);
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [total, setTotal] = useState(0);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const hasQuery = !!debouncedQuery.trim();
+  const search = useSearchSessionMessages({
+    sessionId,
+    query: debouncedQuery,
+    filters: { roles: selectedRoles, agentTypes: selectedAgentTypes },
+    queryConfig: { enabled: hasQuery, placeholderData: keepPreviousData },
+  });
+  const results: SearchResult[] = hasQuery ? (search.data?.results ?? []) : [];
+  const total = hasQuery ? (search.data?.total ?? 0) : 0;
+  const isLoading = hasQuery && search.isFetching;
+  const error = hasQuery && search.error ? search.error.message : null;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Debounce the query
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedQuery(query), 350);
-    return () => clearTimeout(t);
-  }, [query]);
-
-  // Fetch results when debouncedQuery or filters change
-  useEffect(() => {
-    if (!debouncedQuery.trim()) {
-      setResults([]);
-      setTotal(0);
-      return;
-    }
-
-    setIsLoading(true);
-    setError(null);
-
-    analyticsApi.searchSessionMessages(sessionId, debouncedQuery, { roles: selectedRoles, agentTypes: selectedAgentTypes })
-      .then(data => {
-        setResults(data.results);
-        setTotal(data.total);
-      })
-      .catch(e => setError(e.message))
-      .finally(() => setIsLoading(false));
-  }, [debouncedQuery, selectedRoles, selectedAgentTypes, sessionId]);
 
   const openResult = useCallback((result: SearchResult) => {
     const agent = agentMap.get(result.agentId);

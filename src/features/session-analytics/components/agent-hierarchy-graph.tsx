@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import { useState, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -9,7 +9,7 @@ import { formatTokens, formatDuration, cn } from '@/lib/utils';
 import { ZoomIn, ZoomOut, RotateCcw, GitFork, X } from 'lucide-react';
 import type { Agent } from '@/types/session';
 import type { PaneTab, LayoutNode } from '@/types/workspace';
-import * as analyticsApi from '../api/session-analytics';
+import { useWorkflows } from '../api/get-workflows';
 
 const NODE_W = 148;
 const NODE_H = 44;
@@ -108,33 +108,23 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
   const dragRef = useRef({ startX: 0, startY: 0, startPan: { x: 0, y: 0 } });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showPhases, setShowPhases] = useState(defaultShowPhases ?? false);
-  const [phaseData, setPhaseData] = useState<WorkflowPhaseData[]>([]);
-  const [phasesLoaded, setPhasesLoaded] = useState(false);
-
-  
-
-  // Load workflow phases when toggled on
-  useEffect(() => {
-    if (!showPhases || phasesLoaded) return;
-    analyticsApi.fetchWorkflows(sessionId)
-      .then(workflows => {
-        const phases: WorkflowPhaseData[] = [];
-        let colorIdx = 0;
-        for (const wf of workflows) {
-          for (const phase of wf.phases ?? []) {
-            phases.push({
-              title: phase.title,
-              agentIds: new Set(phase.agentIds),
-              color: PHASE_COLORS[colorIdx % PHASE_COLORS.length],
-            });
-            colorIdx++;
-          }
-        }
-        setPhaseData(phases);
-        setPhasesLoaded(true);
-      })
-      .catch(() => setPhasesLoaded(true));
-  }, [showPhases, phasesLoaded, sessionId]);
+  // Workflow phases load (again) each time they are toggled on.
+  const workflowsQuery = useWorkflows({ sessionId, queryConfig: { enabled: showPhases } });
+  const phaseData = useMemo((): WorkflowPhaseData[] => {
+    const phases: WorkflowPhaseData[] = [];
+    let colorIdx = 0;
+    for (const wf of workflowsQuery.data ?? []) {
+      for (const phase of wf.phases ?? []) {
+        phases.push({
+          title: phase.title,
+          agentIds: new Set(phase.agentIds),
+          color: PHASE_COLORS[colorIdx % PHASE_COLORS.length],
+        });
+        colorIdx++;
+      }
+    }
+    return phases;
+  }, [workflowsQuery.data]);
 
   // Build tree layout
   const { allNodes, edges, svgWidth, svgHeight, rootIds } = useMemo(() => {
@@ -259,7 +249,7 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
           {session.agents.length} agents · {session.agents.filter(a => a.parentId).length} subagents
         </span>
         <button
-          onClick={() => { setShowPhases(v => !v); setPhasesLoaded(false); }}
+          onClick={() => setShowPhases(v => !v)}
           className={cn(
             'text-[10px] px-2 py-1 rounded transition-colors shrink-0',
             showPhases ? 'bg-[var(--aw-green-bg)] text-[var(--aw-green)] border border-[var(--aw-green-bg-2)]' : 'text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]'

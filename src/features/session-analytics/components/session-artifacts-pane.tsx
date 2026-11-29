@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Loader2, Search, X, ChevronRight, ChevronDown,
@@ -12,7 +12,7 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay } from '@/lib/agent-display';
 import { InlineMarkdown } from '@/components/shared/inline-markdown';
-import * as analyticsApi from '../api/session-analytics';
+import { useSessionArtifacts } from '../api/get-session-artifacts';
 import type { SessionArtifactRow } from '../types/session-artifact';
 import { useSessionFile } from '@/lib/session-file-client';
 import { putArtifactContent } from '@/lib/artifact-content-cache';
@@ -60,20 +60,14 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
   const { agentMap } = useSessionStore();
   
 
-  const [artifacts, setArtifacts] = useState<ArtifactRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const artifactsQuery = useSessionArtifacts({ sessionId, refreshToken });
+  const artifacts: ArtifactRow[] = useMemo(() => artifactsQuery.data ?? [], [artifactsQuery.data]);
+  const isLoading = artifactsQuery.isPending;
   const [filter, setFilter] = useState<FilterMode>('all');
   const [search, setSearch] = useState('');
   const [expandedPath, setExpandedPath] = useState<string | null>(null);
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
 
-  useEffect(() => {
-    setIsLoading(true);
-    analyticsApi.fetchSessionArtifacts(sessionId)
-      .then(setArtifacts)
-      .catch(() => setArtifacts([]))
-      .finally(() => setIsLoading(false));
-  }, [sessionId, refreshToken]);
 
   // Deduplicate by file path, merging operations per file
   const fileEntries = useMemo((): FileEntry[] => {

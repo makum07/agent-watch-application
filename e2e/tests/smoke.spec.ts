@@ -18,6 +18,12 @@ test('browses from the home page into a session workspace', async ({ page }) => 
   // The pin toggle reads and writes session history through the sessions feature.
   await page.getByRole('button', { name: 'Pin' }).click();
   await expect(page.getByRole('button', { name: 'Unpin' })).toBeVisible();
+
+  // Session analytics views load through their React Query hooks.
+  await page.getByRole('button', { name: 'Files' }).click();
+  await expect(page.getByText('health.ts').first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Analytics' }).click();
+  await expect(page.getByText('Summary').first()).toBeVisible({ timeout: 15_000 });
 });
 
 test('adds and removes a data source', async ({ page }) => {

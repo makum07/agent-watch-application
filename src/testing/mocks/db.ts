@@ -4,6 +4,7 @@ import type { SourceStatus } from '@/features/sources/types/source-status';
 import type { ParsedMessage } from '@/lib/parser/jsonl-parser';
 import type { ThresholdAlert } from '@/types/events';
 import type { SessionHistory } from '@/types/history';
+import type { SearchResult } from '@/types/session';
 
 // In-memory state behind the MSW handlers; reset before every test.
 
@@ -16,6 +17,7 @@ export type MockDb = {
   agentArtifacts: Record<string, ArtifactRow[]>;
   contextGraph: Record<string, AgentContextEntry>;
   files: Record<string, string>;
+  searchResults: SearchResult[];
 };
 
 function initialDb(): MockDb {
@@ -28,6 +30,7 @@ function initialDb(): MockDb {
     agentArtifacts: {},
     contextGraph: {},
     files: {},
+    searchResults: [],
   };
 }
 
