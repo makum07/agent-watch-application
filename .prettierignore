@@ -1,0 +1,21 @@
+# Generated or vendored
+.next/
+.next-e2e/
+node_modules/
+coverage/
+test-results/
+playwright-report/
+package-lock.json
+next-env.d.ts
+
+# Runtime data and fixtures copied from Claude Code
+data/
+e2e/fixtures/
+src/lib/pricing/default-pricing.json
+
+# Recorded lint debt, written by ESLint itself
+eslint-suppressions.json
+
+# Prose and images keep their authors' formatting
+*.md
+UI screenshots/

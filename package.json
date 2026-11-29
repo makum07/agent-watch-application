@@ -21,6 +21,8 @@
     "prestart": "node scripts/check-node-version.js",
     "start": "NODE_ENV=production node server.js",
     "lint": "eslint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run lint && npm run typecheck && npm test -- --run",
     "pretest": "node scripts/check-node-version.js",
@@ -29,7 +31,8 @@
     "db:reset": "node -e \"const fs=require('fs');const p=require('path').join(process.cwd(),'data','agentwatch.db');[p,p+'-wal',p+'-shm'].forEach(f=>{try{fs.unlinkSync(f);console.log('Deleted',f)}catch{}});console.log('DB reset — will recreate on next request')\"",
     "pricing:sync": "tsx scripts/sync-model-pricing.ts",
     "rebuild-native": "npm rebuild better-sqlite3",
-    "postinstall": "npm rebuild better-sqlite3"
+    "postinstall": "npm rebuild better-sqlite3",
+    "prepare": "husky"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
@@ -87,8 +90,13 @@
     "@vitejs/plugin-react": "^5.2.0",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-check-file": "^3.3.2",
+    "husky": "^9.1.7",
     "jsdom": "^27.4.0",
+    "lint-staged": "^16.4.0",
     "msw": "^2.15.0",
+    "prettier": "^3.10.1",
     "tailwindcss": "^4",
     "tsx": "^4.22.4",
     "typescript": "^5",

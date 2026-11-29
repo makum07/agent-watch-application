@@ -1,6 +1,8 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import prettier from "eslint-config-prettier/flat";
+import checkFile from "eslint-plugin-check-file";
 
 // Server-only modules: they touch the file system, SQLite or child processes.
 // Client code may import their types, never their values.
@@ -98,6 +100,25 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  // File and folder names are kebab-case (bulletproof-react). Next.js route folders such as
+  // [id] and (group) follow the router's own conventions instead.
+  {
+    files: ["src/**/*"],
+    plugins: { "check-file": checkFile },
+    rules: {
+      "check-file/filename-naming-convention": [
+        "error",
+        { "**/*.{ts,tsx}": "KEBAB_CASE" },
+        { ignoreMiddleExtensions: true },
+      ],
+      "check-file/folder-naming-convention": [
+        "error",
+        { "src/!(app)/**/": "KEBAB_CASE" },
+      ],
+    },
+  },
+  // Prettier owns formatting; turn off the lint rules that would fight it. Keep this last.
+  prettier,
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
