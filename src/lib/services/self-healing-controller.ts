@@ -38,11 +38,11 @@ import {
 import {
   translateStreamEvent,
   createStreamLogger,
-  createCycleBroadcaster,
   extractJsonFence,
   extractResolvedModel,
   extractCliSessionId,
-} from '@/lib/services/cli-stream-log';
+} from '@/lib/stream-entries';
+import { createCycleBroadcaster } from '@/lib/services/cli-stream-log';
 import { sanitizeClaudeCliModel } from '@/lib/claude-models';
 
 // Above this, a file's extracted text is dropped from the prompt in favor of

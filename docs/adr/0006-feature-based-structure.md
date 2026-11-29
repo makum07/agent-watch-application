@@ -17,8 +17,8 @@ One pull request per step, with the app running after each. Each feature step mo
 4. ~~`sessions`: home page session list, search, pins, session history.~~ Done; the home and skills page views moved next to their routes, and the navbar takes the search as a slot.
 5. ~~`agents`: agent detail and its tabs.~~ Done; `InlineMarkdown` moved to shared components because session artifacts use it too.
 6. ~~`session-analytics`: hierarchy, timeline, context flow, analytics, cost, cross-agent search, export.~~ Done; the search, workflow, tool-timeline and export route logic moved into its `server/`, and the context graph into `agents/server/` (its only caller). `AnalyticsDashboard` takes the execution analysis panel as a prop.
-7. `execution-analysis`: the analysis panel, its store and the execution analyzer.
-8. `feedback`: feedback panel and store, improvements, edit approval. The agent view's feedback tab moves here too, and `AgentView` takes it as a prop.
+7. ~~`execution-analysis`: the analysis panel, its store and the execution analyzer.~~ Done; the cycles are a React Query query, and a slim store keeps only the live run (stream, model, error). Parsing the CLI's stream events is shared in `src/lib/stream-entries.ts` for the remaining CLI-driven features.
+8. `feedback`: feedback panel and store, improvements, edit approval. The agent view's feedback tab moves here too, and `AgentView` takes it as a prop; the execution-analysis finding cards, which add findings as feedback, take that action as a prop the same way.
 9. `skills`: skills dashboard, skill registry, skill analysis, self-healing, context documents.
 10. `workspace`: shell, panes, snapshots; last, because it composes the others.
 

@@ -1,6 +1,7 @@
 import { setupServer } from 'msw/node';
 import { agentsHandlers } from './handlers/agents';
 import { alertsHandlers } from './handlers/alerts';
+import { executionAnalysisHandlers } from './handlers/execution-analysis';
 import { historyHandlers } from './handlers/history';
 import { sessionAnalyticsHandlers } from './handlers/session-analytics';
 import { sourcesHandlers } from './handlers/sources';
@@ -8,6 +9,7 @@ import { sourcesHandlers } from './handlers/sources';
 export const handlers = [
   ...agentsHandlers,
   ...alertsHandlers,
+  ...executionAnalysisHandlers,
   ...historyHandlers,
   ...sessionAnalyticsHandlers,
   ...sourcesHandlers,

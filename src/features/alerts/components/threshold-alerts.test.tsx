@@ -1,22 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeSocket } from '@/testing/fake-socket';
 import { buildAlert, db } from '@/testing/mocks/db';
 import { act, renderApp, screen, waitFor } from '@/testing/test-utils';
 import { ThresholdAlerts } from './threshold-alerts';
 
-// A stand-in for the browser WebSocket, so tests can push threshold-monitor events.
-class FakeSocket {
-  static last: FakeSocket | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  constructor() {
-    FakeSocket.last = this;
-  }
-  close() {}
-  push(data: unknown) {
-    this.onmessage?.({ data: JSON.stringify(data) });
-  }
-}
-
-beforeEach(() => vi.stubGlobal('WebSocket', FakeSocket));
+beforeEach(() => {
+  vi.stubGlobal('WebSocket', FakeSocket);
+  FakeSocket.reset();
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe('threshold alerts', () => {
@@ -62,7 +53,7 @@ describe('threshold alerts', () => {
 
     db.alerts = [buildAlert({ title: 'Runaway session' })];
     act(() =>
-      FakeSocket.last?.push({
+      FakeSocket.broadcast({
         type: 'threshold_alert_created',
         alert: db.alerts[0],
       }),

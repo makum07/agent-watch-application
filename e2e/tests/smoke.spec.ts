@@ -32,6 +32,10 @@ test('browses from the home page into a session workspace', async ({
   await expect(page.getByText('Summary').first()).toBeVisible({
     timeout: 15_000,
   });
+
+  // Execution analysis builds its prompt from the real session (no Claude CLI needed to preview it).
+  await page.getByRole('button', { name: /Preview Prompt/ }).click();
+  await expect(page.getByText(/chars$/)).toBeVisible({ timeout: 15_000 });
 });
 
 test('adds and removes a data source', async ({ page }) => {

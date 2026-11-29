@@ -14,7 +14,7 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay, getStatusDisplay } from '@/lib/agent-display';
 import type { PaneTab } from '@/types/workspace';
-import { ExecutionAnalysis } from '@/components/session/execution-analysis';
+import { ExecutionAnalysis } from '@/features/execution-analysis/components/execution-analysis';
 
 interface PaneProps {
   paneId: string;

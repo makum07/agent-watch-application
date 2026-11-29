@@ -2,6 +2,7 @@ import type { ArtifactRow } from '@/features/agents/types/agent-artifact';
 import type { AgentContextEntry } from '@/features/agents/types/agent-context';
 import type { SourceStatus } from '@/features/sources/types/source-status';
 import type { ParsedMessage } from '@/lib/parser/jsonl-parser';
+import type { ExecutionAnalysisCycle } from '@/types/analytics';
 import type { ThresholdAlert } from '@/types/events';
 import type { SessionHistory } from '@/types/history';
 import type { SearchResult } from '@/types/session';
@@ -18,6 +19,9 @@ export type MockDb = {
   contextGraph: Record<string, AgentContextEntry>;
   files: Record<string, string>;
   searchResults: SearchResult[];
+  analysisCycles: ExecutionAnalysisCycle[];
+  /** Bodies POSTed to start an analysis, for asserting what a run was asked to do. */
+  analysisRequests: Array<{ model: string; customPrompt?: string }>;
 };
 
 function initialDb(): MockDb {
@@ -43,6 +47,8 @@ function initialDb(): MockDb {
     contextGraph: {},
     files: {},
     searchResults: [],
+    analysisCycles: [],
+    analysisRequests: [],
   };
 }
 

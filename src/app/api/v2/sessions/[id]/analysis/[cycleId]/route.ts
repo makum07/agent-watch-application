@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase } from '@/lib/db/database';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 import { cancelJob } from '@/lib/services/job-control';
+import { getAnalysisCycleStatus } from '@/features/execution-analysis/server/analysis-cycles';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,15 +30,11 @@ export async function PATCH(
       );
     }
 
-    const cycle = db
-      .prepare(
-        'SELECT status FROM execution_analysis_cycles WHERE id = ? AND session_id = ?',
-      )
-      .get(cycleId, sessionId) as { status: string } | undefined;
-    if (!cycle)
+    const status = getAnalysisCycleStatus(db, sessionId, cycleId);
+    if (!status)
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
-    if (cycle.status !== 'analyzing') {
+    if (status !== 'analyzing') {
       return NextResponse.json(
         { error: 'Cycle is not running' },
         { status: 400 },

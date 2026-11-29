@@ -9,11 +9,6 @@
       "count": 1
     }
   },
-  "src/components/session/execution-analysis.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
   "src/components/session/feedback-panel.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2

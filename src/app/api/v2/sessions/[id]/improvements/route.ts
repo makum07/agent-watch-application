@@ -25,11 +25,8 @@ import {
   waitForClaudeExit,
   writePermissionHookSettings,
 } from '@/lib/services/claude-cli';
-import {
-  translateStreamEvent,
-  createStreamLogger,
-  createCycleBroadcaster,
-} from '@/lib/services/cli-stream-log';
+import { translateStreamEvent, createStreamLogger } from '@/lib/stream-entries';
+import { createCycleBroadcaster } from '@/lib/services/cli-stream-log';
 import { sanitizeClaudeCliModel } from '@/lib/claude-models';
 import {
   registerJob,

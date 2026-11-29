@@ -35,6 +35,8 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  // Nor scrolling; the stream logs auto-scroll as entries arrive.
+  Element.prototype.scrollTo = () => {};
   resetDb();
   document.cookie = 'aw-source=; max-age=0; path=/';
 });

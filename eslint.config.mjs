@@ -94,6 +94,7 @@ const eslintConfig = defineConfig([
               'sessions',
               'agents',
               'session-analytics',
+              'execution-analysis',
             ].map((feature) => ({
               target: './src/features/' + feature,
               from: ['./src/features', ...legacyFeatureFolders],

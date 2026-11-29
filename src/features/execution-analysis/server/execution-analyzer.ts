@@ -15,20 +15,23 @@ import type {
   ExecutionFinding,
   ExecutionFacts,
 } from '@/types/analytics';
-import { analyzeSession, findCriticalPath } from './debug-analyzer';
+import {
+  analyzeSession,
+  findCriticalPath,
+} from '@/lib/services/debug-analyzer';
 import { estimateAgentCost } from '@/lib/pricing/pricebank';
 import { getDatabase } from '@/lib/db/database';
 import { getWslDistro } from '@/lib/sources';
 import type { StreamEntry } from '@/types/feedback';
-import { runClaudeCliOneShot } from './claude-cli';
+import { runClaudeCliOneShot } from '@/lib/services/claude-cli';
 import {
   translateStreamEvent,
   createStreamLogger,
-  createCycleBroadcaster,
   extractJsonFence,
   extractResolvedModel,
   extractCliSessionId,
-} from './cli-stream-log';
+} from '@/lib/stream-entries';
+import { createCycleBroadcaster } from '@/lib/services/cli-stream-log';
 import { sanitizeClaudeCliModel } from '@/lib/claude-models';
 
 // ── Helpers ─────────────────────────────────────────────────────────────
