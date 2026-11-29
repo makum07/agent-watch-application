@@ -10,13 +10,14 @@ Name things with the terms in `GLOSSARY.md`: a `FeedbackItem`, not a `comment`; 
 
 The structure follows [bulletproof-react](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md): code is grouped by feature, and dependencies point one way, **shared → features → app**. ADR-0006 records the decision and the migration plan.
 
-All code lives under `src/`. Features not yet migrated still sit in `src/components/<area>/`, `src/store/` and `src/lib/services/`; the boundary rules treat those `components/<area>/` folders as features too.
+All code lives under `src/`. `src/store/` holds the two stores several features share: the session being viewed (`session-store.ts`) and the workspace layout (`workspace-store.ts`, which agent and analytics views use to open tabs and close panes). Treat them as shared state; a store only one feature uses belongs in that feature's `stores/`.
 
 | Layer | Folder | May import |
 |---|---|---|
 | Routes | `src/app/` | everything below |
 | Features | `src/features/<feature>/` | shared layers only |
 | Shared UI | `src/components/ui/`, `src/components/shared/` | `src/lib/utils`, `src/hooks/` |
+| Shared state and hooks | `src/store/`, `src/hooks/` | `src/lib/`, `src/types/` |
 | Shared logic and types | `src/lib/`, `src/types/` | `src/lib/`, `src/types/` |
 
 ESLint (`import/no-restricted-paths` in `eslint.config.mjs`) enforces the rules below.
@@ -25,7 +26,7 @@ ESLint (`import/no-restricted-paths` in `eslint.config.mjs`) enforces the rules 
 - `src/lib/` and `src/types/` never import UI code (features, `components`, `hooks`, `store`).
 - `src/components/ui/` holds generic primitives with no knowledge of AgentWatch.
 - `src/components/shared/` never imports a feature.
-- A feature never imports from another feature. When a screen needs two features, compose them in the route: a page view next to the route (`src/app/home-client.tsx`) renders one feature and passes the other's components in as props (`SessionBrowser` takes `navbarRight` and `renderSourceSettings`). Shared UI takes feature content the same way: the navbar has a `search` slot instead of importing the session search. Each migrated feature gets its own zone in `eslint.config.mjs`.
+- A feature never imports from another feature. When a screen needs two features, compose them in the route: a page view next to the route (`src/app/home-client.tsx`) renders one feature and passes the other's components in as props (`SessionBrowser` takes `navbarRight` and `renderSourceSettings`). Shared UI takes feature content the same way: the navbar has a `search` slot instead of importing the session search, and the workspace takes a `renderTab` function that the route maps to each feature's view (`src/app/session/[id]/workspace/workspace-tabs.tsx`). Each migrated feature gets its own zone in `eslint.config.mjs`.
 
 Inside a feature, use only the folders the feature needs: `api/` (see "Data fetching"), `components/`, `hooks/`, `stores/`, `types/`, `utils/` and `server/` (code that runs only on the server). `src/features/sources/` is the reference example. Import files directly, by path. Index files that re-export a folder (barrel files) slow builds and hide dependencies.
 

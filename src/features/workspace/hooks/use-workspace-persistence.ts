@@ -3,9 +3,13 @@
 import { useEffect, useRef } from 'react';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import type { WorkspaceSnapshot } from '@/types/workspace';
+import { getLatestWorkspaceSnapshot } from '../api/get-latest-workspace-snapshot';
+import { useSaveWorkspaceSnapshot } from '../api/save-workspace-snapshot';
 
+/** Auto-saves the layout (debounced) and restores the last auto-save on open. */
 export function useWorkspacePersistence(sessionId: string) {
   const store = useWorkspaceStore();
+  const { mutate: save } = useSaveWorkspaceSnapshot();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -32,17 +36,12 @@ export function useWorkspacePersistence(sessionId: string) {
     if (serialized === lastSavedRef.current) return;
 
     clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
-      try {
-        await fetch(`/api/v2/workspaces/${sessionId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: serialized,
-        });
-        lastSavedRef.current = serialized;
-      } catch {
-        // silent fail
-      }
+    // A failed auto-save is retried on the next layout change.
+    debounceRef.current = setTimeout(() => {
+      save(
+        { snapshot },
+        { onSuccess: () => (lastSavedRef.current = serialized) },
+      );
     }, 2000);
   }, [
     sessionId,
@@ -54,9 +53,7 @@ export function useWorkspacePersistence(sessionId: string) {
 
   const restoreSnapshot = async () => {
     try {
-      const res = await fetch(`/api/v2/workspaces/${sessionId}/latest`);
-      if (!res.ok) return null;
-      const snapshot: WorkspaceSnapshot = await res.json();
+      const snapshot = await getLatestWorkspaceSnapshot({ sessionId });
       if (snapshot?.layout) {
         store.setLayout(snapshot.layout);
         if (snapshot.paneStates) {

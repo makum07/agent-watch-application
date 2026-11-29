@@ -21,9 +21,6 @@ const serverOnlyModules = [
   '../server/*',
 ];
 
-// Feature folders that predate src/features/; they count as features for the boundary rules.
-const legacyFeatureFolders = ['./src/components/workspace'];
-
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -93,9 +90,10 @@ const eslintConfig = defineConfig([
               'execution-analysis',
               'feedback',
               'skills',
+              'workspace',
             ].map((feature) => ({
               target: './src/features/' + feature,
-              from: ['./src/features', ...legacyFeatureFolders],
+              from: './src/features',
               except: ['./' + feature],
               message:
                 'A feature must not import another feature; compose them in the route instead.',

@@ -1,9 +1,4 @@
 {
-  "src/app/session/[id]/workspace/page.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/app/session/compare/compare-client.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
@@ -22,11 +17,6 @@
   "src/components/theme-toggle.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/components/workspace/pane.tsx": {
-    "@typescript-eslint/no-require-imports": {
-      "count": 9
     }
   },
   "src/features/agents/components/context-tab.tsx": {
@@ -50,11 +40,6 @@
     }
   },
   "src/hooks/use-mobile.ts": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/hooks/use-session.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

@@ -1,6 +1,5 @@
 import { getDatabase } from '@/lib/db/database';
 import type { WorkspaceSnapshot } from '@/types/workspace';
-import crypto from 'crypto';
 
 function rowToSnapshot(row: Record<string, unknown>): WorkspaceSnapshot {
   return JSON.parse(row.snapshot_data as string) as WorkspaceSnapshot;
@@ -35,25 +34,6 @@ export function saveSnapshot(
   );
 
   return snapshot;
-}
-
-export function getLatestSnapshot(
-  sessionId: string,
-  sourceId?: string,
-): WorkspaceSnapshot | null {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare(
-      `
-    SELECT * FROM workspace_snapshots
-    WHERE session_id = ?
-    ORDER BY saved_at DESC
-    LIMIT 1
-  `,
-    )
-    .get(sessionId) as Record<string, unknown> | undefined;
-
-  return row ? rowToSnapshot(row) : null;
 }
 
 export function getAutoSave(
@@ -94,14 +74,15 @@ export function listNamedSnapshots(
   return rows.map(rowToSnapshot);
 }
 
-export function deleteSnapshot(snapshotId: string, sourceId?: string): boolean {
+/** Deletes one of the session's snapshots; false when the session has no such snapshot. */
+export function deleteSnapshot(
+  sessionId: string,
+  snapshotId: string,
+  sourceId?: string,
+): boolean {
   const db = getDatabase(sourceId);
   const result = db
-    .prepare('DELETE FROM workspace_snapshots WHERE id = ?')
-    .run(snapshotId);
+    .prepare('DELETE FROM workspace_snapshots WHERE id = ? AND session_id = ?')
+    .run(snapshotId, sessionId);
   return result.changes > 0;
-}
-
-export function createAutoSaveId(): string {
-  return `auto_${crypto.randomUUID()}`;
 }

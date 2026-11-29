@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deleteSnapshot } from '@/lib/services/workspace-snapshots';
+import { deleteSnapshot } from '@/features/workspace/server/workspace-snapshots';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 
 export async function DELETE(
@@ -8,7 +8,7 @@ export async function DELETE(
 ) {
   const { sessionId, snapshotId } = await params;
   const sourceId = await resolveSessionSource(req, sessionId);
-  const deleted = deleteSnapshot(snapshotId, sourceId);
+  const deleted = deleteSnapshot(sessionId, snapshotId, sourceId);
   if (!deleted)
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json({ ok: true });

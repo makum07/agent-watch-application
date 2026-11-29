@@ -6,7 +6,8 @@ import type { ExecutionAnalysisCycle } from '@/types/analytics';
 import type { ThresholdAlert } from '@/types/events';
 import type { FeedbackItem, ImprovementCycle } from '@/types/feedback';
 import type { SessionHistory } from '@/types/history';
-import type { SearchResult } from '@/types/session';
+import type { SearchResult, Session } from '@/types/session';
+import type { WorkspaceSnapshot } from '@/types/workspace';
 import type {
   ProjectContextFileSummary,
   SkillAnalysisCycle,
@@ -47,6 +48,9 @@ export type MockDb = {
   projectDocuments: ProjectContextFileSummary[];
   /** Extracted text of uploaded documents, by id. */
   documentText: Record<string, string>;
+  /** Whole sessions, as GET /api/v2/sessions/:id returns them. */
+  sessions: Record<string, Session>;
+  workspaceSnapshots: WorkspaceSnapshot[];
 };
 
 function initialDb(): MockDb {
@@ -84,6 +88,8 @@ function initialDb(): MockDb {
     skillDocuments: [],
     projectDocuments: [],
     documentText: {},
+    sessions: {},
+    workspaceSnapshots: [],
   };
 }
 

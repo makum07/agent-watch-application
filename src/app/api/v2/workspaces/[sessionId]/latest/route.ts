@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAutoSave } from '@/lib/services/workspace-snapshots';
+import { getAutoSave } from '@/features/workspace/server/workspace-snapshots';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 
 export async function GET(

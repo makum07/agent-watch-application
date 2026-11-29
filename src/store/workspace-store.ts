@@ -1,12 +1,41 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import type {
+  AgentSubTab,
   LayoutNode,
   PaneTab,
   PaneState,
   TabViewState,
   FilterState,
 } from '@/types/workspace';
+
+function updateTabSubTab(
+  node: LayoutNode,
+  paneId: string,
+  agentId: string,
+  subTab: AgentSubTab,
+): LayoutNode {
+  if (node.type === 'pane' && node.id === paneId) {
+    return {
+      ...node,
+      tabs: node.tabs.map((t) =>
+        t.type === 'agent' && t.agentId === agentId
+          ? { ...t, activeSubTab: subTab }
+          : t,
+      ),
+    };
+  }
+  if (node.type === 'split') {
+    return {
+      ...node,
+      children: [
+        updateTabSubTab(node.children[0], paneId, agentId, subTab),
+        updateTabSubTab(node.children[1], paneId, agentId, subTab),
+      ],
+    };
+  }
+  return node;
+}
 
 function makeId() {
   return Math.random().toString(36).slice(2, 10);
@@ -179,7 +208,7 @@ export interface WorkspaceStore {
   maximizePane: (paneId: string) => void;
   restorePane: () => void;
   updateRatio: (node: LayoutNode, sizes: number[]) => void;
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
   addTabToPane: (paneId: string, tab: PaneTab) => void;
   moveTab: (fromPaneId: string, tabIndex: number, toPaneId: string) => void;
   setActiveTab: (paneId: string, index: number) => void;
@@ -189,6 +218,12 @@ export interface WorkspaceStore {
     paneId: string,
     tabKey: string,
     updates: Partial<TabViewState>,
+  ) => void;
+  /** Remembers which sub-tab an agent tab shows, in both the tab state and the saved layout. */
+  setAgentSubTab: (
+    paneId: string,
+    agentId: string,
+    subTab: AgentSubTab,
   ) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSidebarWidth: (width: number) => void;
@@ -320,6 +355,15 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
           },
         },
       }));
+    },
+
+    setAgentSubTab: (paneId, agentId, subTab) => {
+      get().updateTabState(paneId, `agent:${agentId}`, {
+        activeSubTab: subTab,
+      });
+      const layout = get().layout;
+      if (layout)
+        set({ layout: updateTabSubTab(layout, paneId, agentId, subTab) });
     },
 
     updateTabState: (paneId, key, updates) => {

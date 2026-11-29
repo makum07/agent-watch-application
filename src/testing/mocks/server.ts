@@ -7,6 +7,7 @@ import { historyHandlers } from './handlers/history';
 import { sessionAnalyticsHandlers } from './handlers/session-analytics';
 import { skillsHandlers } from './handlers/skills';
 import { sourcesHandlers } from './handlers/sources';
+import { workspaceHandlers } from './handlers/workspace';
 
 export const handlers = [
   ...agentsHandlers,
@@ -17,6 +18,7 @@ export const handlers = [
   ...sessionAnalyticsHandlers,
   ...skillsHandlers,
   ...sourcesHandlers,
+  ...workspaceHandlers,
 ];
 
 export const server = setupServer(...handlers);

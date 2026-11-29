@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   listNamedSnapshots,
   saveSnapshot,
-} from '@/lib/services/workspace-snapshots';
+} from '@/features/workspace/server/workspace-snapshots';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 import type { WorkspaceSnapshot } from '@/types/workspace';
 

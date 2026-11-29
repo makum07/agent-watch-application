@@ -7,12 +7,15 @@ import { Pane } from './pane';
 import { Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { LayoutNode } from '@/types/workspace';
+import type { RenderTab } from '../types/render-tab';
 
 interface WorkspaceShellProps {
   sessionId: string;
+  renderTab: RenderTab;
 }
 
-export function WorkspaceShell({ sessionId }: WorkspaceShellProps) {
+/** The pane layout: splits, resize handles and tabs; each tab's content comes from renderTab. */
+export function WorkspaceShell({ sessionId, renderTab }: WorkspaceShellProps) {
   const { layout } = useWorkspaceStore();
 
   if (!layout) {
@@ -47,14 +50,18 @@ export function WorkspaceShell({ sessionId }: WorkspaceShellProps) {
 
   return (
     <div className="h-full p-1 overflow-hidden">
-      {renderRoot(layout, sessionId)}
+      {renderRoot(layout, sessionId, renderTab)}
     </div>
   );
 }
 
 // Root node: single pane renders as plain div (no Panel/Group needed).
 // Split renders as a Group directly.
-function renderRoot(node: LayoutNode, sessionId: string): React.ReactNode {
+function renderRoot(
+  node: LayoutNode,
+  sessionId: string,
+  renderTab: RenderTab,
+): React.ReactNode {
   if (node.type === 'pane') {
     return (
       <div className="h-full overflow-hidden">
@@ -63,6 +70,7 @@ function renderRoot(node: LayoutNode, sessionId: string): React.ReactNode {
           tabs={node.tabs}
           activeTab={node.activeTab}
           sessionId={sessionId}
+          renderTab={renderTab}
         />
       </div>
     );
@@ -79,16 +87,20 @@ function renderRoot(node: LayoutNode, sessionId: string): React.ReactNode {
         height: '100%',
       }}
     >
-      {renderChild(node.children[0], sessionId)}
+      {renderChild(node.children[0], sessionId, renderTab)}
       <ResizeSeparator />
-      {renderChild(node.children[1], sessionId)}
+      {renderChild(node.children[1], sessionId, renderTab)}
     </Group>
   );
 }
 
 // Child node: always wrapped in Panel (required by react-resizable-panels).
 // Nested splits wrap the inner Group in a Panel.
-function renderChild(node: LayoutNode, sessionId: string): React.ReactNode {
+function renderChild(
+  node: LayoutNode,
+  sessionId: string,
+  renderTab: RenderTab,
+): React.ReactNode {
   if (node.type === 'pane') {
     return (
       <Panel key={node.id} id={node.id} minSize={10} defaultSize={50}>
@@ -98,6 +110,7 @@ function renderChild(node: LayoutNode, sessionId: string): React.ReactNode {
             tabs={node.tabs}
             activeTab={node.activeTab}
             sessionId={sessionId}
+            renderTab={renderTab}
           />
         </div>
       </Panel>
@@ -117,9 +130,9 @@ function renderChild(node: LayoutNode, sessionId: string): React.ReactNode {
           width: '100%',
         }}
       >
-        {renderChild(node.children[0], sessionId)}
+        {renderChild(node.children[0], sessionId, renderTab)}
         <ResizeSeparator />
-        {renderChild(node.children[1], sessionId)}
+        {renderChild(node.children[1], sessionId, renderTab)}
       </Group>
     </Panel>
   );
