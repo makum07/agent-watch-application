@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getWsServer } from '@/lib/websocket/ws-server';
+import { setAlertStatus } from '@/features/alerts/server/alert-store';
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  const body = await req.json();
+  const { status } = body;
+
+  if (!status || !['dismissed', 'resolved'].includes(status)) {
+    return NextResponse.json(
+      { error: 'Invalid status. Must be "dismissed" or "resolved".' },
+      { status: 400 },
+    );
+  }
+
+  const alert = setAlertStatus(id, status);
+  if (!alert) {
+    return NextResponse.json({ error: 'Alert not found' }, { status: 404 });
+  }
+
+  const wss = getWsServer();
+  wss?.broadcast({ type: 'threshold_alert_updated', alert });
+
+  return NextResponse.json({ alert });
+}

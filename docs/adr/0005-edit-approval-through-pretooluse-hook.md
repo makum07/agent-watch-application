@@ -1,0 +1,3 @@
+# Edit approval goes through Claude Code's PreToolUse hook
+
+A headless `claude` run has no terminal to show a permission prompt, so an improvement starts with a temporary settings file whose PreToolUse hook (Edit|Write) posts to `/api/v2/hooks/permission`. The server relays the request over the WebSocket, waits for the person to approve or deny it in the browser, and returns the decision to Claude Code, which then applies the edit itself. We chose this over `--dangerously-skip-permissions` or applying diffs ourselves so that Claude Code's own permission model stays in charge and every edit is reviewed. A request with no active improvement cycle for its session is denied.

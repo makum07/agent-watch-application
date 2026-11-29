@@ -3,3 +3,23 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+# AgentWatch
+
+A local Next.js app that reads Claude Code's `.claude` records and shows, reviews and improves multi-agent sessions. Domain terms are defined in `GLOSSARY.md`; architectural decisions are in `docs/adr/`. Follow `CODING_STANDARDS.md` (folder layout, import boundaries, data fetching, tests, formatting) and run `npm run check` before opening a pull request; CI runs it and the end-to-end tests (`npm run test:e2e`).
+
+## Running
+
+- Start with `npm run dev:server`. Plain `npm run dev` skips the WebSocket and background services, so live updates and edit approval silently stop working (ADR-0002).
+- `npm run db:reset` also erases feedback items and cycle history, which cannot be rebuilt from `.claude` (ADR-0003). Ask before running it.
+- After switching Node versions, run `npm run rebuild-native` for `better-sqlite3`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on `makum07/agent-watch-application`. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the root. See `docs/agents/domain.md`.
