@@ -25,6 +25,7 @@
     "check": "npm run lint && npm run typecheck && npm test -- --run",
     "pretest": "node scripts/check-node-version.js",
     "test": "vitest",
+    "test:e2e": "playwright test",
     "db:reset": "node -e \"const fs=require('fs');const p=require('path').join(process.cwd(),'data','agentwatch.db');[p,p+'-wal',p+'-shm'].forEach(f=>{try{fs.unlinkSync(f);console.log('Deleted',f)}catch{}});console.log('DB reset — will recreate on next request')\"",
     "pricing:sync": "tsx scripts/sync-model-pricing.ts",
     "rebuild-native": "npm rebuild better-sqlite3",
@@ -73,6 +74,7 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
