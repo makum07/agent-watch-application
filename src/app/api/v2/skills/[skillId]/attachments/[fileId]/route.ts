@@ -3,8 +3,8 @@ import {
   getContextFile,
   getContextFileRawBuffer,
   deleteContextFile,
-} from '@/lib/services/skill-registry';
-import { isImageMimeType } from '@/lib/services/file-extraction';
+} from '@/features/skills/server/skill-registry';
+import { toViewedDocument } from '@/features/skills/server/context-document-upload';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';
@@ -20,24 +20,16 @@ export async function GET(
     if (!file) {
       return NextResponse.json({ error: 'File not found' }, { status: 404 });
     }
-    if (isImageMimeType(file.mimeType)) {
-      const buffer = getContextFileRawBuffer(fileId, sourceId);
-      if (!buffer) {
-        return NextResponse.json(
-          { error: 'Image file is missing on disk' },
-          { status: 404 },
-        );
-      }
-      return NextResponse.json({
-        filename: file.filename,
-        mimeType: file.mimeType,
-        dataUrl: `data:${file.mimeType};base64,${buffer.toString('base64')}`,
-      });
+    const viewed = toViewedDocument(file, () =>
+      getContextFileRawBuffer(fileId, sourceId),
+    );
+    if (!viewed) {
+      return NextResponse.json(
+        { error: 'Image file is missing on disk' },
+        { status: 404 },
+      );
     }
-    return NextResponse.json({
-      filename: file.filename,
-      extractedText: file.extractedText,
-    });
+    return NextResponse.json(viewed);
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

@@ -3,8 +3,8 @@ import {
   getAnalysisCycle,
   updateAnalysisCycle,
   deleteAnalysisCycle,
-} from '@/lib/services/skill-registry';
-import { applySkillFix } from '@/lib/services/self-healing-controller';
+} from '@/features/skills/server/skill-registry';
+import { applySkillFix } from '@/features/skills/server/self-healing-controller';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 import { cancelJob } from '@/lib/services/job-control';
 

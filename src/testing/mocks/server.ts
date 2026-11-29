@@ -5,6 +5,7 @@ import { executionAnalysisHandlers } from './handlers/execution-analysis';
 import { feedbackHandlers } from './handlers/feedback';
 import { historyHandlers } from './handlers/history';
 import { sessionAnalyticsHandlers } from './handlers/session-analytics';
+import { skillsHandlers } from './handlers/skills';
 import { sourcesHandlers } from './handlers/sources';
 
 export const handlers = [
@@ -14,6 +15,7 @@ export const handlers = [
   ...feedbackHandlers,
   ...historyHandlers,
   ...sessionAnalyticsHandlers,
+  ...skillsHandlers,
   ...sourcesHandlers,
 ];
 

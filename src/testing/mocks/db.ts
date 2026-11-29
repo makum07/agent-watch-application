@@ -7,6 +7,13 @@ import type { ThresholdAlert } from '@/types/events';
 import type { FeedbackItem, ImprovementCycle } from '@/types/feedback';
 import type { SessionHistory } from '@/types/history';
 import type { SearchResult } from '@/types/session';
+import type {
+  ProjectContextFileSummary,
+  SkillAnalysisCycle,
+  SkillContextFileSummary,
+  SkillExecution,
+  SkillSummary,
+} from '@/types/skills';
 
 // In-memory state behind the MSW handlers; reset before every test.
 
@@ -31,6 +38,15 @@ export type MockDb = {
     customPrompt?: string;
     skipPermissions?: boolean;
   }>;
+  skills: SkillSummary[];
+  skillExecutions: SkillExecution[];
+  skillAnalysisCycles: SkillAnalysisCycle[];
+  /** Bodies POSTed to start a skill analysis. */
+  skillAnalysisRequests: Array<{ model: string; customPrompt?: string }>;
+  skillDocuments: SkillContextFileSummary[];
+  projectDocuments: ProjectContextFileSummary[];
+  /** Extracted text of uploaded documents, by id. */
+  documentText: Record<string, string>;
 };
 
 function initialDb(): MockDb {
@@ -61,6 +77,13 @@ function initialDb(): MockDb {
     feedbackItems: [],
     improvementCycles: [],
     improvementRequests: [],
+    skills: [],
+    skillExecutions: [],
+    skillAnalysisCycles: [],
+    skillAnalysisRequests: [],
+    skillDocuments: [],
+    projectDocuments: [],
+    documentText: {},
   };
 }
 
@@ -138,4 +161,31 @@ export function buildMessages(count: number): ParsedMessage[] {
     timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
     content: [{ type: 'text', text: `Message ${i + 1}` }],
   }));
+}
+
+/** A skill summary with realistic defaults; pass only what a test cares about. */
+export function buildSkill(
+  overrides: Partial<SkillSummary> = {},
+): SkillSummary {
+  return {
+    id: 'skill-1',
+    project: '/home/dev/projects/shop',
+    name: 'code-review',
+    description: 'Reviews a change before merge',
+    version: 1,
+    selfHealingEnabled: false,
+    selfHealingMode: 'analysis_only',
+    selfHealingThreshold: 5,
+    executionsSinceLastCycle: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    totalExecutions: 3,
+    totalSessions: 2,
+    totalFeedback: 0,
+    avgDurationMs: 4000,
+    lastExecutionAt: '2026-01-02T00:00:00.000Z',
+    lastAnalysisAt: null,
+    lastAnalysisStatus: null,
+    ...overrides,
+  };
 }

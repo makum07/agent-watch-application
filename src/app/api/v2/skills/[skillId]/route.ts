@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getSkillDetail,
   updateSkillConfig,
-} from '@/lib/services/skill-registry';
+} from '@/features/skills/server/skill-registry';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';

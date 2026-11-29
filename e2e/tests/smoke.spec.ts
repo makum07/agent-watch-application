@@ -80,12 +80,31 @@ test('adds and removes a data source', async ({ page }) => {
   await expect(row).toBeHidden();
 });
 
-test('the alerts and skills pages load', async ({ page }) => {
+test('the alerts page loads', async ({ page }) => {
   await page.goto('/alerts');
   await expect(
     page.getByRole('heading', { name: 'Threshold Alerts' }),
   ).toBeVisible();
+});
 
+test('syncs the skills a session ran and opens one', async ({ page }) => {
   await page.goto('/skills');
-  await expect(page).toHaveURL(/\/skills$/);
+
+  // Sync re-indexes the fixture session, which invokes the api-conventions skill.
+  await page.getByRole('button', { name: 'Sync' }).click();
+  const card = page.getByRole('link', { name: /api-conventions/ });
+  await expect(card).toBeVisible({ timeout: 15_000 });
+
+  await card.click();
+  await expect(
+    page.getByRole('heading', { name: '/api-conventions' }),
+  ).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Executions' }).click();
+  await expect(page.getByText('1 execution')).toBeVisible();
+
+  // The analysis prompt is built from the real skill data (no Claude CLI needed to preview it).
+  await page.getByRole('tab', { name: 'Analysis' }).click();
+  await page.getByRole('button', { name: /Preview Prompt/ }).click();
+  await expect(page.getByText(/chars$/)).toBeVisible({ timeout: 15_000 });
 });

@@ -1,13 +1,20 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { HeartPulse, Save } from 'lucide-react';
-import { useSkillStore } from '@/store/skill-store';
 import { cn } from '@/lib/utils';
 import type { SelfHealingMode } from '@/types/skills';
+import {
+  updateSkillConfigInputSchema,
+  useUpdateSkillConfig,
+  type UpdateSkillConfigInput,
+} from '../api/update-skill-config';
+import { ErrorBanner } from './error-banner';
 
 interface SelfHealingConfigProps {
   skillId: string;
+  sourceId?: string;
   enabled: boolean;
   mode: SelfHealingMode;
   threshold: number;
@@ -41,41 +48,33 @@ const MODES: Array<{
 
 export function SelfHealingConfig({
   skillId,
+  sourceId,
   enabled,
   mode,
   threshold,
 }: SelfHealingConfigProps) {
-  const { updateSkillConfig } = useSkillStore();
-  const [localEnabled, setLocalEnabled] = useState(enabled);
-  const [localMode, setLocalMode] = useState(mode);
-  const [localThreshold, setLocalThreshold] = useState(threshold);
-  const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  // `values` keeps the form on the saved settings; after a save the refetch resets it clean.
+  const form = useForm<UpdateSkillConfigInput>({
+    resolver: zodResolver(updateSkillConfigInputSchema),
+    values: {
+      selfHealingEnabled: enabled,
+      selfHealingMode: mode,
+      selfHealingThreshold: threshold,
+    },
+  });
+  const localEnabled = useWatch({
+    control: form.control,
+    name: 'selfHealingEnabled',
+  });
+  const localMode = useWatch({
+    control: form.control,
+    name: 'selfHealingMode',
+  });
+  const update = useUpdateSkillConfig();
 
-  useEffect(() => {
-    setLocalEnabled(enabled);
-    setLocalMode(mode);
-    setLocalThreshold(threshold);
-    setDirty(false);
-  }, [enabled, mode, threshold]);
-
-  const handleChange = (field: string, value: unknown) => {
-    if (field === 'enabled') setLocalEnabled(value as boolean);
-    if (field === 'mode') setLocalMode(value as SelfHealingMode);
-    if (field === 'threshold') setLocalThreshold(value as number);
-    setDirty(true);
-  };
-
-  const handleSave = async () => {
-    setSaving(true);
-    await updateSkillConfig(skillId, {
-      selfHealingEnabled: localEnabled,
-      selfHealingMode: localMode,
-      selfHealingThreshold: localThreshold,
-    });
-    setSaving(false);
-    setDirty(false);
-  };
+  const handleSave = form.handleSubmit((data) =>
+    update.mutate({ skillId, sourceId, data }),
+  );
 
   return (
     <div className="rounded-lg border border-[var(--aw-bg-3)] bg-[var(--aw-bg-1)] p-4">
@@ -97,7 +96,15 @@ export function SelfHealingConfig({
           )}
         </div>
         <button
-          onClick={() => handleChange('enabled', !localEnabled)}
+          type="button"
+          role="switch"
+          aria-checked={localEnabled}
+          aria-label="Self-healing"
+          onClick={() =>
+            form.setValue('selfHealingEnabled', !localEnabled, {
+              shouldDirty: true,
+            })
+          }
           className={cn(
             'relative h-5 w-9 rounded-full transition-colors',
             localEnabled ? 'bg-green-500' : 'bg-[var(--aw-bg-3)]',
@@ -131,10 +138,8 @@ export function SelfHealingConfig({
                 >
                   <input
                     type="radio"
-                    name="selfHealingMode"
                     value={m.value}
-                    checked={localMode === m.value}
-                    onChange={() => handleChange('mode', m.value)}
+                    {...form.register('selfHealingMode')}
                     className="mt-0.5 accent-[var(--aw-blue)]"
                   />
                   <div>
@@ -158,27 +163,32 @@ export function SelfHealingConfig({
               type="number"
               min={1}
               max={100}
-              value={localThreshold}
-              onChange={(e) =>
-                handleChange(
-                  'threshold',
-                  Math.max(1, parseInt(e.target.value) || 5),
-                )
-              }
+              {...form.register('selfHealingThreshold', {
+                setValueAs: (v) => Math.max(1, parseInt(v) || 5),
+              })}
               className="w-20 text-xs px-2 py-1.5 rounded bg-[var(--aw-bg-0)] border border-[var(--aw-bg-3)] text-[var(--aw-text-0)]"
             />
           </div>
         </div>
       )}
 
-      {dirty && (
+      {update.error && (
+        <div className="mt-4">
+          <ErrorBanner
+            message={update.error.message}
+            onDismiss={() => update.reset()}
+          />
+        </div>
+      )}
+
+      {form.formState.isDirty && (
         <button
           onClick={handleSave}
-          disabled={saving}
+          disabled={update.isPending}
           className="mt-4 flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-[var(--aw-green-3)] hover:bg-[var(--aw-green-2)] text-white transition-colors font-medium disabled:opacity-50"
         >
           <Save className="h-3.5 w-3.5" />
-          {saving ? 'Saving...' : 'Save Configuration'}
+          {update.isPending ? 'Saving...' : 'Save Configuration'}
         </button>
       )}
     </div>

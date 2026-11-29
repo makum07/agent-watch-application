@@ -36,6 +36,17 @@ describe('api client', () => {
     );
   });
 
+  it('sends FormData as-is with params on the URL', async () => {
+    const fetchMock = respond(201, {});
+    const form = new FormData();
+    form.append('file', new Blob(['hi']), 'notes.md');
+    await api.post('/api/v2/x', form, { params: { source: 'wsl' } });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v2/x?source=wsl',
+      expect.objectContaining({ body: form, headers: undefined }),
+    );
+  });
+
   it("throws an ApiError with the route's error message and status", async () => {
     respond(400, { error: 'This source is not removable' });
     const error = await api.delete('/api/v2/sources/default').catch((e) => e);

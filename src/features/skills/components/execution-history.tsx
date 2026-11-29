@@ -1,60 +1,30 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { Clock, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { formatDuration, formatRelativeTime } from '@/lib/utils';
-import { useSkillStore } from '@/store/skill-store';
-
-interface ExecutionRow {
-  id: string;
-  sessionId: string;
-  agentId: string;
-  timestamp: string;
-  durationMs: number | null;
-  args: string | null;
-  feedbackCount: number;
-  agentName?: string | null;
-}
+import {
+  SKILL_EXECUTIONS_PAGE_SIZE,
+  useSkillExecutions,
+} from '../api/get-skill-executions';
 
 interface ExecutionHistoryProps {
   skillId: string;
+  sourceId?: string;
 }
 
-export function ExecutionHistory({ skillId }: ExecutionHistoryProps) {
-  const sourceId = useSkillStore((s) => s.sourceId);
-  const [executions, setExecutions] = useState<ExecutionRow[]>([]);
-  const [total, setTotal] = useState(0);
+export function ExecutionHistory({ skillId, sourceId }: ExecutionHistoryProps) {
   const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const pageSize = 20;
+  const { data, isPending: loading } = useSkillExecutions({
+    skillId,
+    sourceId,
+    page,
+  });
+  const executions = data?.executions ?? [];
+  const total = data?.total ?? 0;
 
-  const load = useCallback(
-    async (p: number) => {
-      setLoading(true);
-      try {
-        const sourceParam = sourceId
-          ? `&source=${encodeURIComponent(sourceId)}`
-          : '';
-        const res = await fetch(
-          `/api/v2/skills/${skillId}/executions?limit=${pageSize}&offset=${p * pageSize}${sourceParam}`,
-        );
-        if (!res.ok) return;
-        const data = await res.json();
-        setExecutions(data.executions);
-        setTotal(data.total);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [skillId, sourceId],
-  );
-
-  useEffect(() => {
-    load(page);
-  }, [load, page]);
-
-  const totalPages = Math.ceil(total / pageSize);
+  const totalPages = Math.ceil(total / SKILL_EXECUTIONS_PAGE_SIZE);
 
   return (
     <div>

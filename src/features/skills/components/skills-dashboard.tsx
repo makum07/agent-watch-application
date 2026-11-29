@@ -1,53 +1,39 @@
 'use client';
 
-import { useEffect, useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { Wand2, RefreshCw, ArrowUpDown } from 'lucide-react';
-import { useSkillStore } from '@/store/skill-store';
-import { SkillCard } from '@/components/skills/skill-card';
-import { ProjectContextDocuments } from '@/components/skills/project-context-documents';
-import { SourceSwitcher } from '@/features/sources/components/source-switcher';
-import { SessionSearch } from '@/features/sessions/components/session-search';
 import { NavBarBrand } from '@/components/shared/navbar-brand';
 import { NavBarTabs } from '@/components/shared/navbar-tabs';
 import { SidebarNavItem } from '@/components/shared/sidebar-nav-item';
 import { shortenProjectPath, projectColorVar } from '@/lib/utils';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
-
-function readSourceCookie(): string | undefined {
-  const match = document.cookie.match(/(?:^|; )aw-source=([^;]*)/);
-  return match ? decodeURIComponent(match[1]) : undefined;
-}
+import { useActiveSourceId } from '@/hooks/use-active-source-id';
+import { useSkills } from '../api/get-skills';
+import { useSyncSkills } from '../api/sync-skills';
+import { ProjectContextDocuments } from './project-context-documents';
+import { SkillCard } from './skill-card';
 
 type SortKey = 'name' | 'executions' | 'feedback' | 'lastAnalysis';
 
-export function SkillsClient() {
-  const {
-    skills,
-    isLoading,
-    isSyncing,
-    loadSkills,
-    syncSkills,
-    setSourceId,
-    sourceId,
-  } = useSkillStore();
+type SkillsDashboardProps = {
+  /** The source switcher and session search, composed in by the route. */
+  sourceSwitcher: React.ReactNode;
+  search: React.ReactNode;
+};
+
+export function SkillsDashboard({
+  sourceSwitcher,
+  search,
+}: SkillsDashboardProps) {
+  // Skills are per-source, like every other page; the source switcher's choice re-keys the queries.
+  const sourceId = useActiveSourceId();
+  const skillsQuery = useSkills({ sourceId });
+  const skills = useMemo(() => skillsQuery.data ?? [], [skillsQuery.data]);
+  const isLoading = skillsQuery.isPending;
+  const sync = useSyncSkills();
+  const isSyncing = sync.isPending;
   const [selected, setSelected] = useState<string>('all');
   const [sortKey, setSortKey] = useState<SortKey>('executions');
-
-  // Skills are per-source (same as every other page) — pick up the active
-  // source from the shared cookie on mount, and again whenever the
-  // SourceSwitcher below changes it.
-  useEffect(() => {
-    setSourceId(readSourceCookie());
-    const onSourceChanged = (e: Event) =>
-      setSourceId((e as CustomEvent<string>).detail);
-    window.addEventListener('aw-source-changed', onSourceChanged);
-    return () =>
-      window.removeEventListener('aw-source-changed', onSourceChanged);
-  }, [setSourceId]);
-
-  useEffect(() => {
-    loadSkills();
-  }, [loadSkills, sourceId]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const sidebarPanelRef = usePanelRef();
@@ -68,7 +54,7 @@ export function SkillsClient() {
   // raw project strings (older sessions indexed under stale slugs) that shorten to
   // the same display name are merged into a single entry instead of listed twice.
   // Project documents are keyed by the raw `project` string (there's no normalized
-  // project ID in this schema — see skill-registry.ts), so when a display name is
+  // project ID in this schema — see server/skill-registry.ts), so when a display name is
   // backed by more than one raw string, the most-common one is used as the upload
   // target; the rare drifted minority won't see docs uploaded via this entry until
   // they're reconciled onto the canonical name (same caveat as skill grouping itself).
@@ -232,8 +218,8 @@ export function SkillsClient() {
         >
           <NavBarTabs
             activePage="skills"
-            search={<SessionSearch />}
-            rightSlot={<SourceSwitcher initialSourceId={sourceId ?? ''} />}
+            search={search}
+            rightSlot={sourceSwitcher}
           />
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-[1800px] mx-auto px-6 py-8">
@@ -261,7 +247,7 @@ export function SkillsClient() {
                     </select>
                   </div>
                   <button
-                    onClick={() => syncSkills()}
+                    onClick={() => sync.mutate({ sourceId })}
                     disabled={isSyncing}
                     className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-[var(--aw-bg-2)] hover:bg-[var(--aw-bg-3)] text-[var(--aw-text-0)] transition-colors font-medium disabled:opacity-50"
                   >
@@ -275,8 +261,20 @@ export function SkillsClient() {
 
               {selectedCanonicalProject && (
                 <div className="mb-5">
-                  <ProjectContextDocuments project={selectedCanonicalProject} />
+                  <ProjectContextDocuments
+                    project={selectedCanonicalProject}
+                    sourceId={sourceId}
+                  />
                 </div>
+              )}
+
+              {(skillsQuery.error ?? sync.error) && (
+                <p
+                  role="alert"
+                  className="mb-4 text-xs text-[var(--aw-red-bright)]"
+                >
+                  {(skillsQuery.error ?? sync.error)?.message}
+                </p>
               )}
 
               {isLoading ? (

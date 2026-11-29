@@ -3,7 +3,7 @@
 //
 // Three features spawn `claude` this way — the improvement loop
 // (app/api/v2/sessions/[id]/improvements/route.ts), skill self-healing
-// (self-healing-controller.ts), and execution analysis (execution-analyzer.ts).
+// (features/skills/server/self-healing-controller.ts), and execution analysis (execution-analyzer.ts).
 // They differ in prompt content, DB tables, and whether the child process
 // stays interactive (improvement loop keeps stdin open for direct-apply
 // continuation turns) — but arg-building, spawning, stdout stream-json

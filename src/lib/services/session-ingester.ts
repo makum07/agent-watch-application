@@ -19,7 +19,7 @@ import { extractArtifacts } from '@/lib/parser/artifact-extractor';
 import type { Session, Agent, SkillInvocation } from '@/types/session';
 import { isPermissionDenial } from '@/lib/utils';
 import { estimateAgentCost } from '@/lib/pricing/pricebank';
-import { registerSkillExecutions } from '@/lib/services/skill-registry';
+import { registerSkillExecutions } from '@/lib/services/skill-executions';
 
 export interface DiscoveredSession {
   id: string;

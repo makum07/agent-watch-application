@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listSkills, syncSkillRegistry } from '@/lib/services/skill-registry';
+import {
+  listSkills,
+  syncSkillRegistry,
+} from '@/features/skills/server/skill-registry';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';

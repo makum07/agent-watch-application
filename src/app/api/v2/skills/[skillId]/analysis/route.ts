@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
 import {
   listAnalysisCycles,
   getSkillDetail,
   getNextCycleNumber,
   createAnalysisCycle,
-} from '@/lib/services/skill-registry';
+  listSkillFeedbackIds,
+} from '@/features/skills/server/skill-registry';
 import {
   generateAnalysisPrompt,
   generatePromptPreview,
   runSkillAnalysis,
-} from '@/lib/services/self-healing-controller';
+} from '@/features/skills/server/self-healing-controller';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';
@@ -70,17 +70,7 @@ export async function POST(
     const sessionIds = [
       ...new Set(detail.recentExecutions.map((e) => e.sessionId)),
     ];
-    const db = getDatabase(sourceId);
-    const fbRows = db
-      .prepare(
-        `
-      SELECT fi.id FROM feedback_items fi
-      INNER JOIN skill_executions se ON fi.session_id = se.session_id AND fi.agent_id = se.agent_id
-      WHERE se.skill_id = ?
-    `,
-      )
-      .all(skillId) as Array<{ id: string }>;
-    const feedbackIds = fbRows.map((r) => r.id);
+    const feedbackIds = listSkillFeedbackIds(skillId, sourceId);
 
     const cycle = createAnalysisCycle(
       skillId,

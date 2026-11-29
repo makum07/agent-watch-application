@@ -38,11 +38,15 @@ async function request<T>(
   url: string,
   { method = 'GET', body, params }: RequestOptions = {},
 ): Promise<T> {
+  // FormData (file uploads) goes as-is so the browser sets the multipart boundary.
+  const isForm = body instanceof FormData;
   const response = await fetch(buildUrl(url, params), {
     method,
     headers:
-      body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+      body === undefined || isForm
+        ? undefined
+        : { 'Content-Type': 'application/json' },
+    body: body === undefined || isForm ? body : JSON.stringify(body),
   });
 
   const data = await response.json().catch(() => null);
@@ -55,14 +59,16 @@ async function request<T>(
   return data as T;
 }
 
+type ParamsOption = Pick<RequestOptions, 'params'>;
+
 export const api = {
-  get: <T>(url: string, options?: Omit<RequestOptions, 'method' | 'body'>) =>
-    request<T>(url, options),
-  post: <T>(url: string, body?: unknown) =>
-    request<T>(url, { method: 'POST', body }),
-  put: <T>(url: string, body?: unknown) =>
-    request<T>(url, { method: 'PUT', body }),
-  patch: <T>(url: string, body?: unknown) =>
-    request<T>(url, { method: 'PATCH', body }),
-  delete: <T>(url: string) => request<T>(url, { method: 'DELETE' }),
+  get: <T>(url: string, options?: ParamsOption) => request<T>(url, options),
+  post: <T>(url: string, body?: unknown, options?: ParamsOption) =>
+    request<T>(url, { ...options, method: 'POST', body }),
+  put: <T>(url: string, body?: unknown, options?: ParamsOption) =>
+    request<T>(url, { ...options, method: 'PUT', body }),
+  patch: <T>(url: string, body?: unknown, options?: ParamsOption) =>
+    request<T>(url, { ...options, method: 'PATCH', body }),
+  delete: <T>(url: string, options?: ParamsOption) =>
+    request<T>(url, { ...options, method: 'DELETE' }),
 };

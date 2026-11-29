@@ -9,7 +9,16 @@ import {
   getProjectDisplayName,
 } from '@/lib/parser/jsonl-parser';
 import { readCwdFromJsonl } from '@/lib/parser/session-cwd';
-import { listProjectContextFiles } from '@/lib/services/project-context';
+import { listProjectContextFiles } from './project-context';
+import {
+  computeSkillId,
+  normalizeSkillName,
+  registerSkillExecutions,
+} from '@/lib/services/skill-executions';
+import {
+  discoverSessions,
+  ingestSession,
+} from '@/lib/services/session-ingester';
 import type { SkillInvocation } from '@/types/session';
 import type {
   Skill,
@@ -22,18 +31,6 @@ import type {
   SelfHealingMode,
   AnalysisStatus,
 } from '@/types/skills';
-
-export function computeSkillId(project: string, name: string): string {
-  return crypto
-    .createHash('sha256')
-    .update(`${project}:${name}`)
-    .digest('hex')
-    .slice(0, 16);
-}
-
-function normalizeSkillName(name: string): string {
-  return name.toLowerCase().replace(/_/g, '-').trim();
-}
 
 function toIso(ts: number | null): string | null {
   return ts ? new Date(ts).toISOString() : null;
@@ -101,59 +98,6 @@ function mapAnalysisCycleRow(row: Record<string, unknown>): SkillAnalysisCycle {
     model: (row.model as string) ?? null,
     cliSessionId: (row.cli_session_id as string) ?? null,
   };
-}
-
-export function registerSkillExecutions(
-  sessionId: string,
-  project: string,
-  agents: Array<{ id: string; skillInvocations: SkillInvocation[] }>,
-  sourceId?: string,
-): void {
-  const db = getDatabase(sourceId);
-  const now = Date.now();
-
-  const upsertSkill = db.prepare(`
-    INSERT INTO skills (id, project, name, description, version, self_healing_enabled, self_healing_mode, self_healing_threshold, executions_since_last_cycle, created_at, updated_at)
-    VALUES (?, ?, ?, NULL, 1, 0, 'analysis_only', 5, 0, ?, ?)
-    ON CONFLICT(project, name) DO UPDATE SET updated_at = excluded.updated_at
-  `);
-
-  const insertExecution = db.prepare(`
-    INSERT OR IGNORE INTO skill_executions (id, skill_id, session_id, agent_id, invocation_id, timestamp, duration_ms, args, feedback_count)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-  `);
-
-  const register = db.transaction(() => {
-    for (const agent of agents) {
-      if (!agent.skillInvocations || agent.skillInvocations.length === 0)
-        continue;
-
-      for (const inv of agent.skillInvocations) {
-        const skillName = normalizeSkillName(inv.skill);
-        const skillId = computeSkillId(project, skillName);
-        const execId = crypto
-          .createHash('sha256')
-          .update(`${skillId}:${sessionId}:${inv.id}`)
-          .digest('hex')
-          .slice(0, 16);
-
-        upsertSkill.run(skillId, project, skillName, now, now);
-        const ts = inv.startTime ? new Date(inv.startTime).getTime() : now;
-        insertExecution.run(
-          execId,
-          skillId,
-          sessionId,
-          agent.id,
-          inv.id,
-          ts,
-          inv.durationMs ?? null,
-          inv.args ?? null,
-        );
-      }
-    }
-  });
-
-  register();
 }
 
 function resolveProjectCwd(projectDir: string): string | null {
@@ -229,16 +173,7 @@ export function syncSkillRegistry(sourceId?: string): number {
   const db = getDatabase(sourceId);
 
   // Step 1: Force re-index sessions that may have skills but were indexed before v5.
-  const {
-    discoverSessions,
-    ingestSession,
-  } = require('@/lib/services/session-ingester');
-  const allDiscovered = discoverSessions(sourceId) as Array<{
-    id: string;
-    filePath: string;
-    projectDisplayName: string;
-    projectPath: string;
-  }>;
+  const allDiscovered = discoverSessions(sourceId);
 
   const sessionsToIndex: string[] = [];
   for (const discovered of allDiscovered) {
@@ -1214,4 +1149,67 @@ export function deleteContextFile(fileId: string, sourceId?: string): void {
       }
     }
   }
+}
+
+/** One page of a skill's executions, newest first, with the total for paging. */
+export function listSkillExecutions(
+  skillId: string,
+  { limit, offset }: { limit: number; offset: number },
+  sourceId?: string,
+): { executions: SkillExecution[]; total: number } {
+  const db = getDatabase(sourceId);
+
+  const totalRow = db
+    .prepare(
+      'SELECT COUNT(*) as count FROM skill_executions WHERE skill_id = ?',
+    )
+    .get(skillId) as { count: number };
+
+  const rows = db
+    .prepare(
+      `
+    SELECT se.*,
+      a.description as agent_name,
+      (SELECT COUNT(*) FROM feedback_items fi
+       WHERE fi.session_id = se.session_id) as live_feedback_count
+    FROM skill_executions se
+    LEFT JOIN agents a ON a.id = se.agent_id
+    WHERE se.skill_id = ?
+    ORDER BY se.timestamp DESC
+    LIMIT ? OFFSET ?
+  `,
+    )
+    .all(skillId, limit, offset) as Array<Record<string, unknown>>;
+
+  const executions = rows.map((row) => ({
+    id: row.id as string,
+    skillId: row.skill_id as string,
+    sessionId: row.session_id as string,
+    agentId: row.agent_id as string,
+    agentName: (row.agent_name as string) ?? null,
+    invocationId: row.invocation_id as string,
+    timestamp: new Date(row.timestamp as number).toISOString(),
+    durationMs: (row.duration_ms as number) ?? null,
+    args: (row.args as string) ?? null,
+    feedbackCount: (row.live_feedback_count as number) ?? 0,
+  }));
+
+  return { executions, total: totalRow.count };
+}
+
+/** Ids of the feedback left on agents that ran the skill; an analysis cycle records them. */
+export function listSkillFeedbackIds(
+  skillId: string,
+  sourceId?: string,
+): string[] {
+  const rows = getDatabase(sourceId)
+    .prepare(
+      `
+    SELECT fi.id FROM feedback_items fi
+    INNER JOIN skill_executions se ON fi.session_id = se.session_id AND fi.agent_id = se.agent_id
+    WHERE se.skill_id = ?
+  `,
+    )
+    .all(skillId) as Array<{ id: string }>;
+  return rows.map((r) => r.id);
 }

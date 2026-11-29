@@ -39,6 +39,8 @@ export interface SkillExecution {
   skillId: string;
   sessionId: string;
   agentId: string;
+  /** The agent's description, when the execution list joined it in. */
+  agentName?: string | null;
   invocationId: string;
   timestamp: string;
   durationMs: number | null;

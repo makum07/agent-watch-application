@@ -19,16 +19,6 @@
       "count": 1
     }
   },
-  "src/components/skills/execution-history.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/components/skills/self-healing-config.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/components/theme-toggle.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
@@ -74,11 +64,6 @@
       "count": 1
     },
     "react-hooks/refs": {
-      "count": 1
-    }
-  },
-  "src/lib/services/skill-registry.ts": {
-    "@typescript-eslint/no-require-imports": {
       "count": 1
     }
   }
