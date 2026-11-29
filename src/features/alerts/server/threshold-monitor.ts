@@ -27,7 +27,8 @@ export function startThresholdMonitor() {
 
   const { costThreshold, durationThresholdMs } = getThresholds();
   const parts = [`cost: $${costThreshold}`];
-  if (durationThresholdMs > 0) parts.push(`duration: ${durationThresholdMs / 3_600_000}h`);
+  if (durationThresholdMs > 0)
+    parts.push(`duration: ${durationThresholdMs / 3_600_000}h`);
   else parts.push('duration: disabled');
   parts.push(`interval: ${CHECK_INTERVAL_MS / 1000}s`);
   console.log(`> Threshold monitor started (${parts.join(', ')})`);
@@ -72,17 +73,29 @@ function checkThresholds() {
       if (!fs.existsSync(projectsDir)) continue;
 
       let projectDirs: string[];
-      try { projectDirs = fs.readdirSync(projectsDir); } catch { continue; }
+      try {
+        projectDirs = fs.readdirSync(projectsDir);
+      } catch {
+        continue;
+      }
 
       for (const proj of projectDirs) {
         const projPath = path.join(projectsDir, proj);
         let files: string[];
-        try { files = fs.readdirSync(projPath).filter(f => f.endsWith('.jsonl')); } catch { continue; }
+        try {
+          files = fs.readdirSync(projPath).filter((f) => f.endsWith('.jsonl'));
+        } catch {
+          continue;
+        }
 
         for (const file of files) {
           const filePath = path.join(projPath, file);
           let stat: fs.Stats;
-          try { stat = fs.statSync(filePath); } catch { continue; }
+          try {
+            stat = fs.statSync(filePath);
+          } catch {
+            continue;
+          }
 
           if (now - stat.mtimeMs > ACTIVE_WINDOW_MS) continue;
 
@@ -93,7 +106,8 @@ function checkThresholds() {
           activeSessionIds.add(sessionId);
 
           const projectName = proj.replace(/^-/, '').replace(/-/g, '/');
-          const displayName = projectName.split('/').filter(Boolean).pop() ?? proj;
+          const displayName =
+            projectName.split('/').filter(Boolean).pop() ?? proj;
 
           if (costThreshold > 0 && result.cost >= costThreshold) {
             upsertAlert(db, {
@@ -122,7 +136,10 @@ function checkThresholds() {
             });
           }
 
-          if (durationThresholdMs > 0 && result.durationMs >= durationThresholdMs) {
+          if (
+            durationThresholdMs > 0 &&
+            result.durationMs >= durationThresholdMs
+          ) {
             upsertAlert(db, {
               sessionId,
               source: source.label,
@@ -155,7 +172,11 @@ function checkThresholds() {
     autoResolveAlerts(db, activeSessionIds);
 
     if (breachingSessions.length > 0) {
-      sendConsolidatedTeamsNotification(breachingSessions, costThreshold, durationThresholdMs);
+      sendConsolidatedTeamsNotification(
+        breachingSessions,
+        costThreshold,
+        durationThresholdMs,
+      );
     }
   } catch (err) {
     console.error('Threshold monitor error:', err);
@@ -176,21 +197,33 @@ interface AlertData {
 }
 
 function upsertAlert(db: ReturnType<typeof getDatabase>, data: AlertData) {
-  const dismissed = db.prepare(
-    `SELECT id FROM threshold_alerts WHERE session_id = ? AND threshold_type = ? AND status = 'dismissed'`,
-  ).get(data.sessionId, data.thresholdType);
+  const dismissed = db
+    .prepare(
+      `SELECT id FROM threshold_alerts WHERE session_id = ? AND threshold_type = ? AND status = 'dismissed'`,
+    )
+    .get(data.sessionId, data.thresholdType);
   if (dismissed) return;
 
-  const existing = db.prepare(
-    `SELECT id, actual_value, created_at FROM threshold_alerts WHERE session_id = ? AND threshold_type = ? AND status = 'active'`,
-  ).get(data.sessionId, data.thresholdType) as { id: string; actual_value: number; created_at: number } | undefined;
+  const existing = db
+    .prepare(
+      `SELECT id, actual_value, created_at FROM threshold_alerts WHERE session_id = ? AND threshold_type = ? AND status = 'active'`,
+    )
+    .get(data.sessionId, data.thresholdType) as
+    { id: string; actual_value: number; created_at: number } | undefined;
 
   const now = Date.now();
 
   if (existing) {
     db.prepare(
       `UPDATE threshold_alerts SET actual_value = ?, session_cost = ?, session_tokens = ?, session_duration_ms = ?, updated_at = ? WHERE id = ?`,
-    ).run(data.actualValue, data.sessionCost, data.sessionTokens, data.sessionDurationMs, now, existing.id);
+    ).run(
+      data.actualValue,
+      data.sessionCost,
+      data.sessionTokens,
+      data.sessionDurationMs,
+      now,
+      existing.id,
+    );
 
     const alert: ThresholdAlert = {
       id: existing.id,
@@ -218,7 +251,21 @@ function upsertAlert(db: ReturnType<typeof getDatabase>, data: AlertData) {
   db.prepare(
     `INSERT INTO threshold_alerts (id, session_id, source, project, title, threshold_type, threshold_value, actual_value, status, created_at, updated_at, session_cost, session_tokens, session_duration_ms, notified_teams)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 0)`,
-  ).run(id, data.sessionId, data.source, data.project, data.title, data.thresholdType, data.thresholdValue, data.actualValue, now, now, data.sessionCost, data.sessionTokens, data.sessionDurationMs);
+  ).run(
+    id,
+    data.sessionId,
+    data.source,
+    data.project,
+    data.title,
+    data.thresholdType,
+    data.thresholdValue,
+    data.actualValue,
+    now,
+    now,
+    data.sessionCost,
+    data.sessionTokens,
+    data.sessionDurationMs,
+  );
 
   const alert: ThresholdAlert = {
     id,
@@ -241,10 +288,15 @@ function upsertAlert(db: ReturnType<typeof getDatabase>, data: AlertData) {
   wss?.broadcast({ type: 'threshold_alert_created', alert });
 }
 
-function autoResolveAlerts(db: ReturnType<typeof getDatabase>, activeSessionIds: Set<string>) {
-  const activeAlerts = db.prepare(
-    `SELECT id, session_id FROM threshold_alerts WHERE status = 'active'`,
-  ).all() as { id: string; session_id: string }[];
+function autoResolveAlerts(
+  db: ReturnType<typeof getDatabase>,
+  activeSessionIds: Set<string>,
+) {
+  const activeAlerts = db
+    .prepare(
+      `SELECT id, session_id FROM threshold_alerts WHERE status = 'active'`,
+    )
+    .all() as { id: string; session_id: string }[];
 
   const now = Date.now();
   const wss = getWsServer();
@@ -257,22 +309,41 @@ function autoResolveAlerts(db: ReturnType<typeof getDatabase>, activeSessionIds:
     ).run(now, now, row.id);
 
     if (wss) {
-      const full = db.prepare(`SELECT * FROM threshold_alerts WHERE id = ?`).get(row.id) as Record<string, unknown> | undefined;
+      const full = db
+        .prepare(`SELECT * FROM threshold_alerts WHERE id = ?`)
+        .get(row.id) as Record<string, unknown> | undefined;
       if (full) {
-        wss.broadcast({ type: 'threshold_alert_updated', alert: mapAlertRow(full) });
+        wss.broadcast({
+          type: 'threshold_alert_updated',
+          alert: mapAlertRow(full),
+        });
       }
     }
   }
 }
 
 function fmtTime(d: Date) {
-  return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
+  return (
+    d.toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'UTC',
+    }) + ' UTC'
+  );
 }
 function fmtDate(d: Date) {
-  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return d.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
 }
 
-async function sendConsolidatedTeamsNotification(sessions: BreachingSession[], costThreshold: number, durationThresholdMs: number) {
+async function sendConsolidatedTeamsNotification(
+  sessions: BreachingSession[],
+  costThreshold: number,
+  durationThresholdMs: number,
+) {
   const webhook = getPreference('teamsWebhookUrl');
   if (!webhook) return;
 
@@ -283,7 +354,8 @@ async function sendConsolidatedTeamsNotification(sessions: BreachingSession[], c
 
   const thresholdParts: string[] = [];
   if (costThreshold > 0) thresholdParts.push(`cost $${costThreshold}`);
-  if (durationThresholdMs > 0) thresholdParts.push(`duration ${durationThresholdMs / 3_600_000}h`);
+  if (durationThresholdMs > 0)
+    thresholdParts.push(`duration ${durationThresholdMs / 3_600_000}h`);
   const thresholdText = thresholdParts.join(', ');
 
   const uniqueSessions = new Map<string, BreachingSession>();
@@ -315,22 +387,72 @@ async function sendConsolidatedTeamsNotification(sessions: BreachingSession[], c
       type: 'Container',
       spacing: 'Medium',
       style: 'emphasis',
-      items: [{
-        type: 'ColumnSet',
-        columns: [
-          { type: 'Column', width: 'stretch', items: [
-            { type: 'TextBlock', text: fmtCost(totalCost), weight: 'Bolder', size: 'ExtraLarge', wrap: false },
-            { type: 'TextBlock', text: 'total cost', size: 'Small', isSubtle: true, spacing: 'None', wrap: false },
-          ]},
-          { type: 'Column', width: 'stretch', items: [
-            { type: 'TextBlock', text: String(deduped.length), weight: 'Bolder', size: 'ExtraLarge', wrap: false },
-            { type: 'TextBlock', text: deduped.length === 1 ? 'active session' : 'active sessions', size: 'Small', isSubtle: true, spacing: 'None', wrap: false },
-          ]},
-        ],
-      }],
+      items: [
+        {
+          type: 'ColumnSet',
+          columns: [
+            {
+              type: 'Column',
+              width: 'stretch',
+              items: [
+                {
+                  type: 'TextBlock',
+                  text: fmtCost(totalCost),
+                  weight: 'Bolder',
+                  size: 'ExtraLarge',
+                  wrap: false,
+                },
+                {
+                  type: 'TextBlock',
+                  text: 'total cost',
+                  size: 'Small',
+                  isSubtle: true,
+                  spacing: 'None',
+                  wrap: false,
+                },
+              ],
+            },
+            {
+              type: 'Column',
+              width: 'stretch',
+              items: [
+                {
+                  type: 'TextBlock',
+                  text: String(deduped.length),
+                  weight: 'Bolder',
+                  size: 'ExtraLarge',
+                  wrap: false,
+                },
+                {
+                  type: 'TextBlock',
+                  text:
+                    deduped.length === 1 ? 'active session' : 'active sessions',
+                  size: 'Small',
+                  isSubtle: true,
+                  spacing: 'None',
+                  wrap: false,
+                },
+              ],
+            },
+          ],
+        },
+      ],
     },
-    { type: 'TextBlock', text: '─────────────────────', isSubtle: true, spacing: 'Medium', wrap: false },
-    { type: 'TextBlock', text: 'Running sessions', weight: 'Bolder', size: 'Medium', spacing: 'None', wrap: false },
+    {
+      type: 'TextBlock',
+      text: '─────────────────────',
+      isSubtle: true,
+      spacing: 'Medium',
+      wrap: false,
+    },
+    {
+      type: 'TextBlock',
+      text: 'Running sessions',
+      weight: 'Bolder',
+      size: 'Medium',
+      spacing: 'None',
+      wrap: false,
+    },
   ];
 
   for (const s of deduped) {
@@ -345,8 +467,22 @@ async function sendConsolidatedTeamsNotification(sessions: BreachingSession[], c
       selectAction: { type: 'Action.OpenUrl', url: sessionUrl },
       style: 'emphasis',
       items: [
-        { type: 'TextBlock', text: `🔗 ${trunc}`, weight: 'Bolder', size: 'Small', wrap: false, color: 'Accent' },
-        { type: 'TextBlock', text: meta, size: 'Small', isSubtle: true, spacing: 'None', wrap: true },
+        {
+          type: 'TextBlock',
+          text: `🔗 ${trunc}`,
+          weight: 'Bolder',
+          size: 'Small',
+          wrap: false,
+          color: 'Accent',
+        },
+        {
+          type: 'TextBlock',
+          text: meta,
+          size: 'Small',
+          isSubtle: true,
+          spacing: 'None',
+          wrap: true,
+        },
       ],
     });
   }
@@ -356,7 +492,13 @@ async function sendConsolidatedTeamsNotification(sessions: BreachingSession[], c
     $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
     version: '1.4',
     body: cardBody,
-    actions: [{ type: 'Action.OpenUrl', title: '📊 Open AgentWatch Alerts', url: `${publicUrl}/alerts` }],
+    actions: [
+      {
+        type: 'Action.OpenUrl',
+        title: '📊 Open AgentWatch Alerts',
+        url: `${publicUrl}/alerts`,
+      },
+    ],
   };
 
   try {
@@ -368,14 +510,18 @@ async function sendConsolidatedTeamsNotification(sessions: BreachingSession[], c
 
     if (res.ok) {
       const db = getDatabase();
-      const ids = sessions.map(s => s.sessionId);
+      const ids = sessions.map((s) => s.sessionId);
       const placeholders = ids.map(() => '?').join(',');
       db.prepare(
         `UPDATE threshold_alerts SET notified_teams = 1 WHERE session_id IN (${placeholders}) AND status = 'active'`,
       ).run(...ids);
-      console.log(`> Teams alert sent — ${deduped.length} session(s), total ${fmtCost(totalCost)}`);
+      console.log(
+        `> Teams alert sent — ${deduped.length} session(s), total ${fmtCost(totalCost)}`,
+      );
     } else {
-      console.error(`Teams alert notification failed ${res.status}: ${await res.text()}`);
+      console.error(
+        `Teams alert notification failed ${res.status}: ${await res.text()}`,
+      );
     }
   } catch (err) {
     console.error('Teams alert notification error:', err);

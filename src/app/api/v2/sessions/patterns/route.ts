@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { discoverSessions, ingestSession } from '@/lib/services/session-ingester';
+import {
+  discoverSessions,
+  ingestSession,
+} from '@/lib/services/session-ingester';
 import { detectPatterns } from '@/lib/services/pattern-detector';
 
 export async function GET(req: NextRequest) {
@@ -8,7 +11,7 @@ export async function GET(req: NextRequest) {
     const discovered = discoverSessions(sourceId).slice(0, 15);
 
     const sessions = discovered
-      .map(s => ingestSession(s.id, sourceId))
+      .map((s) => ingestSession(s.id, sourceId))
       .filter(Boolean) as NonNullable<ReturnType<typeof ingestSession>>[];
 
     const patterns = detectPatterns(sessions);

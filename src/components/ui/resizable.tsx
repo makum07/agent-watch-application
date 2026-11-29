@@ -15,7 +15,7 @@ const ResizablePanelGroup = ({
     className={cn(
       'flex h-full w-full',
       orientation === 'vertical' ? 'flex-col' : 'flex-row',
-      className
+      className,
     )}
     {...props}
   />
@@ -34,7 +34,7 @@ const ResizableHandle = ({
       'data-[orientation=horizontal]:w-px data-[orientation=horizontal]:cursor-col-resize',
       'data-[orientation=vertical]:h-px data-[orientation=vertical]:w-full data-[orientation=vertical]:cursor-row-resize',
       'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
-      className
+      className,
     )}
     {...props}
   >

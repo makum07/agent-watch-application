@@ -4,7 +4,9 @@ import type { QueryConfig } from '@/lib/react-query';
 import type { SourceStatus } from '../types/source-status';
 
 export const getSources = async (): Promise<SourceStatus[]> => {
-  const { sources } = await api.get<{ sources?: SourceStatus[] }>('/api/v2/sources');
+  const { sources } = await api.get<{ sources?: SourceStatus[] }>(
+    '/api/v2/sources',
+  );
   return sources ?? [];
 };
 

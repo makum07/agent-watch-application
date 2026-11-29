@@ -30,9 +30,10 @@ function buildSubtree(
   agentId: string,
   agentMap: Map<string, Agent>,
   depth: number,
-  visited: Set<string>
+  visited: Set<string>,
 ): TreeNode {
-  if (visited.has(agentId)) return { agentId, x: 0, y: depth * ROW, subtreeWidth: 1, children: [] };
+  if (visited.has(agentId))
+    return { agentId, x: 0, y: depth * ROW, subtreeWidth: 1, children: [] };
   visited.add(agentId);
 
   const agent = agentMap.get(agentId);
@@ -43,8 +44,13 @@ function buildSubtree(
     const bTime = bAgent?.startTime ? new Date(bAgent.startTime).getTime() : 0;
     return aTime - bTime;
   });
-  const children = childIds.map(id => buildSubtree(id, agentMap, depth + 1, visited));
-  const subtreeWidth = children.length === 0 ? 1 : children.reduce((s, c) => s + c.subtreeWidth, 0);
+  const children = childIds.map((id) =>
+    buildSubtree(id, agentMap, depth + 1, visited),
+  );
+  const subtreeWidth =
+    children.length === 0
+      ? 1
+      : children.reduce((s, c) => s + c.subtreeWidth, 0);
   return { agentId, x: 0, y: depth * ROW, subtreeWidth, children };
 }
 
@@ -79,7 +85,10 @@ function getFirstPaneId(node: LayoutNode): string | null {
 
 function findOtherPane(node: LayoutNode, excludeId: string): string | null {
   if (node.type === 'pane') return node.id !== excludeId ? node.id : null;
-  return findOtherPane(node.children[0], excludeId) ?? findOtherPane(node.children[1], excludeId);
+  return (
+    findOtherPane(node.children[0], excludeId) ??
+    findOtherPane(node.children[1], excludeId)
+  );
 }
 
 interface AgentHierarchyGraphProps {
@@ -95,9 +104,21 @@ interface WorkflowPhaseData {
   color: string;
 }
 
-const PHASE_COLORS = ['var(--aw-phase-blue)', 'var(--aw-green-bg)', 'var(--aw-phase-orange)', '#2d1f45', '#3d1f1a', 'var(--aw-phase-teal)'];
+const PHASE_COLORS = [
+  'var(--aw-phase-blue)',
+  'var(--aw-green-bg)',
+  'var(--aw-phase-orange)',
+  '#2d1f45',
+  '#3d1f1a',
+  'var(--aw-phase-teal)',
+];
 
-export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkflowPhases: defaultShowPhases }: AgentHierarchyGraphProps) {
+export function AgentHierarchyGraph({
+  sessionId,
+  paneId,
+  isSingleTab,
+  showWorkflowPhases: defaultShowPhases,
+}: AgentHierarchyGraphProps) {
   const { session, agentMap } = useSessionStore();
   const { closePane } = useWorkspaceStore();
   const router = useRouter();
@@ -109,7 +130,10 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [showPhases, setShowPhases] = useState(defaultShowPhases ?? false);
   // Workflow phases load (again) each time they are toggled on.
-  const workflowsQuery = useWorkflows({ sessionId, queryConfig: { enabled: showPhases } });
+  const workflowsQuery = useWorkflows({
+    sessionId,
+    queryConfig: { enabled: showPhases },
+  });
   const phaseData = useMemo((): WorkflowPhaseData[] => {
     const phases: WorkflowPhaseData[] = [];
     let colorIdx = 0;
@@ -128,25 +152,38 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
 
   // Build tree layout
   const { allNodes, edges, svgWidth, svgHeight, rootIds } = useMemo(() => {
-    if (!session) return { allNodes: [], edges: [], svgWidth: 400, svgHeight: 200, rootIds: [] };
+    if (!session)
+      return {
+        allNodes: [],
+        edges: [],
+        svgWidth: 400,
+        svgHeight: 200,
+        rootIds: [],
+      };
 
     // Find roots (agents with no parent in this session), sorted by start time
     const rootIds = session.agents
-      .filter(a => !a.parentId || !agentMap.has(a.parentId))
-      .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-      .map(a => a.id);
+      .filter((a) => !a.parentId || !agentMap.has(a.parentId))
+      .sort(
+        (a, b) =>
+          new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+      )
+      .map((a) => a.id);
 
     if (rootIds.length === 0) {
       rootIds.push(session.rootAgentId);
     }
 
     const visited = new Set<string>();
-    const roots = rootIds.map(id => buildSubtree(id, agentMap, 0, visited));
+    const roots = rootIds.map((id) => buildSubtree(id, agentMap, 0, visited));
 
     // Assign any orphaned agents as extra roots, sorted by start time
     const orphans = session.agents
-      .filter(a => !visited.has(a.id))
-      .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+      .filter((a) => !visited.has(a.id))
+      .sort(
+        (a, b) =>
+          new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+      );
     for (const agent of orphans) {
       if (!visited.has(agent.id)) {
         roots.push(buildSubtree(agent.id, agentMap, 0, visited));
@@ -160,48 +197,68 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
       col += root.subtreeWidth;
     }
 
-    const allNodes = roots.flatMap(r => flattenTree(r));
-    const edges = roots.flatMap(r => collectEdges(r));
+    const allNodes = roots.flatMap((r) => flattenTree(r));
+    const edges = roots.flatMap((r) => collectEdges(r));
 
-    const maxX = Math.max(...allNodes.map(n => n.x + NODE_W), 400);
-    const maxY = Math.max(...allNodes.map(n => n.y + NODE_H), 200);
+    const maxX = Math.max(...allNodes.map((n) => n.x + NODE_W), 400);
+    const maxY = Math.max(...allNodes.map((n) => n.y + NODE_H), 200);
     const svgWidth = maxX + H_GAP;
     const svgHeight = maxY + V_GAP;
 
     return { allNodes, edges, svgWidth, svgHeight, rootIds };
   }, [session, agentMap]);
 
-  const openAgent = useCallback((agentId: string) => {
-    const agent = agentMap.get(agentId);
-    if (!agent) return;
-    const { shortName } = getAgentDisplay(agent);
-    const tab: PaneTab = { type: 'agent', agentId: agent.id, label: shortName };
-    const store = useWorkspaceStore.getState();
-    const l = store.layout;
+  const openAgent = useCallback(
+    (agentId: string) => {
+      const agent = agentMap.get(agentId);
+      if (!agent) return;
+      const { shortName } = getAgentDisplay(agent);
+      const tab: PaneTab = {
+        type: 'agent',
+        agentId: agent.id,
+        label: shortName,
+      };
+      const store = useWorkspaceStore.getState();
+      const l = store.layout;
 
-    if (!l) {
-      store.setLayout({ type: 'pane', id: 'main', tabs: [tab], activeTab: 0 });
-      router.push(`/session/${sessionId}/workspace`);
-      return;
-    }
+      if (!l) {
+        store.setLayout({
+          type: 'pane',
+          id: 'main',
+          tabs: [tab],
+          activeTab: 0,
+        });
+        router.push(`/session/${sessionId}/workspace`);
+        return;
+      }
 
-    if (paneId) {
-      const other = findOtherPane(l, paneId);
-      store.addTabToPane(other ?? paneId, tab);
-    } else {
-      const target = store.focusedPaneId ?? getFirstPaneId(l);
-      if (target) store.addTabToPane(target, tab);
-    }
-  }, [agentMap, paneId, sessionId, router]);
+      if (paneId) {
+        const other = findOtherPane(l, paneId);
+        store.addTabToPane(other ?? paneId, tab);
+      } else {
+        const target = store.focusedPaneId ?? getFirstPaneId(l);
+        if (target) store.addTabToPane(target, tab);
+      }
+    },
+    [agentMap, paneId, sessionId, router],
+  );
 
-  const doZoom = (factor: number) => setZoom(z => Math.max(0.1, Math.min(z * factor, 5)));
-  const resetView = () => { setZoom(1); setPan({ x: 0, y: 0 }); };
+  const doZoom = (factor: number) =>
+    setZoom((z) => Math.max(0.1, Math.min(z * factor, 5)));
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setIsDragging(true);
-    dragRef.current = { startX: e.clientX, startY: e.clientY, startPan: { ...pan } };
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      startPan: { ...pan },
+    };
   };
   const onPointerMove = (e: React.PointerEvent) => {
     if (!isDragging) return;
@@ -231,11 +288,17 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
         <div className="shrink-0 border-b border-[var(--aw-bg-2)]">
           <div className="flex items-center gap-2.5 px-3 py-2 bg-[var(--aw-bg-1)]">
             <GitFork className="h-4 w-4 text-[var(--aw-purple)] shrink-0" />
-            <span className="text-sm font-bold text-[var(--aw-text-0)] flex-1">Agent Hierarchy</span>
-            <span className="text-[11px] text-[var(--aw-text-3)]">{session.agents.length} agents</span>
+            <span className="text-sm font-bold text-[var(--aw-text-0)] flex-1">
+              Agent Hierarchy
+            </span>
+            <span className="text-[11px] text-[var(--aw-text-3)]">
+              {session.agents.length} agents
+            </span>
             <div className="flex items-center gap-0.5 shrink-0">
-              <button onClick={() => closePane(paneId)}
-                className="p-1.5 rounded text-[var(--aw-text-1)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors">
+              <button
+                onClick={() => closePane(paneId)}
+                className="p-1.5 rounded text-[var(--aw-text-1)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors"
+              >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -246,29 +309,60 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
       {/* Toolbar */}
       <div className="flex items-center gap-1 px-3 py-1.5 border-b border-[var(--aw-bg-2)] bg-[var(--aw-bg-0)] shrink-0">
         <span className="text-[11px] text-[var(--aw-text-3)] flex-1">
-          {session.agents.length} agents · {session.agents.filter(a => a.parentId).length} subagents
+          {session.agents.length} agents ·{' '}
+          {session.agents.filter((a) => a.parentId).length} subagents
         </span>
         <button
-          onClick={() => setShowPhases(v => !v)}
+          onClick={() => setShowPhases((v) => !v)}
           className={cn(
             'text-[10px] px-2 py-1 rounded transition-colors shrink-0',
-            showPhases ? 'bg-[var(--aw-green-bg)] text-[var(--aw-green)] border border-[var(--aw-green-bg-2)]' : 'text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]'
+            showPhases
+              ? 'bg-[var(--aw-green-bg)] text-[var(--aw-green)] border border-[var(--aw-green-bg-2)]'
+              : 'text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]',
           )}
           title="Show workflow phases"
         >
           Phases
         </button>
-        <button onClick={() => doZoom(1.3)} className="p-1 rounded text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors" title="Zoom in"><ZoomIn className="h-3.5 w-3.5" /></button>
-        <button onClick={() => doZoom(1 / 1.3)} className="p-1 rounded text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors" title="Zoom out"><ZoomOut className="h-3.5 w-3.5" /></button>
-        <button onClick={resetView} className="p-1 rounded text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors" title="Reset view"><RotateCcw className="h-3 w-3" /></button>
-        <span className="text-[10px] font-mono text-[var(--aw-text-4)] w-10 text-right">{Math.round(zoom * 100)}%</span>
+        <button
+          onClick={() => doZoom(1.3)}
+          className="p-1 rounded text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors"
+          title="Zoom in"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </button>
+        <button
+          onClick={() => doZoom(1 / 1.3)}
+          className="p-1 rounded text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors"
+          title="Zoom out"
+        >
+          <ZoomOut className="h-3.5 w-3.5" />
+        </button>
+        <button
+          onClick={resetView}
+          className="p-1 rounded text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] hover:bg-[var(--aw-bg-2)] transition-colors"
+          title="Reset view"
+        >
+          <RotateCcw className="h-3 w-3" />
+        </button>
+        <span className="text-[10px] font-mono text-[var(--aw-text-4)] w-10 text-right">
+          {Math.round(zoom * 100)}%
+        </span>
       </div>
 
       {/* Phase legend */}
       {showPhases && phaseData.length > 0 && (
         <div className="flex flex-wrap gap-1.5 px-3 py-1.5 border-b border-[var(--aw-bg-2)] bg-[var(--aw-canvas-medium)] shrink-0">
           {phaseData.map((phase, i) => (
-            <span key={i} className="text-[10px] px-2 py-0.5 rounded border" style={{ backgroundColor: phase.color, borderColor: `${phase.color}80`, color: 'var(--aw-text-1)' }}>
+            <span
+              key={i}
+              className="text-[10px] px-2 py-0.5 rounded border"
+              style={{
+                backgroundColor: phase.color,
+                borderColor: `${phase.color}80`,
+                color: 'var(--aw-text-1)',
+              }}
+            >
               {phase.title}
             </span>
           ))}
@@ -286,9 +380,19 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
         onWheel={onWheel}
       >
         {/* Dot grid background */}
-        <svg className="absolute inset-0 w-full h-full pointer-events-none" style={{ zIndex: 0 }}>
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          style={{ zIndex: 0 }}
+        >
           <defs>
-            <pattern id="grid" x={pan.x % (20 * zoom)} y={pan.y % (20 * zoom)} width={20 * zoom} height={20 * zoom} patternUnits="userSpaceOnUse">
+            <pattern
+              id="grid"
+              x={pan.x % (20 * zoom)}
+              y={pan.y % (20 * zoom)}
+              width={20 * zoom}
+              height={20 * zoom}
+              patternUnits="userSpaceOnUse"
+            >
               <circle cx="1" cy="1" r="0.8" fill="var(--aw-bg-5)" />
             </pattern>
           </defs>
@@ -306,31 +410,44 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
           }}
         >
           {/* Workflow phase background bands (rendered before edges/nodes) */}
-          {showPhases && phaseData.map((phase, pi) => {
-            const nodesInPhase = allNodes.filter(n => phase.agentIds.has(n.agentId));
-            if (nodesInPhase.length === 0) return null;
-            const minX = Math.min(...nodesInPhase.map(n => n.x)) - 8;
-            const maxX = Math.max(...nodesInPhase.map(n => n.x + NODE_W)) + 8;
-            const minY = Math.min(...nodesInPhase.map(n => n.y)) - 8;
-            const maxY = Math.max(...nodesInPhase.map(n => n.y + NODE_H)) + 8;
-            return (
-              <div
-                key={pi}
-                className="absolute rounded-xl border pointer-events-none"
-                style={{
-                  left: minX, top: minY,
-                  width: maxX - minX, height: maxY - minY,
-                  backgroundColor: `${phase.color}40`,
-                  borderColor: `${phase.color}80`,
-                  zIndex: 0,
-                }}
-              >
-                <span className="absolute -top-5 left-2 text-[9px] font-semibold px-1.5 py-0.5 rounded-sm" style={{ backgroundColor: phase.color, color: 'var(--aw-text-1)' }}>
-                  {phase.title}
-                </span>
-              </div>
-            );
-          })}
+          {showPhases &&
+            phaseData.map((phase, pi) => {
+              const nodesInPhase = allNodes.filter((n) =>
+                phase.agentIds.has(n.agentId),
+              );
+              if (nodesInPhase.length === 0) return null;
+              const minX = Math.min(...nodesInPhase.map((n) => n.x)) - 8;
+              const maxX =
+                Math.max(...nodesInPhase.map((n) => n.x + NODE_W)) + 8;
+              const minY = Math.min(...nodesInPhase.map((n) => n.y)) - 8;
+              const maxY =
+                Math.max(...nodesInPhase.map((n) => n.y + NODE_H)) + 8;
+              return (
+                <div
+                  key={pi}
+                  className="absolute rounded-xl border pointer-events-none"
+                  style={{
+                    left: minX,
+                    top: minY,
+                    width: maxX - minX,
+                    height: maxY - minY,
+                    backgroundColor: `${phase.color}40`,
+                    borderColor: `${phase.color}80`,
+                    zIndex: 0,
+                  }}
+                >
+                  <span
+                    className="absolute -top-5 left-2 text-[9px] font-semibold px-1.5 py-0.5 rounded-sm"
+                    style={{
+                      backgroundColor: phase.color,
+                      color: 'var(--aw-text-1)',
+                    }}
+                  >
+                    {phase.title}
+                  </span>
+                </div>
+              );
+            })}
 
           {/* SVG edges */}
           <svg
@@ -344,7 +461,8 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
               const x2 = to.x + NODE_W / 2;
               const y2 = to.y;
               const midY = (y1 + y2) / 2;
-              const isHovered = hoveredId === from.agentId || hoveredId === to.agentId;
+              const isHovered =
+                hoveredId === from.agentId || hoveredId === to.agentId;
               return (
                 <path
                   key={`${from.agentId}-${to.agentId}`}
@@ -360,7 +478,7 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
           </svg>
 
           {/* Agent nodes */}
-          {allNodes.map(node => {
+          {allNodes.map((node) => {
             const agent = agentMap.get(node.agentId);
             if (!agent) return null;
             const { name, shortName, color, initials } = getAgentDisplay(agent);
@@ -378,10 +496,17 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
                   height: NODE_H,
                   backgroundColor: isHovered ? color.bg : 'var(--aw-bg-1)',
                   borderColor: isHovered ? color.text : color.border,
-                  boxShadow: isRoot ? `0 0 10px ${color.text}30` : isHovered ? `0 0 6px ${color.text}20` : 'none',
+                  boxShadow: isRoot
+                    ? `0 0 10px ${color.text}30`
+                    : isHovered
+                      ? `0 0 6px ${color.text}20`
+                      : 'none',
                   zIndex: isHovered ? 10 : 1,
                 }}
-                onClick={e => { e.stopPropagation(); openAgent(node.agentId); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openAgent(node.agentId);
+                }}
                 onMouseEnter={() => setHoveredId(node.agentId)}
                 onMouseLeave={() => setHoveredId(null)}
                 title={`Open ${name}`}
@@ -390,19 +515,28 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
                   {/* Avatar */}
                   <div
                     className="w-6 h-6 rounded-md flex items-center justify-center text-[9px] font-bold shrink-0 border"
-                    style={{ backgroundColor: color.bg, color: color.text, borderColor: color.border }}
+                    style={{
+                      backgroundColor: color.bg,
+                      color: color.text,
+                      borderColor: color.border,
+                    }}
                   >
                     {initials.slice(0, 2)}
                   </div>
 
                   {/* Info */}
                   <div className="flex-1 min-w-0">
-                    <div className="text-[11px] font-semibold truncate leading-tight"
-                      style={{ color: isHovered ? color.text : 'var(--aw-text-0)' }}>
+                    <div
+                      className="text-[11px] font-semibold truncate leading-tight"
+                      style={{
+                        color: isHovered ? color.text : 'var(--aw-text-0)',
+                      }}
+                    >
                       {shortName}
                     </div>
                     <div className="text-[9px] text-[var(--aw-text-3)] font-mono truncate leading-tight">
-                      {formatTokens(agent.tokenUsage.total)} · {formatDuration(agent.durationMs)}
+                      {formatTokens(agent.tokenUsage.total)} ·{' '}
+                      {formatDuration(agent.durationMs)}
                     </div>
                   </div>
 
@@ -411,7 +545,10 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
                     const st = getStatusDisplay(agent);
                     return (
                       <div
-                        className={cn('w-1.5 h-1.5 rounded-full shrink-0', st.tone === 'running' && 'animate-pulse')}
+                        className={cn(
+                          'w-1.5 h-1.5 rounded-full shrink-0',
+                          st.tone === 'running' && 'animate-pulse',
+                        )}
                         style={{ backgroundColor: st.hex }}
                         title={st.title}
                       />
@@ -423,7 +560,11 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
                 {agent.children.length > 0 && (
                   <div
                     className="absolute -bottom-2 left-1/2 -translate-x-1/2 text-[8px] px-1.5 py-0.5 rounded-full font-bold border"
-                    style={{ backgroundColor: color.bg, color: color.text, borderColor: color.border }}
+                    style={{
+                      backgroundColor: color.bg,
+                      color: color.text,
+                      borderColor: color.border,
+                    }}
                   >
                     {agent.children.length}
                   </div>

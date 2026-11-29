@@ -10,7 +10,13 @@ import { shortenProjectPath, projectColorVar } from '@/lib/utils';
 import type { SessionHistory } from '@/types/history';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
 import { SessionSearch } from './session-search';
-import { SessionGroup, getTimestamp, groupByRecency, type FirstUserMessageInfo, type PanelSession } from './session-group';
+import {
+  SessionGroup,
+  getTimestamp,
+  groupByRecency,
+  type FirstUserMessageInfo,
+  type PanelSession,
+} from './session-group';
 
 interface DiscoveredSession {
   id: string;
@@ -35,11 +41,22 @@ export interface SessionBrowserProps {
 
 type Selection = 'pinned' | 'recent' | string;
 
-export function SessionBrowser({ pinned, recent, byProject, historyMap: historyMapArr, firstUserMessages, projectNames, totalSessions, navbarRight, renderSourceSettings }: SessionBrowserProps) {
+export function SessionBrowser({
+  pinned,
+  recent,
+  byProject,
+  historyMap: historyMapArr,
+  firstUserMessages,
+  projectNames,
+  totalSessions,
+  navbarRight,
+  renderSourceSettings,
+}: SessionBrowserProps) {
   const searchParams = useSearchParams();
   const [selected, setSelected] = useState<Selection>(() => {
     const requestedProject = searchParams.get('project');
-    const exists = requestedProject && byProject.some(([name]) => name === requestedProject);
+    const exists =
+      requestedProject && byProject.some(([name]) => name === requestedProject);
     return exists ? requestedProject! : 'recent';
   });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -71,33 +88,50 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
   }
 
   const sidebarProjects = useMemo(() => {
-    const items = byProject.map(([name, sessions]) => {
-      const latest = sessions.reduce((best, s) => {
-        const t = new Date(s.lastModified).getTime();
-        return t > best ? t : best;
-      }, 0);
-      return { name, count: sessions.length, latest, displayName: shortenProjectPath(name) };
-    }).sort((a, b) => b.latest - a.latest);
+    const items = byProject
+      .map(([name, sessions]) => {
+        const latest = sessions.reduce((best, s) => {
+          const t = new Date(s.lastModified).getTime();
+          return t > best ? t : best;
+        }, 0);
+        return {
+          name,
+          count: sessions.length,
+          latest,
+          displayName: shortenProjectPath(name),
+        };
+      })
+      .sort((a, b) => b.latest - a.latest);
     return items;
   }, [byProject]);
 
   const panelContent = useMemo((): PanelSession[] => {
-    if (selected === 'pinned') return pinned.map(s => ({ kind: 'history', data: s }));
-    if (selected === 'recent') return recent.map(s => ({ kind: 'history', data: s }));
+    if (selected === 'pinned')
+      return pinned.map((s) => ({ kind: 'history', data: s }));
+    if (selected === 'recent')
+      return recent.map((s) => ({ kind: 'history', data: s }));
     return getProjectSessions(selected);
   }, [selected, pinned, recent, historyMap, projectMap, msgMap]);
 
   const grouped = useMemo(() => groupByRecency(panelContent), [panelContent]);
   const isEmpty = panelContent.length === 0;
 
-  const panelTitle = selected === 'pinned' ? 'Pinned'
-    : selected === 'recent' ? 'Recently Opened'
-    : sidebarProjects.find(p => p.name === selected)?.displayName ?? selected;
+  const panelTitle =
+    selected === 'pinned'
+      ? 'Pinned'
+      : selected === 'recent'
+        ? 'Recently Opened'
+        : (sidebarProjects.find((p) => p.name === selected)?.displayName ??
+          selected);
 
   function toggleSidebar() {
     const panel = sidebarPanelRef.current;
     if (!panel) return;
-    if (collapsedRef.current) { panel.expand(); } else { panel.collapse(); }
+    if (collapsedRef.current) {
+      panel.expand();
+    } else {
+      panel.collapse();
+    }
   }
 
   // Below `md`, default to the collapsed icon rail rather than eating ~220px of a
@@ -136,15 +170,30 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
           }}
           className="flex flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground overflow-hidden"
         >
-          <NavBarBrand collapsed={sidebarCollapsed} sidebarToggle={{ onToggle: toggleSidebar }} />
+          <NavBarBrand
+            collapsed={sidebarCollapsed}
+            sidebarToggle={{ onToggle: toggleSidebar }}
+          />
 
           {/* Sidebar nav items */}
           <div className="flex-1 overflow-y-auto px-2 pt-3 space-y-0.5">
             {/* Fixed items */}
-            {([
-              { id: 'pinned', label: 'Pinned', icon: Pin, count: pinned.length },
-              { id: 'recent', label: 'Recent', icon: Clock, count: recent.length },
-            ] as const).map(({ id, label, icon: Icon, count }) => (
+            {(
+              [
+                {
+                  id: 'pinned',
+                  label: 'Pinned',
+                  icon: Pin,
+                  count: pinned.length,
+                },
+                {
+                  id: 'recent',
+                  label: 'Recent',
+                  icon: Clock,
+                  count: recent.length,
+                },
+              ] as const
+            ).map(({ id, label, icon: Icon, count }) => (
               <SidebarNavItem
                 key={id}
                 active={selected === id}
@@ -172,7 +221,9 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
                     icon={
                       <span
                         className="h-1.5 w-1.5 rounded-full shrink-0"
-                        style={{ backgroundColor: `var(${projectColorVar(name)})` }}
+                        style={{
+                          backgroundColor: `var(${projectColorVar(name)})`,
+                        }}
                       />
                     }
                     label={displayName}
@@ -195,7 +246,9 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
                     icon={
                       <span
                         className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: `var(${projectColorVar(name)})` }}
+                        style={{
+                          backgroundColor: `var(${projectColorVar(name)})`,
+                        }}
                       />
                     }
                     label={displayName}
@@ -210,7 +263,7 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
             <SidebarNavItem
               active={showSourceSettings}
               collapsed={sidebarCollapsed}
-              onClick={() => setShowSourceSettings(o => !o)}
+              onClick={() => setShowSourceSettings((o) => !o)}
               icon={<Settings className="h-4 w-4" />}
               label="Data Sources"
               title="Data Sources"
@@ -222,7 +275,11 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
         <Separator className="shrink-0 bg-sidebar-border hover:bg-primary/40 cursor-col-resize transition-colors data-[orientation=horizontal]:w-1" />
 
         {/* Main content */}
-        <Panel id="home-main" minSize={300} className="flex flex-col overflow-hidden">
+        <Panel
+          id="home-main"
+          minSize={300}
+          className="flex flex-col overflow-hidden"
+        >
           <NavBarTabs
             activePage="home"
             search={<SessionSearch />}
@@ -230,7 +287,9 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
           />
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-[1800px] mx-auto px-6 py-8">
-              <h2 className="text-sm font-semibold mb-5 truncate">{panelTitle}</h2>
+              <h2 className="text-sm font-semibold mb-5 truncate">
+                {panelTitle}
+              </h2>
 
               {showSourceSettings && (
                 <div className="mb-6">
@@ -245,9 +304,24 @@ export function SessionBrowser({ pinned, recent, byProject, historyMap: historyM
                 </div>
               ) : (
                 <>
-                  <SessionGroup label="Today" sessions={grouped.today} msgMap={msgMap} projectNameMap={projectNameMap} />
-                  <SessionGroup label="This week" sessions={grouped.week} msgMap={msgMap} projectNameMap={projectNameMap} />
-                  <SessionGroup label="Older" sessions={grouped.older} msgMap={msgMap} projectNameMap={projectNameMap} />
+                  <SessionGroup
+                    label="Today"
+                    sessions={grouped.today}
+                    msgMap={msgMap}
+                    projectNameMap={projectNameMap}
+                  />
+                  <SessionGroup
+                    label="This week"
+                    sessions={grouped.week}
+                    msgMap={msgMap}
+                    projectNameMap={projectNameMap}
+                  />
+                  <SessionGroup
+                    label="Older"
+                    sessions={grouped.older}
+                    msgMap={msgMap}
+                    projectNameMap={projectNameMap}
+                  />
                 </>
               )}
             </div>

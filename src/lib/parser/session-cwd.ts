@@ -14,6 +14,8 @@ export function readCwdFromJsonl(filePath: string): string | null {
     const chunk = buf.toString('utf8', 0, bytesRead);
     const match = chunk.match(/"cwd"\s*:\s*"([^"]+)"/);
     if (match) return match[1].replace(/\\\\/g, '\\');
-  } catch { /* non-fatal */ }
+  } catch {
+    /* non-fatal */
+  }
   return null;
 }

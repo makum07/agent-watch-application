@@ -9,7 +9,13 @@ import { LocalDate } from './local-date';
 
 export type PanelSession =
   | { kind: 'history'; data: SessionHistory }
-  | { kind: 'discovered'; id: string; lastModified: string; label: string; isCommand: boolean };
+  | {
+      kind: 'discovered';
+      id: string;
+      lastModified: string;
+      label: string;
+      isCommand: boolean;
+    };
 
 export interface FirstUserMessageInfo {
   title: string | null;
@@ -38,7 +44,9 @@ export function groupByRecency(sessions: PanelSession[]) {
 }
 
 function PanelSessionCard({
-  session, msgMap, projectNameMap,
+  session,
+  msgMap,
+  projectNameMap,
 }: {
   session: PanelSession;
   msgMap: Map<string, FirstUserMessageInfo>;
@@ -53,7 +61,7 @@ function PanelSessionCard({
     // instead — it's already recomputed fresh on every page load for the sidebar list.
     const isTainted = session.data.title.includes('<');
     const isTooShort = session.data.title.trim().length < MIN_TITLE_LEN;
-    const titleOverride = (isTainted || isTooShort) ? info?.title : undefined;
+    const titleOverride = isTainted || isTooShort ? info?.title : undefined;
     // Same story for project names: rows ingested before real-cwd resolution was added
     // still have the lossy dash-decoded slug baked into session_history.project.
     const projectOverride = projectNameMap.get(session.data.sessionId);
@@ -76,9 +84,11 @@ function PanelSessionCard({
       <div className="p-4 rounded-md border border-[var(--aw-bg-3)] bg-card hover:bg-[var(--aw-bg-5)] transition-colors cursor-pointer group">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-start gap-1.5 min-w-0 flex-1">
-            {isCommand
-              ? <TerminalSquare className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[var(--aw-purple)]" />
-              : <MessageSquare className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[var(--aw-text-3)]" />}
+            {isCommand ? (
+              <TerminalSquare className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[var(--aw-purple)]" />
+            ) : (
+              <MessageSquare className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[var(--aw-text-3)]" />
+            )}
             <div className="text-sm font-medium leading-tight line-clamp-2 group-hover:text-foreground text-[var(--aw-text-1)]">
               {title || 'Untitled session'}
             </div>
@@ -100,7 +110,10 @@ function PanelSessionCard({
 }
 
 export function SessionGroup({
-  label, sessions, msgMap, projectNameMap,
+  label,
+  sessions,
+  msgMap,
+  projectNameMap,
 }: {
   label: string;
   sessions: PanelSession[];
@@ -110,9 +123,11 @@ export function SessionGroup({
   if (sessions.length === 0) return null;
   return (
     <div>
-      <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-2">{label}</div>
+      <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-2">
+        {label}
+      </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 mb-6">
-        {sessions.map(s => (
+        {sessions.map((s) => (
           <PanelSessionCard
             key={s.kind === 'history' ? s.data.sessionId : s.id}
             session={s}

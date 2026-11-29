@@ -1,8 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { loadPricebank, PRICEBANK_PATH, type ModelPricing } from '@/lib/pricing/pricebank';
+import {
+  loadPricebank,
+  PRICEBANK_PATH,
+  type ModelPricing,
+} from '@/lib/pricing/pricebank';
 
-const LITELLM_PRICING_URL = 'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
+const LITELLM_PRICING_URL =
+  'https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json';
 const FETCH_TIMEOUT_MS = 10_000;
 
 interface LiteLlmEntry {
@@ -16,11 +21,16 @@ interface LiteLlmEntry {
 // excludes Bedrock/Vertex/gateway-prefixed and region-suffixed variants, which
 // carry different (marked-up) per-provider rates than what Claude Code itself reports.
 function isDirectApiClaudeKey(key: string): boolean {
-  return /^claude-/i.test(key) && !/anthropic\.|bedrock|vertex_ai|@|:/.test(key);
+  return (
+    /^claude-/i.test(key) && !/anthropic\.|bedrock|vertex_ai|@|:/.test(key)
+  );
 }
 
 function toModelPricing(entry: LiteLlmEntry): ModelPricing | null {
-  if (typeof entry.input_cost_per_token !== 'number' || typeof entry.output_cost_per_token !== 'number') {
+  if (
+    typeof entry.input_cost_per_token !== 'number' ||
+    typeof entry.output_cost_per_token !== 'number'
+  ) {
     return null;
   }
   const input = entry.input_cost_per_token * 1_000_000;
@@ -30,8 +40,12 @@ function toModelPricing(entry: LiteLlmEntry): ModelPricing | null {
     output,
     // Anthropic's docs put 5-minute cache writes at 1.25x input and cache reads at 0.1x
     // input when a model's exact rate isn't listed — used as a fallback only.
-    cacheWrite: (entry.cache_creation_input_token_cost ?? entry.input_cost_per_token * 1.25) * 1_000_000,
-    cacheRead: (entry.cache_read_input_token_cost ?? entry.input_cost_per_token * 0.1) * 1_000_000,
+    cacheWrite:
+      (entry.cache_creation_input_token_cost ??
+        entry.input_cost_per_token * 1.25) * 1_000_000,
+    cacheRead:
+      (entry.cache_read_input_token_cost ?? entry.input_cost_per_token * 0.1) *
+      1_000_000,
   };
 }
 
@@ -49,10 +63,13 @@ export interface PricingSyncResult {
  */
 export async function syncModelPricing(): Promise<PricingSyncResult> {
   try {
-    const res = await fetch(LITELLM_PRICING_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status} fetching pricing data` };
+    const res = await fetch(LITELLM_PRICING_URL, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok)
+      return { ok: false, error: `HTTP ${res.status} fetching pricing data` };
 
-    const data = await res.json() as Record<string, LiteLlmEntry>;
+    const data = (await res.json()) as Record<string, LiteLlmEntry>;
     const auto: Array<[string, ModelPricing]> = [];
     for (const [key, entry] of Object.entries(data)) {
       if (!isDirectApiClaudeKey(key)) continue;
@@ -61,19 +78,31 @@ export async function syncModelPricing(): Promise<PricingSyncResult> {
     }
 
     if (auto.length === 0) {
-      return { ok: false, error: 'No Claude model entries found in fetched pricing data' };
+      return {
+        ok: false,
+        error: 'No Claude model entries found in fetched pricing data',
+      };
     }
 
     // Preserve the existing curated fallback + default — sync only ever replaces `auto`.
     const existing = loadPricebank();
     const updatedAt = new Date().toISOString();
-    const bank = { updatedAt, source: 'litellm', auto, curated: existing.curated, default: existing.default };
+    const bank = {
+      updatedAt,
+      source: 'litellm',
+      auto,
+      curated: existing.curated,
+      default: existing.default,
+    };
 
     fs.mkdirSync(path.dirname(PRICEBANK_PATH), { recursive: true });
     fs.writeFileSync(PRICEBANK_PATH, JSON.stringify(bank, null, 2));
 
     return { ok: true, updatedAt, modelCount: auto.length };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }

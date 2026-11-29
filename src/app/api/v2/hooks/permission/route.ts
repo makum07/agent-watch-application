@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getWsServer } from '@/lib/websocket/ws-server';
 import { randomUUID } from 'crypto';
-import { getActiveCycleId, waitForApproval } from '@/lib/hooks/permission-state';
+import {
+  getActiveCycleId,
+  waitForApproval,
+} from '@/lib/hooks/permission-state';
 
 export async function POST(req: NextRequest) {
   const input = await req.json();
@@ -13,7 +16,8 @@ export async function POST(req: NextRequest) {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
-        permissionDecisionReason: 'No active improvement cycle for this session',
+        permissionDecisionReason:
+          'No active improvement cycle for this session',
       },
     });
   }

@@ -12,14 +12,26 @@ export const agentsHandlers = [
     const limit = Number(url.searchParams.get('limit') ?? 50);
     const all = db.agentMessages[agentId] ?? [];
     const messages = all.slice(page * limit, (page + 1) * limit);
-    return HttpResponse.json({ messages, total: all.length, hasMore: (page + 1) * limit < all.length, page });
+    return HttpResponse.json({
+      messages,
+      total: all.length,
+      hasMore: (page + 1) * limit < all.length,
+      page,
+    });
   }),
 
-  http.get('*/api/v2/sessions/:sessionId/agents/:agentId/artifacts', ({ params }) => {
-    return HttpResponse.json({ artifacts: db.agentArtifacts[params.agentId as string] ?? [] });
-  }),
+  http.get(
+    '*/api/v2/sessions/:sessionId/agents/:agentId/artifacts',
+    ({ params }) => {
+      return HttpResponse.json({
+        artifacts: db.agentArtifacts[params.agentId as string] ?? [],
+      });
+    },
+  ),
 
-  http.get('*/api/v2/sessions/:sessionId/context-graph', () => HttpResponse.json({ graph: db.contextGraph })),
+  http.get('*/api/v2/sessions/:sessionId/context-graph', () =>
+    HttpResponse.json({ graph: db.contextGraph }),
+  ),
 
   http.get('*/api/v2/sessions/:sessionId/file', ({ request }) => {
     const filePath = new URL(request.url).searchParams.get('path') ?? '';

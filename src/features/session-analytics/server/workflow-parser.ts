@@ -34,7 +34,9 @@ export function extractWorkflowMeta(script: string): {
   }
 
   // Also look for phase() calls in the script body: phase('Phase Name')
-  const phaseCallMatches = script.matchAll(/phase\s*\(\s*['"]([^'"]+)['"]\s*\)/g);
+  const phaseCallMatches = script.matchAll(
+    /phase\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  );
   for (const m of phaseCallMatches) {
     if (!phaseNames.includes(m[1])) phaseNames.push(m[1]);
   }
@@ -53,11 +55,14 @@ export function extractWorkflowMeta(script: string): {
  */
 export function assignAgentsToPhases(
   agents: Array<{ id: string; description: string | null; startTime: string }>,
-  phaseNames: string[]
+  phaseNames: string[],
 ): WorkflowPhase[] {
   if (phaseNames.length === 0) return [];
 
-  const phases: WorkflowPhase[] = phaseNames.map(title => ({ title, agentIds: [] }));
+  const phases: WorkflowPhase[] = phaseNames.map((title) => ({
+    title,
+    agentIds: [],
+  }));
   const unassigned: typeof agents = [];
 
   for (const agent of agents) {
@@ -76,7 +81,8 @@ export function assignAgentsToPhases(
   // Distribute unassigned agents evenly across phases by timing
   if (unassigned.length > 0 && phases.length > 0) {
     const sorted = [...unassigned].sort(
-      (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+      (a, b) =>
+        new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
     );
     const chunkSize = Math.ceil(sorted.length / phases.length);
     sorted.forEach((agent, i) => {
@@ -85,5 +91,5 @@ export function assignAgentsToPhases(
     });
   }
 
-  return phases.filter(p => p.agentIds.length > 0);
+  return phases.filter((p) => p.agentIds.length > 0);
 }

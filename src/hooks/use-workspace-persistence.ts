@@ -6,7 +6,9 @@ import type { WorkspaceSnapshot } from '@/types/workspace';
 
 export function useWorkspacePersistence(sessionId: string) {
   const store = useWorkspaceStore();
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const lastSavedRef = useRef<string>('');
 
   useEffect(() => {
@@ -42,7 +44,13 @@ export function useWorkspacePersistence(sessionId: string) {
         // silent fail
       }
     }, 2000);
-  }, [sessionId, store.layout, store.paneStates, store.sidebarCollapsed, store.sidebarWidth]);
+  }, [
+    sessionId,
+    store.layout,
+    store.paneStates,
+    store.sidebarCollapsed,
+    store.sidebarWidth,
+  ]);
 
   const restoreSnapshot = async () => {
     try {

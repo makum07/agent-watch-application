@@ -28,17 +28,24 @@ export interface ArtifactRead {
 export function extractArtifacts(
   messages: ParsedMessage[],
   agentId: string,
-  sessionId: string
+  sessionId: string,
 ): ExtractedArtifact[] {
   const artifacts: ExtractedArtifact[] = [];
 
-  const toolUseMap = new Map<string, { name: string; input: Record<string, unknown>; timestamp: string }>();
+  const toolUseMap = new Map<
+    string,
+    { name: string; input: Record<string, unknown>; timestamp: string }
+  >();
 
   for (const msg of messages) {
     if (msg.role === 'assistant') {
       for (const block of msg.content) {
         if (block.type === 'tool_use' && WRITE_TOOLS.has(block.name)) {
-          toolUseMap.set(block.id, { name: block.name, input: block.input, timestamp: msg.timestamp });
+          toolUseMap.set(block.id, {
+            name: block.name,
+            input: block.input,
+            timestamp: msg.timestamp,
+          });
         }
       }
     }
@@ -78,7 +85,7 @@ export function extractArtifacts(
 export function extractArtifactReads(
   messages: ParsedMessage[],
   agentId: string,
-  sessionId: string
+  sessionId: string,
 ): ArtifactRead[] {
   const reads: ArtifactRead[] = [];
 
@@ -88,7 +95,13 @@ export function extractArtifactReads(
       if (block.type === 'tool_use' && READ_TOOLS.has(block.name)) {
         const filePath = extractFilePath(block.name, block.input);
         if (filePath) {
-          reads.push({ agentId, sessionId, filePath, toolName: block.name, timestamp: msg.timestamp });
+          reads.push({
+            agentId,
+            sessionId,
+            filePath,
+            toolName: block.name,
+            timestamp: msg.timestamp,
+          });
         }
       }
     }
@@ -97,17 +110,24 @@ export function extractArtifactReads(
   return reads;
 }
 
-function extractFilePath(toolName: string, input: Record<string, unknown>): string | null {
+function extractFilePath(
+  toolName: string,
+  input: Record<string, unknown>,
+): string | null {
   if (toolName === 'Write') return (input.file_path as string) || null;
   if (toolName === 'Edit') return (input.file_path as string) || null;
-  if (toolName === 'NotebookEdit') return (input.notebook_path as string) || null;
+  if (toolName === 'NotebookEdit')
+    return (input.notebook_path as string) || null;
   if (toolName === 'Read') return (input.file_path as string) || null;
   if (toolName === 'Grep') return null;
   if (toolName === 'Glob') return null;
   return null;
 }
 
-function extractContent(toolName: string, input: Record<string, unknown>): string | null {
+function extractContent(
+  toolName: string,
+  input: Record<string, unknown>,
+): string | null {
   if (toolName === 'Write') return (input.content as string) || null;
   if (toolName === 'Edit') return (input.new_string as string) || null;
   return null;

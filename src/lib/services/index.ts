@@ -13,11 +13,12 @@ export function initServices() {
   syncModelPricing()
     .then((result) => {
       if (result.ok) {
-        console.log(`> Model pricing synced (${result.modelCount} models, ${result.updatedAt})`);
+        console.log(
+          `> Model pricing synced (${result.modelCount} models, ${result.updatedAt})`,
+        );
       } else {
         console.warn(`> Model pricing sync skipped: ${result.error}`);
       }
     })
     .catch((err) => console.warn('> Model pricing sync failed:', err));
 }
-

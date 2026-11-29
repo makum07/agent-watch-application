@@ -12,7 +12,8 @@ export function summarizeInput(input: Record<string, unknown>): string {
   if (input.url) return `url: ${String(input.url)}`;
   if (input.prompt) return String(input.prompt).slice(0, 120);
   if (input.skill) return `skill: ${String(input.skill)}`;
-  if (input.old_string != null) return `file_path: ${String(input.file_path || '?')}`;
+  if (input.old_string != null)
+    return `file_path: ${String(input.file_path || '?')}`;
   const s = JSON.stringify(input);
   return s.length > 120 ? s.slice(0, 117) + '...' : s;
 }
@@ -29,8 +30,16 @@ export type ToolTimelineResult =
   | { found: false; error: 'Agent not found' | 'Session not found' };
 
 /** Every tool call one agent made, in order, with short input and result previews. */
-export function buildToolTimeline(db: Database.Database, sessionId: string, agentId: string): ToolTimelineResult {
-  const agent = db.prepare('SELECT conversation_id, session_id, jsonl_path FROM agents WHERE id = ?').get(agentId) as
+export function buildToolTimeline(
+  db: Database.Database,
+  sessionId: string,
+  agentId: string,
+): ToolTimelineResult {
+  const agent = db
+    .prepare(
+      'SELECT conversation_id, session_id, jsonl_path FROM agents WHERE id = ?',
+    )
+    .get(agentId) as
     | { conversation_id: string; session_id: string; jsonl_path?: string }
     | undefined;
 
@@ -42,9 +51,9 @@ export function buildToolTimeline(db: Database.Database, sessionId: string, agen
   if (agent.jsonl_path && fs.existsSync(agent.jsonl_path)) {
     convPath = agent.jsonl_path;
   } else {
-    const conv = db.prepare('SELECT file_path FROM conversations WHERE id = ?').get(sessionId) as
-      | { file_path: string }
-      | undefined;
+    const conv = db
+      .prepare('SELECT file_path FROM conversations WHERE id = ?')
+      .get(sessionId) as { file_path: string } | undefined;
     if (!conv) {
       return { found: false, error: 'Session not found' };
     }

@@ -3,9 +3,22 @@
 import { useState, useMemo } from 'react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
-  Loader2, Search, X, ChevronRight, ChevronDown,
-  Plus, Pencil, NotebookPen, Folder, FolderOpen,
-  Files, Copy, Check, ExternalLink, Eye, Code,
+  Loader2,
+  Search,
+  X,
+  ChevronRight,
+  ChevronDown,
+  Plus,
+  Pencil,
+  NotebookPen,
+  Folder,
+  FolderOpen,
+  Files,
+  Copy,
+  Check,
+  ExternalLink,
+  Eye,
+  Code,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
@@ -37,14 +50,37 @@ type FilterMode = 'all' | 'created' | 'modified';
 function detectLang(filePath: string): string {
   const ext = filePath.split('.').pop()?.toLowerCase() || '';
   const map: Record<string, string> = {
-    ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx',
-    py: 'python', rb: 'ruby', rs: 'rust', go: 'go', java: 'java',
-    c: 'c', cpp: 'cpp', cs: 'csharp', php: 'php', swift: 'swift',
-    css: 'css', scss: 'scss', html: 'html', xml: 'xml',
-    json: 'json', yaml: 'yaml', yml: 'yaml', toml: 'toml',
-    md: 'markdown', mdx: 'markdown', sh: 'bash', bash: 'bash',
-    sql: 'sql', graphql: 'graphql',
-    txt: 'text', env: 'bash', gitignore: 'text',
+    ts: 'typescript',
+    tsx: 'tsx',
+    js: 'javascript',
+    jsx: 'jsx',
+    py: 'python',
+    rb: 'ruby',
+    rs: 'rust',
+    go: 'go',
+    java: 'java',
+    c: 'c',
+    cpp: 'cpp',
+    cs: 'csharp',
+    php: 'php',
+    swift: 'swift',
+    css: 'css',
+    scss: 'scss',
+    html: 'html',
+    xml: 'xml',
+    json: 'json',
+    yaml: 'yaml',
+    yml: 'yaml',
+    toml: 'toml',
+    md: 'markdown',
+    mdx: 'markdown',
+    sh: 'bash',
+    bash: 'bash',
+    sql: 'sql',
+    graphql: 'graphql',
+    txt: 'text',
+    env: 'bash',
+    gitignore: 'text',
   };
   return map[ext] || ext || 'text';
 }
@@ -55,19 +91,24 @@ interface SessionArtifactsPaneProps {
   isSingleTab?: boolean;
 }
 
-export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: SessionArtifactsPaneProps) {
+export function SessionArtifactsPane({
+  sessionId,
+  paneId,
+  isSingleTab,
+}: SessionArtifactsPaneProps) {
   const { closePane, refreshToken } = useWorkspaceStore();
   const { agentMap } = useSessionStore();
-  
 
   const artifactsQuery = useSessionArtifacts({ sessionId, refreshToken });
-  const artifacts: ArtifactRow[] = useMemo(() => artifactsQuery.data ?? [], [artifactsQuery.data]);
+  const artifacts: ArtifactRow[] = useMemo(
+    () => artifactsQuery.data ?? [],
+    [artifactsQuery.data],
+  );
   const isLoading = artifactsQuery.isPending;
   const [filter, setFilter] = useState<FilterMode>('all');
   const [search, setSearch] = useState('');
   const [expandedPath, setExpandedPath] = useState<string | null>(null);
   const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(new Set());
-
 
   // Deduplicate by file path, merging operations per file
   const fileEntries = useMemo((): FileEntry[] => {
@@ -75,9 +116,13 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
     for (const a of artifacts) {
       const existing = map.get(a.file_path);
       if (existing) {
-        if (!existing.agentIds.includes(a.agent_id)) existing.agentIds.push(a.agent_id);
+        if (!existing.agentIds.includes(a.agent_id))
+          existing.agentIds.push(a.agent_id);
         existing.operationCount++;
-        if (a.timestamp && (!existing.latestTimestamp || a.timestamp > existing.latestTimestamp)) {
+        if (
+          a.timestamp &&
+          (!existing.latestTimestamp || a.timestamp > existing.latestTimestamp)
+        ) {
           existing.latestTimestamp = a.timestamp;
           existing.contentSize = a.content_size;
           if (a.content_preview) existing.contentPreview = a.content_preview;
@@ -101,23 +146,26 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
         });
       }
     }
-    return Array.from(map.values()).sort((a, b) => a.filePath.localeCompare(b.filePath));
+    return Array.from(map.values()).sort((a, b) =>
+      a.filePath.localeCompare(b.filePath),
+    );
   }, [artifacts]);
 
   const filtered = useMemo(() => {
     let entries = fileEntries;
-    if (filter === 'created') entries = entries.filter(e => e.isCreate);
-    if (filter === 'modified') entries = entries.filter(e => !e.isCreate);
+    if (filter === 'created') entries = entries.filter((e) => e.isCreate);
+    if (filter === 'modified') entries = entries.filter((e) => !e.isCreate);
     if (search.trim()) {
       const q = search.toLowerCase();
-      entries = entries.filter(e =>
-        e.filePath.toLowerCase().includes(q) ||
-        e.agentIds.some(id => {
-          const agent = agentMap.get(id);
-          if (!agent) return false;
-          const { name } = getAgentDisplay(agent);
-          return name.toLowerCase().includes(q);
-        })
+      entries = entries.filter(
+        (e) =>
+          e.filePath.toLowerCase().includes(q) ||
+          e.agentIds.some((id) => {
+            const agent = agentMap.get(id);
+            if (!agent) return false;
+            const { name } = getAgentDisplay(agent);
+            return name.toLowerCase().includes(q);
+          }),
       );
     }
     return entries;
@@ -135,7 +183,7 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
   }, [filtered]);
 
   const toggleDir = (dir: string) => {
-    setCollapsedDirs(prev => {
+    setCollapsedDirs((prev) => {
       const next = new Set(prev);
       if (next.has(dir)) next.delete(dir);
       else next.add(dir);
@@ -143,7 +191,7 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
     });
   };
 
-  const createdCount = fileEntries.filter(e => e.isCreate).length;
+  const createdCount = fileEntries.filter((e) => e.isCreate).length;
   const modifiedCount = fileEntries.length - createdCount;
 
   return (
@@ -153,9 +201,13 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
         <div className="shrink-0 border-b border-[var(--aw-bg-2)]">
           <div className="flex items-center gap-2.5 px-3 py-2 bg-[var(--aw-bg-1)]">
             <Files className="h-4 w-4 text-[var(--aw-blue)] shrink-0" />
-            <span className="text-sm font-bold text-[var(--aw-text-0)] flex-1">Session Files</span>
+            <span className="text-sm font-bold text-[var(--aw-text-0)] flex-1">
+              Session Files
+            </span>
             {!isLoading && (
-              <span className="text-[11px] text-[var(--aw-text-3)]">{fileEntries.length} files</span>
+              <span className="text-[11px] text-[var(--aw-text-3)]">
+                {fileEntries.length} files
+              </span>
             )}
             <div className="flex items-center gap-0.5 shrink-0">
               <button
@@ -178,32 +230,37 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
           <input
             type="text"
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={(e) => setSearch(e.target.value)}
             placeholder="Search files…"
             className="flex-1 text-[11px] bg-transparent text-[var(--aw-text-0)] placeholder-[var(--aw-text-4)] outline-none min-w-0"
           />
           {search && (
-            <button onClick={() => setSearch('')} className="text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]">
+            <button
+              onClick={() => setSearch('')}
+              className="text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]"
+            >
               <X className="h-3 w-3" />
             </button>
           )}
         </div>
         {/* Type filter */}
         <div className="flex items-center gap-0.5">
-          {(['all', 'created', 'modified'] as FilterMode[]).map(f => (
+          {(['all', 'created', 'modified'] as FilterMode[]).map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
               className={cn(
                 'text-[10px] px-2 py-0.5 rounded transition-colors',
-                filter === f ? 'bg-[var(--aw-bg-2)] text-[var(--aw-text-0)]' : 'text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]'
+                filter === f
+                  ? 'bg-[var(--aw-bg-2)] text-[var(--aw-text-0)]'
+                  : 'text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]',
               )}
             >
               {f === 'all'
                 ? `All (${fileEntries.length})`
                 : f === 'created'
-                ? `New (${createdCount})`
-                : `Edited (${modifiedCount})`}
+                  ? `New (${createdCount})`
+                  : `Edited (${modifiedCount})`}
             </button>
           ))}
         </div>
@@ -216,7 +273,9 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
         </div>
       ) : filtered.length === 0 ? (
         <div className="flex items-center justify-center flex-1 text-sm text-[var(--aw-text-3)]">
-          {search || filter !== 'all' ? 'No matching files' : 'No files produced in this session'}
+          {search || filter !== 'all'
+            ? 'No matching files'
+            : 'No files produced in this session'}
         </div>
       ) : (
         <ScrollArea className="flex-1">
@@ -230,20 +289,28 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
                     onClick={() => toggleDir(dir)}
                     className="w-full flex items-center gap-1.5 px-2 py-1 rounded hover:bg-[var(--aw-bg-1)] transition-colors text-left"
                   >
-                    {isCollapsed
-                      ? <FolderOpen className="h-3.5 w-3.5 text-[var(--aw-orange)] shrink-0" />
-                      : <Folder className="h-3.5 w-3.5 text-[var(--aw-orange)] shrink-0" />}
-                    <span className="text-[11px] font-mono text-[var(--aw-text-2)] flex-1 truncate">{dir}</span>
-                    <span className="text-[10px] text-[var(--aw-text-4)] shrink-0">{entries.length}</span>
-                    {isCollapsed
-                      ? <ChevronRight className="h-3 w-3 text-[var(--aw-text-4)] shrink-0" />
-                      : <ChevronDown className="h-3 w-3 text-[var(--aw-text-4)] shrink-0" />}
+                    {isCollapsed ? (
+                      <FolderOpen className="h-3.5 w-3.5 text-[var(--aw-orange)] shrink-0" />
+                    ) : (
+                      <Folder className="h-3.5 w-3.5 text-[var(--aw-orange)] shrink-0" />
+                    )}
+                    <span className="text-[11px] font-mono text-[var(--aw-text-2)] flex-1 truncate">
+                      {dir}
+                    </span>
+                    <span className="text-[10px] text-[var(--aw-text-4)] shrink-0">
+                      {entries.length}
+                    </span>
+                    {isCollapsed ? (
+                      <ChevronRight className="h-3 w-3 text-[var(--aw-text-4)] shrink-0" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3 text-[var(--aw-text-4)] shrink-0" />
+                    )}
                   </button>
 
                   {/* Files in directory */}
                   {!isCollapsed && (
                     <div className="ml-2 space-y-0.5">
-                      {entries.map(entry => (
+                      {entries.map((entry) => (
                         <FileRow
                           key={entry.filePath}
                           entry={entry}
@@ -251,7 +318,11 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
                           paneId={paneId}
                           agentMap={agentMap}
                           isExpanded={expandedPath === entry.filePath}
-                          onToggle={() => setExpandedPath(prev => prev === entry.filePath ? null : entry.filePath)}
+                          onToggle={() =>
+                            setExpandedPath((prev) =>
+                              prev === entry.filePath ? null : entry.filePath,
+                            )
+                          }
                         />
                       ))}
                     </div>
@@ -269,7 +340,12 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
 // ─── File Row ─────────────────────────────────────────────────────────────────
 
 function FileRow({
-  entry, sessionId, paneId, agentMap, isExpanded, onToggle,
+  entry,
+  sessionId,
+  paneId,
+  agentMap,
+  isExpanded,
+  onToggle,
 }: {
   entry: FileEntry;
   sessionId: string;
@@ -286,14 +362,23 @@ function FileRow({
         onClick={onToggle}
       >
         {/* Type icon */}
-        <div className={cn('p-1 rounded shrink-0',
-          entry.isCreate ? 'bg-green-900/30' : entry.isNotebook ? 'bg-purple-900/30' : 'bg-orange-900/30'
-        )}>
-          {entry.isCreate
-            ? <Plus className="h-3 w-3 text-green-400" />
-            : entry.isNotebook
-            ? <NotebookPen className="h-3 w-3 text-purple-400" />
-            : <Pencil className="h-3 w-3 text-orange-400" />}
+        <div
+          className={cn(
+            'p-1 rounded shrink-0',
+            entry.isCreate
+              ? 'bg-green-900/30'
+              : entry.isNotebook
+                ? 'bg-purple-900/30'
+                : 'bg-orange-900/30',
+          )}
+        >
+          {entry.isCreate ? (
+            <Plus className="h-3 w-3 text-green-400" />
+          ) : entry.isNotebook ? (
+            <NotebookPen className="h-3 w-3 text-purple-400" />
+          ) : (
+            <Pencil className="h-3 w-3 text-orange-400" />
+          )}
         </div>
 
         {/* Filename */}
@@ -304,7 +389,7 @@ function FileRow({
         {/* Metadata */}
         <div className="flex items-center gap-1.5 shrink-0">
           {/* Agent badges */}
-          {entry.agentIds.slice(0, 3).map(id => {
+          {entry.agentIds.slice(0, 3).map((id) => {
             const agent = agentMap.get(id);
             if (!agent) return null;
             const { initials, color } = getAgentDisplay(agent);
@@ -312,7 +397,11 @@ function FileRow({
               <div
                 key={id}
                 className="w-4 h-4 rounded text-[8px] font-bold flex items-center justify-center border shrink-0"
-                style={{ backgroundColor: color.bg, color: color.text, borderColor: color.border }}
+                style={{
+                  backgroundColor: color.bg,
+                  color: color.text,
+                  borderColor: color.border,
+                }}
                 title={`Agent: ${initials}`}
               >
                 {initials.slice(0, 2)}
@@ -320,38 +409,56 @@ function FileRow({
             );
           })}
           {entry.agentIds.length > 3 && (
-            <span className="text-[9px] text-[var(--aw-text-4)]">+{entry.agentIds.length - 3}</span>
+            <span className="text-[9px] text-[var(--aw-text-4)]">
+              +{entry.agentIds.length - 3}
+            </span>
           )}
 
           {/* Operation count */}
           {entry.operationCount > 1 && (
-            <span className="text-[9px] text-[var(--aw-text-4)] font-mono">{entry.operationCount}×</span>
+            <span className="text-[9px] text-[var(--aw-text-4)] font-mono">
+              {entry.operationCount}×
+            </span>
           )}
 
           {/* Size */}
           {entry.contentSize > 0 && (
             <span className="text-[10px] text-[var(--aw-text-4)]">
-              {entry.contentSize > 1024 ? `${Math.round(entry.contentSize / 1024)}KB` : `${entry.contentSize}B`}
+              {entry.contentSize > 1024
+                ? `${Math.round(entry.contentSize / 1024)}KB`
+                : `${entry.contentSize}B`}
             </span>
           )}
 
           {/* Type badge */}
-          <span className={cn(
-            'text-[9px] px-1 py-0.5 rounded font-medium',
-            entry.isCreate ? 'bg-green-900/30 text-green-400' : 'bg-orange-900/30 text-orange-400'
-          )}>
+          <span
+            className={cn(
+              'text-[9px] px-1 py-0.5 rounded font-medium',
+              entry.isCreate
+                ? 'bg-green-900/30 text-green-400'
+                : 'bg-orange-900/30 text-orange-400',
+            )}
+          >
             {entry.isCreate ? 'New' : 'Edited'}
           </span>
 
-          {isExpanded
-            ? <ChevronDown className="h-3 w-3 text-[var(--aw-text-3)]" />
-            : <ChevronRight className="h-3 w-3 text-[var(--aw-text-3)]" />}
+          {isExpanded ? (
+            <ChevronDown className="h-3 w-3 text-[var(--aw-text-3)]" />
+          ) : (
+            <ChevronRight className="h-3 w-3 text-[var(--aw-text-3)]" />
+          )}
         </div>
       </div>
 
       {/* Inline file viewer */}
       {isExpanded && (
-        <FileViewer sessionId={sessionId} paneId={paneId} filePath={entry.filePath} lang={detectLang(entry.filePath)} contentPreview={entry.contentPreview} />
+        <FileViewer
+          sessionId={sessionId}
+          paneId={paneId}
+          filePath={entry.filePath}
+          lang={detectLang(entry.filePath)}
+          contentPreview={entry.contentPreview}
+        />
       )}
     </div>
   );
@@ -359,7 +466,19 @@ function FileRow({
 
 // ─── Inline File Viewer ────────────────────────────────────────────────────────
 
-function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { sessionId: string; paneId: string; filePath: string; lang: string; contentPreview: string | null }) {
+function FileViewer({
+  sessionId,
+  paneId,
+  filePath,
+  lang,
+  contentPreview,
+}: {
+  sessionId: string;
+  paneId: string;
+  filePath: string;
+  lang: string;
+  contentPreview: string | null;
+}) {
   const fileQuery = useSessionFile({ sessionId, filePath });
   const loading = fileQuery.isPending;
   const loaded = fileQuery.data?.ok ? fileQuery.data.content : null;
@@ -367,12 +486,17 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
   const failed = fileQuery.isError || fileQuery.data?.ok === false;
   const isPreviewOnly = failed && !!contentPreview;
   const content = loaded ?? (isPreviewOnly ? contentPreview : null);
-  const error = failed && !contentPreview
-    ? (fileQuery.data && !fileQuery.data.ok ? fileQuery.data.error : 'Could not load file')
-    : null;
+  const error =
+    failed && !contentPreview
+      ? fileQuery.data && !fileQuery.data.ok
+        ? fileQuery.data.error
+        : 'Could not load file'
+      : null;
   const [copied, setCopied] = useState(false);
   const isMarkdown = lang === 'markdown';
-  const [viewMode, setViewMode] = useState<'rendered' | 'source'>(isMarkdown ? 'rendered' : 'source');
+  const [viewMode, setViewMode] = useState<'rendered' | 'source'>(
+    isMarkdown ? 'rendered' : 'source',
+  );
   const { addTabToPane, setFocusedPane } = useWorkspaceStore();
 
   const copy = () => {
@@ -389,7 +513,11 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
     if (!content) return;
     const artifactId = `file:${sessionId}:${filePath}`;
     putArtifactContent(artifactId, { filePath, content, lang });
-    addTabToPane(paneId, { type: 'artifact-content' as const, artifactId, label: fileName });
+    addTabToPane(paneId, {
+      type: 'artifact-content' as const,
+      artifactId,
+      label: fileName,
+    });
     setFocusedPane(paneId);
   };
 
@@ -415,7 +543,8 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
     <div className="border-t border-[var(--aw-bg-2)] bg-[var(--aw-bg-4)]">
       <div className="flex items-center gap-1 px-3 py-1 border-b border-[var(--aw-bg-2)] bg-[var(--aw-bg-0)]">
         <span className="text-[10px] font-mono text-[var(--aw-text-4)] flex-1 truncate min-w-0">
-          {lines.length} lines · {lang}{isPreviewOnly ? ' · preview only' : ''}
+          {lines.length} lines · {lang}
+          {isPreviewOnly ? ' · preview only' : ''}
         </span>
         {isMarkdown && (
           <div className="flex rounded border border-[var(--aw-bg-3)] overflow-hidden shrink-0">
@@ -425,7 +554,9 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
               title="Preview"
               className={cn(
                 'flex items-center justify-center p-1 transition-colors',
-                viewMode === 'rendered' ? 'bg-[var(--aw-bg-2)] text-[var(--aw-text-0)]' : 'text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)]'
+                viewMode === 'rendered'
+                  ? 'bg-[var(--aw-bg-2)] text-[var(--aw-text-0)]'
+                  : 'text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)]',
               )}
             >
               <Eye className="h-3 w-3" />
@@ -436,7 +567,9 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
               title="Source"
               className={cn(
                 'flex items-center justify-center p-1 border-l border-[var(--aw-bg-3)] transition-colors',
-                viewMode === 'source' ? 'bg-[var(--aw-bg-2)] text-[var(--aw-text-0)]' : 'text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)]'
+                viewMode === 'source'
+                  ? 'bg-[var(--aw-bg-2)] text-[var(--aw-text-0)]'
+                  : 'text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)]',
               )}
             >
               <Code className="h-3 w-3" />
@@ -449,7 +582,11 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
           title={copied ? 'Copied' : 'Copy'}
           className="p-1 rounded text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)] hover:bg-[var(--aw-bg-2)] transition-colors shrink-0"
         >
-          {copied ? <Check className="h-3 w-3 text-[var(--aw-green)]" /> : <Copy className="h-3 w-3" />}
+          {copied ? (
+            <Check className="h-3 w-3 text-[var(--aw-green)]" />
+          ) : (
+            <Copy className="h-3 w-3" />
+          )}
         </button>
         <button
           type="button"
@@ -471,9 +608,13 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
             style={{ minWidth: '38px', padding: '8px 6px' }}
           >
             {lines.slice(0, 300).map((_, i) => (
-              <div key={i} className="text-[var(--aw-text-4)] leading-5">{i + 1}</div>
+              <div key={i} className="text-[var(--aw-text-4)] leading-5">
+                {i + 1}
+              </div>
             ))}
-            {lines.length > 300 && <div className="text-[var(--aw-text-4)] leading-5">…</div>}
+            {lines.length > 300 && (
+              <div className="text-[var(--aw-text-4)] leading-5">…</div>
+            )}
           </div>
           <pre className="flex-1 min-w-0 p-2 text-[var(--aw-text-1)] whitespace-pre-wrap break-words leading-5">
             {lines.slice(0, 300).join('\n')}

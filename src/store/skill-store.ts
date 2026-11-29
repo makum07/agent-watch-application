@@ -11,12 +11,18 @@ import type {
 } from '@/types/skills';
 import type { SessionEvent, StreamEvent, ContentBlock } from '@/types/events';
 import type { StreamEntry } from '@/types/feedback';
-import { DEFAULT_CLAUDE_CLI_MODEL, type ClaudeCliModel } from '@/lib/claude-models';
+import {
+  DEFAULT_CLAUDE_CLI_MODEL,
+  type ClaudeCliModel,
+} from '@/lib/claude-models';
 
 // The skill-detail endpoint strips extractedText from contextFiles/
 // projectContextFiles before sending to the browser (it can be large and
 // the UI never needs it).
-type ClientSkillDetailData = Omit<SkillDetailData, 'contextFiles' | 'projectContextFiles'> & {
+type ClientSkillDetailData = Omit<
+  SkillDetailData,
+  'contextFiles' | 'projectContextFiles'
+> & {
   contextFiles: SkillContextFileSummary[];
   projectContextFiles: ProjectContextFileSummary[];
 };
@@ -53,21 +59,34 @@ interface SkillStore {
   loadSkills: (project?: string) => Promise<void>;
   syncSkills: () => Promise<number>;
   loadSkillDetail: (skillId: string) => Promise<void>;
-  updateSkillConfig: (skillId: string, updates: {
-    selfHealingEnabled?: boolean;
-    selfHealingMode?: SelfHealingMode;
-    selfHealingThreshold?: number;
-    description?: string;
-  }) => Promise<void>;
+  updateSkillConfig: (
+    skillId: string,
+    updates: {
+      selfHealingEnabled?: boolean;
+      selfHealingMode?: SelfHealingMode;
+      selfHealingThreshold?: number;
+      description?: string;
+    },
+  ) => Promise<void>;
   loadAnalysisCycles: (skillId: string) => Promise<void>;
   previewPrompt: (skillId: string) => Promise<string | null>;
-  triggerAnalysis: (skillId: string, customPrompt?: string) => Promise<SkillAnalysisCycle | null>;
+  triggerAnalysis: (
+    skillId: string,
+    customPrompt?: string,
+  ) => Promise<SkillAnalysisCycle | null>;
   stopAnalysis: (skillId: string) => Promise<void>;
-  approveFixPrompt: (skillId: string, cycleId: string, fixPrompt?: string) => Promise<void>;
+  approveFixPrompt: (
+    skillId: string,
+    cycleId: string,
+    fixPrompt?: string,
+  ) => Promise<void>;
   deleteAnalysisCycle: (skillId: string, cycleId: string) => Promise<void>;
   uploadContextFile: (skillId: string, file: File) => Promise<boolean>;
   deleteContextFile: (skillId: string, fileId: string) => Promise<void>;
-  viewContextFile: (skillId: string, fileId: string) => Promise<ViewedContextFile | null>;
+  viewContextFile: (
+    skillId: string,
+    fileId: string,
+  ) => Promise<ViewedContextFile | null>;
   loadProjectContextFiles: (project: string) => Promise<void>;
   uploadProjectContextFile: (project: string, file: File) => Promise<boolean>;
   deleteProjectContextFile: (fileId: string) => Promise<void>;
@@ -84,7 +103,12 @@ let streamIdCounter = 0;
 // the URL already has a `?` from another param (e.g. ?project=...) or not.
 function withSource(url: string, sourceId: string | undefined): string {
   if (!sourceId) return url;
-  return url + (url.includes('?') ? '&' : '?') + 'source=' + encodeURIComponent(sourceId);
+  return (
+    url +
+    (url.includes('?') ? '&' : '?') +
+    'source=' +
+    encodeURIComponent(sourceId)
+  );
 }
 
 export const useSkillStore = create<SkillStore>((set, get) => ({
@@ -111,7 +135,9 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
   loadSkills: async (project?) => {
     set({ isLoading: true, lastError: null });
     try {
-      const base = project ? `/api/v2/skills?project=${encodeURIComponent(project)}` : '/api/v2/skills';
+      const base = project
+        ? `/api/v2/skills?project=${encodeURIComponent(project)}`
+        : '/api/v2/skills';
       const url = withSource(base, get().sourceId);
       const res = await fetch(url);
       if (!res.ok) throw new Error(await res.text());
@@ -125,7 +151,9 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
   syncSkills: async () => {
     set({ isSyncing: true, lastError: null });
     try {
-      const res = await fetch(withSource('/api/v2/skills', get().sourceId), { method: 'POST' });
+      const res = await fetch(withSource('/api/v2/skills', get().sourceId), {
+        method: 'POST',
+      });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       await get().loadSkills();
@@ -140,7 +168,9 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
   loadSkillDetail: async (skillId) => {
     set({ isLoading: true, lastError: null });
     try {
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}`, get().sourceId));
+      const res = await fetch(
+        withSource(`/api/v2/skills/${skillId}`, get().sourceId),
+      );
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       set({ selectedSkill: data, isLoading: false });
@@ -152,11 +182,14 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
   updateSkillConfig: async (skillId, updates) => {
     set({ lastError: null });
     try {
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}`, get().sourceId), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
+      const res = await fetch(
+        withSource(`/api/v2/skills/${skillId}`, get().sourceId),
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updates),
+        },
+      );
       if (!res.ok) throw new Error(await res.text());
       await get().loadSkillDetail(skillId);
     } catch (err) {
@@ -166,7 +199,9 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
 
   loadAnalysisCycles: async (skillId) => {
     try {
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}/analysis`, get().sourceId));
+      const res = await fetch(
+        withSource(`/api/v2/skills/${skillId}/analysis`, get().sourceId),
+      );
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       set({ analysisCycles: data.cycles });
@@ -177,7 +212,12 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
 
   previewPrompt: async (skillId) => {
     try {
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}/analysis?preview=1`, get().sourceId));
+      const res = await fetch(
+        withSource(
+          `/api/v2/skills/${skillId}/analysis?preview=1`,
+          get().sourceId,
+        ),
+      );
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       return data.prompt as string;
@@ -193,11 +233,14 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
       const body: Record<string, unknown> = { model: get().model };
       if (customPrompt) body.customPrompt = customPrompt;
 
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}/analysis`, get().sourceId), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const res = await fetch(
+        withSource(`/api/v2/skills/${skillId}/analysis`, get().sourceId),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+      );
       if (!res.ok) throw new Error(await res.text());
       const cycle = await res.json();
       set({ activeCycleId: cycle.id });
@@ -213,11 +256,17 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
     if (!cycleId) return;
     set({ isStopping: true });
     try {
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}/analysis/${cycleId}`, get().sourceId), {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'cancel' }),
-      });
+      const res = await fetch(
+        withSource(
+          `/api/v2/skills/${skillId}/analysis/${cycleId}`,
+          get().sourceId,
+        ),
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'cancel' }),
+        },
+      );
       if (!res.ok) throw new Error(await res.text());
     } catch (err) {
       set({ lastError: String(err) });
@@ -232,11 +281,17 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
       const body: Record<string, unknown> = { model: get().model };
       if (fixPrompt) body.fixPrompt = fixPrompt;
 
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}/analysis/${cycleId}`, get().sourceId), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
+      const res = await fetch(
+        withSource(
+          `/api/v2/skills/${skillId}/analysis/${cycleId}`,
+          get().sourceId,
+        ),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+      );
       if (!res.ok) throw new Error(await res.text());
       await get().loadAnalysisCycles(skillId);
     } catch (err) {
@@ -246,9 +301,15 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
 
   deleteAnalysisCycle: async (skillId, cycleId) => {
     try {
-      await fetch(withSource(`/api/v2/skills/${skillId}/analysis/${cycleId}`, get().sourceId), { method: 'DELETE' });
-      set(state => ({
-        analysisCycles: state.analysisCycles.filter(c => c.id !== cycleId),
+      await fetch(
+        withSource(
+          `/api/v2/skills/${skillId}/analysis/${cycleId}`,
+          get().sourceId,
+        ),
+        { method: 'DELETE' },
+      );
+      set((state) => ({
+        analysisCycles: state.analysisCycles.filter((c) => c.id !== cycleId),
       }));
     } catch (err) {
       set({ lastError: String(err) });
@@ -260,29 +321,46 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
     try {
       const body = new FormData();
       body.append('file', file);
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}/attachments`, get().sourceId), {
-        method: 'POST',
-        body,
-      });
+      const res = await fetch(
+        withSource(`/api/v2/skills/${skillId}/attachments`, get().sourceId),
+        {
+          method: 'POST',
+          body,
+        },
+      );
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error || await res.text());
+        throw new Error(data?.error || (await res.text()));
       }
       await get().loadSkillDetail(skillId);
       set({ isUploadingContext: false });
       return true;
     } catch (err) {
-      set({ lastError: String(err instanceof Error ? err.message : err), isUploadingContext: false });
+      set({
+        lastError: String(err instanceof Error ? err.message : err),
+        isUploadingContext: false,
+      });
       return false;
     }
   },
 
   deleteContextFile: async (skillId, fileId) => {
     try {
-      await fetch(withSource(`/api/v2/skills/${skillId}/attachments/${fileId}`, get().sourceId), { method: 'DELETE' });
-      set(state => ({
+      await fetch(
+        withSource(
+          `/api/v2/skills/${skillId}/attachments/${fileId}`,
+          get().sourceId,
+        ),
+        { method: 'DELETE' },
+      );
+      set((state) => ({
         selectedSkill: state.selectedSkill
-          ? { ...state.selectedSkill, contextFiles: state.selectedSkill.contextFiles.filter(f => f.id !== fileId) }
+          ? {
+              ...state.selectedSkill,
+              contextFiles: state.selectedSkill.contextFiles.filter(
+                (f) => f.id !== fileId,
+              ),
+            }
           : state.selectedSkill,
       }));
     } catch (err) {
@@ -292,7 +370,12 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
 
   viewContextFile: async (skillId, fileId) => {
     try {
-      const res = await fetch(withSource(`/api/v2/skills/${skillId}/attachments/${fileId}`, get().sourceId));
+      const res = await fetch(
+        withSource(
+          `/api/v2/skills/${skillId}/attachments/${fileId}`,
+          get().sourceId,
+        ),
+      );
       if (!res.ok) throw new Error(await res.text());
       return await res.json();
     } catch (err) {
@@ -304,7 +387,12 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
   loadProjectContextFiles: async (project) => {
     set({ isLoadingProjectContext: true, lastError: null });
     try {
-      const res = await fetch(withSource(`/api/v2/projects/attachments?project=${encodeURIComponent(project)}`, get().sourceId));
+      const res = await fetch(
+        withSource(
+          `/api/v2/projects/attachments?project=${encodeURIComponent(project)}`,
+          get().sourceId,
+        ),
+      );
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       set({ projectContextFiles: data.files, isLoadingProjectContext: false });
@@ -319,28 +407,39 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
       const body = new FormData();
       body.append('project', project);
       body.append('file', file);
-      const res = await fetch(withSource('/api/v2/projects/attachments', get().sourceId), {
-        method: 'POST',
-        body,
-      });
+      const res = await fetch(
+        withSource('/api/v2/projects/attachments', get().sourceId),
+        {
+          method: 'POST',
+          body,
+        },
+      );
       if (!res.ok) {
         const data = await res.json().catch(() => null);
-        throw new Error(data?.error || await res.text());
+        throw new Error(data?.error || (await res.text()));
       }
       await get().loadProjectContextFiles(project);
       set({ isUploadingProjectContext: false });
       return true;
     } catch (err) {
-      set({ lastError: String(err instanceof Error ? err.message : err), isUploadingProjectContext: false });
+      set({
+        lastError: String(err instanceof Error ? err.message : err),
+        isUploadingProjectContext: false,
+      });
       return false;
     }
   },
 
   deleteProjectContextFile: async (fileId) => {
     try {
-      await fetch(withSource(`/api/v2/projects/attachments/${fileId}`, get().sourceId), { method: 'DELETE' });
-      set(state => ({
-        projectContextFiles: state.projectContextFiles.filter(f => f.id !== fileId),
+      await fetch(
+        withSource(`/api/v2/projects/attachments/${fileId}`, get().sourceId),
+        { method: 'DELETE' },
+      );
+      set((state) => ({
+        projectContextFiles: state.projectContextFiles.filter(
+          (f) => f.id !== fileId,
+        ),
       }));
     } catch (err) {
       set({ lastError: String(err) });
@@ -349,7 +448,9 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
 
   viewProjectContextFile: async (fileId) => {
     try {
-      const res = await fetch(withSource(`/api/v2/projects/attachments/${fileId}`, get().sourceId));
+      const res = await fetch(
+        withSource(`/api/v2/projects/attachments/${fileId}`, get().sourceId),
+      );
       if (!res.ok) throw new Error(await res.text());
       return await res.json();
     } catch (err) {
@@ -389,7 +490,11 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
               });
             }
             if (block.type === 'tool_use') {
-              const tu = block as { id: string; name: string; input: Record<string, unknown> };
+              const tu = block as {
+                id: string;
+                name: string;
+                input: Record<string, unknown>;
+              };
               entries.push({
                 id: `sk-${++streamIdCounter}`,
                 kind: 'tool_use',
@@ -404,7 +509,14 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
       }
 
       if (streamEvent.type === 'user') {
-        const userMsg = streamEvent.message as { content?: Array<{ type: string; tool_use_id?: string; content?: string; is_error?: boolean }> };
+        const userMsg = streamEvent.message as {
+          content?: Array<{
+            type: string;
+            tool_use_id?: string;
+            content?: string;
+            is_error?: boolean;
+          }>;
+        };
         if (userMsg?.content) {
           for (const block of userMsg.content) {
             if (block.type === 'tool_result') {
@@ -413,7 +525,10 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
                 kind: 'tool_result',
                 timestamp: Date.now(),
                 toolUseId: block.tool_use_id,
-                content: typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
+                content:
+                  typeof block.content === 'string'
+                    ? block.content
+                    : JSON.stringify(block.content),
                 isError: block.is_error ?? false,
               });
             }
@@ -427,7 +542,8 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
       // come from the CLI's own init event.
       if (streamEvent.type === 'system' && streamEvent.subtype === 'init') {
         const resolvedModel = (streamEvent as { model?: string }).model;
-        const cliSessionId = (streamEvent as { session_id?: string }).session_id;
+        const cliSessionId = (streamEvent as { session_id?: string })
+          .session_id;
         entries.push({
           id: `sk-${++streamIdCounter}`,
           kind: 'system',
@@ -436,16 +552,24 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
         });
         if (resolvedModel || cliSessionId) {
           const activeId = get().activeCycleId;
-          set(s => ({
-            analysisCycles: s.analysisCycles.map(c => c.id === activeId
-              ? { ...c, model: resolvedModel ?? c.model, cliSessionId: cliSessionId ?? c.cliSessionId }
-              : c),
+          set((s) => ({
+            analysisCycles: s.analysisCycles.map((c) =>
+              c.id === activeId
+                ? {
+                    ...c,
+                    model: resolvedModel ?? c.model,
+                    cliSessionId: cliSessionId ?? c.cliSessionId,
+                  }
+                : c,
+            ),
           }));
         }
       }
 
       if (entries.length > 0) {
-        set(state => ({ streamEntries: [...state.streamEntries, ...entries] }));
+        set((state) => ({
+          streamEntries: [...state.streamEntries, ...entries],
+        }));
       }
       return;
     }
@@ -459,8 +583,16 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
     }
 
     if (event.type === 'skill_analysis_failed') {
-      const { error, skillId, cancelled } = event as unknown as { error: string; skillId: string; cancelled?: boolean };
-      set({ isAnalyzing: false, activeCycleId: null, lastError: cancelled ? null : error });
+      const { error, skillId, cancelled } = event as unknown as {
+        error: string;
+        skillId: string;
+        cancelled?: boolean;
+      };
+      set({
+        isAnalyzing: false,
+        activeCycleId: null,
+        lastError: cancelled ? null : error,
+      });
       if (skillId) get().loadAnalysisCycles(skillId);
       return;
     }
@@ -468,20 +600,21 @@ export const useSkillStore = create<SkillStore>((set, get) => ({
 
   clearError: () => set({ lastError: null }),
   clearStream: () => set({ streamEntries: [] }),
-  reset: () => set({
-    skills: [],
-    selectedSkill: null,
-    analysisCycles: [],
-    projectContextFiles: [],
-    isLoading: false,
-    isSyncing: false,
-    isAnalyzing: false,
-    isStopping: false,
-    isUploadingContext: false,
-    isUploadingProjectContext: false,
-    isLoadingProjectContext: false,
-    lastError: null,
-    activeCycleId: null,
-    streamEntries: [],
-  }),
+  reset: () =>
+    set({
+      skills: [],
+      selectedSkill: null,
+      analysisCycles: [],
+      projectContextFiles: [],
+      isLoading: false,
+      isSyncing: false,
+      isAnalyzing: false,
+      isStopping: false,
+      isUploadingContext: false,
+      isUploadingProjectContext: false,
+      isLoadingProjectContext: false,
+      lastError: null,
+      activeCycleId: null,
+      streamEntries: [],
+    }),
 }));

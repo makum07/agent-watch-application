@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test';
 
 const sessionId = '0f3c2a10-5b7e-4c1d-9a2e-3d4f5a6b7c8d';
 
-test('browses from the home page into a session workspace', async ({ page }) => {
+test('browses from the home page into a session workspace', async ({
+  page,
+}) => {
   await page.goto('/');
 
   await page.getByRole('button', { name: /demo-app/ }).click();
@@ -13,7 +15,9 @@ test('browses from the home page into a session workspace', async ({ page }) => 
   await expect(page).toHaveURL(new RegExp(`/session/${sessionId}/workspace`));
   // The orchestrator opens in a pane; its conversation loads through the agents feature's API.
   await page.getByRole('button', { name: 'Conversation' }).click();
-  await expect(page.getByText('Added the health check in src/health.ts.')).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByText('Added the health check in src/health.ts.'),
+  ).toBeVisible({ timeout: 15_000 });
 
   // The pin toggle reads and writes session history through the sessions feature.
   await page.getByRole('button', { name: 'Pin' }).click();
@@ -21,9 +25,13 @@ test('browses from the home page into a session workspace', async ({ page }) => 
 
   // Session analytics views load through their React Query hooks.
   await page.getByRole('button', { name: 'Files' }).click();
-  await expect(page.getByText('health.ts').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('health.ts').first()).toBeVisible({
+    timeout: 15_000,
+  });
   await page.getByRole('button', { name: 'Analytics' }).click();
-  await expect(page.getByText('Summary').first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Summary').first()).toBeVisible({
+    timeout: 15_000,
+  });
 });
 
 test('adds and removes a data source', async ({ page }) => {
@@ -45,7 +53,9 @@ test('adds and removes a data source', async ({ page }) => {
 
 test('the alerts and skills pages load', async ({ page }) => {
   await page.goto('/alerts');
-  await expect(page.getByRole('heading', { name: 'Threshold Alerts' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Threshold Alerts' }),
+  ).toBeVisible();
 
   await page.goto('/skills');
   await expect(page).toHaveURL(/\/skills$/);

@@ -25,7 +25,11 @@ export function NavBar({ activePage, search, rightSlot }: NavBarProps) {
         <NavBarBrand />
       </div>
       <div className="flex-1 min-w-0">
-        <NavBarTabs activePage={activePage} search={search} rightSlot={rightSlot} />
+        <NavBarTabs
+          activePage={activePage}
+          search={search}
+          rightSlot={rightSlot}
+        />
       </div>
     </header>
   );

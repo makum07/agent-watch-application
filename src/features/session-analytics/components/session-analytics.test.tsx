@@ -6,7 +6,9 @@ import type { SearchResult, Session } from '@/types/session';
 import { AnalyticsDashboard } from './analytics-dashboard';
 import { CrossAgentSearch } from './cross-agent-search';
 
-function result(overrides: Partial<SearchResult> & { snippet: string }): SearchResult {
+function result(
+  overrides: Partial<SearchResult> & { snippet: string },
+): SearchResult {
   return {
     matchOffset: overrides.snippet.indexOf('billing'),
     agentId: 'a1',
@@ -22,19 +24,33 @@ function result(overrides: Partial<SearchResult> & { snippet: string }): SearchR
 }
 
 function loadSession() {
-  useSessionStore.setState({ session: { id: 's1', agents: [] } as unknown as Session, agentMap: new Map() });
+  useSessionStore.setState({
+    session: { id: 's1', agents: [] } as unknown as Session,
+    agentMap: new Map(),
+  });
 }
 
 describe('cross-agent search', () => {
   it('searches after typing and filters by role', async () => {
     loadSession();
     db.searchResults = [
-      result({ messageId: 'm1', role: 'user', snippet: 'please check the billing module' }),
-      result({ messageId: 'm2', role: 'assistant', snippet: 'billing tests are failing' }),
+      result({
+        messageId: 'm1',
+        role: 'user',
+        snippet: 'please check the billing module',
+      }),
+      result({
+        messageId: 'm2',
+        role: 'assistant',
+        snippet: 'billing tests are failing',
+      }),
     ];
     const { user } = renderApp(<CrossAgentSearch sessionId="s1" />);
 
-    await user.type(screen.getByPlaceholderText('Search across all agents…'), 'billing');
+    await user.type(
+      screen.getByPlaceholderText('Search across all agents…'),
+      'billing',
+    );
     expect(await screen.findByText(/please check the/)).toBeInTheDocument();
     expect(screen.getByText(/tests are failing/)).toBeInTheDocument();
 

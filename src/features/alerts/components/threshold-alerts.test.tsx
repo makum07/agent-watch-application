@@ -7,9 +7,13 @@ import { ThresholdAlerts } from './threshold-alerts';
 class FakeSocket {
   static last: FakeSocket | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
-  constructor() { FakeSocket.last = this; }
+  constructor() {
+    FakeSocket.last = this;
+  }
   close() {}
-  push(data: unknown) { this.onmessage?.({ data: JSON.stringify(data) }); }
+  push(data: unknown) {
+    this.onmessage?.({ data: JSON.stringify(data) });
+  }
 }
 
 beforeEach(() => vi.stubGlobal('WebSocket', FakeSocket));
@@ -19,7 +23,11 @@ describe('threshold alerts', () => {
   it('lists active alerts with a count, and hides resolved ones until asked', async () => {
     db.alerts = [
       buildAlert({ title: 'Release run' }),
-      buildAlert({ title: 'Old run', status: 'resolved', resolvedAt: Date.now() }),
+      buildAlert({
+        title: 'Old run',
+        status: 'resolved',
+        resolvedAt: Date.now(),
+      }),
     ];
     const { user } = renderApp(<ThresholdAlerts />);
 
@@ -42,7 +50,9 @@ describe('threshold alerts', () => {
 
     await user.click(await screen.findByRole('button', { name: /dismiss/i }));
 
-    await waitFor(() => expect(screen.queryByText('1 active')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByText('1 active')).not.toBeInTheDocument(),
+    );
     expect(db.alerts[0].status).toBe('dismissed');
   });
 
@@ -51,7 +61,12 @@ describe('threshold alerts', () => {
     await screen.findByText(/No alerts/);
 
     db.alerts = [buildAlert({ title: 'Runaway session' })];
-    act(() => FakeSocket.last?.push({ type: 'threshold_alert_created', alert: db.alerts[0] }));
+    act(() =>
+      FakeSocket.last?.push({
+        type: 'threshold_alert_created',
+        alert: db.alerts[0],
+      }),
+    );
 
     expect(await screen.findByText('Runaway session')).toBeInTheDocument();
   });
@@ -65,10 +80,17 @@ describe('threshold alerts', () => {
 
     await user.clear(cost);
     await user.type(cost, '12.5');
-    await user.type(screen.getByLabelText('Teams webhook URL'), '  https://example.test/hook  ');
+    await user.type(
+      screen.getByLabelText('Teams webhook URL'),
+      '  https://example.test/hook  ',
+    );
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     expect(await screen.findByText('Saved')).toBeInTheDocument();
-    expect(db.preferences).toMatchObject({ alertCostThreshold: 12.5, alertDurationThresholdHours: 0, teamsWebhookUrl: 'https://example.test/hook' });
+    expect(db.preferences).toMatchObject({
+      alertCostThreshold: 12.5,
+      alertDurationThresholdHours: 0,
+      teamsWebhookUrl: 'https://example.test/hook',
+    });
   });
 });

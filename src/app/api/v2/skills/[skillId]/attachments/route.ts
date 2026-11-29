@@ -2,15 +2,23 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { getSkillDetail, createContextFile } from '@/lib/services/skill-registry';
-import { extractContextFileText, isImageMimeType, FileExtractionError, MAX_CONTEXT_FILE_SIZE } from '@/lib/services/file-extraction';
+import {
+  getSkillDetail,
+  createContextFile,
+} from '@/lib/services/skill-registry';
+import {
+  extractContextFileText,
+  isImageMimeType,
+  FileExtractionError,
+  MAX_CONTEXT_FILE_SIZE,
+} from '@/lib/services/file-extraction';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> }
+  { params }: { params: Promise<{ skillId: string }> },
 ) {
   try {
     const { skillId } = await params;
@@ -29,8 +37,10 @@ export async function POST(
 
     if (file.size > MAX_CONTEXT_FILE_SIZE) {
       return NextResponse.json(
-        { error: `File is too large (max ${Math.round(MAX_CONTEXT_FILE_SIZE / (1024 * 1024))}MB)` },
-        { status: 400 }
+        {
+          error: `File is too large (max ${Math.round(MAX_CONTEXT_FILE_SIZE / (1024 * 1024))}MB)`,
+        },
+        { status: 400 },
       );
     }
 
@@ -47,7 +57,13 @@ export async function POST(
       throw err;
     }
 
-    const attachmentsDir = path.join(process.cwd(), 'data', 'skill-attachments', sourceId ?? 'default', skillId);
+    const attachmentsDir = path.join(
+      process.cwd(),
+      'data',
+      'skill-attachments',
+      sourceId ?? 'default',
+      skillId,
+    );
     fs.mkdirSync(attachmentsDir, { recursive: true });
     const id = crypto.randomUUID();
     const rawPath = path.join(attachmentsDir, `${id}-${filename}`);
@@ -67,7 +83,16 @@ export async function POST(
       fs.writeFileSync(textPath, extracted.text, 'utf8');
     }
 
-    const record = createContextFile(skillId, filename, extracted.mimeType, buffer.length, rawPath, textPath, extracted.text, sourceId);
+    const record = createContextFile(
+      skillId,
+      filename,
+      extracted.mimeType,
+      buffer.length,
+      rawPath,
+      textPath,
+      extracted.text,
+      sourceId,
+    );
     const { extractedText, ...summary } = record;
     void extractedText;
 

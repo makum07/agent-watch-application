@@ -1,6 +1,11 @@
 'use client';
 
-import { AlertTriangle, CheckCircle, XCircle, ExternalLink } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle,
+  XCircle,
+  ExternalLink,
+} from 'lucide-react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -15,23 +20,33 @@ function timeAgo(ts: number) {
   return `${Math.round(diff / 86400000)}d ago`;
 }
 
-export function AlertCard({ alert, onDismiss }: { alert: ThresholdAlert; onDismiss?: (id: string) => void }) {
+export function AlertCard({
+  alert,
+  onDismiss,
+}: {
+  alert: ThresholdAlert;
+  onDismiss?: (id: string) => void;
+}) {
   const title = stripTags(alert.title);
   const truncTitle = title.length > 70 ? title.slice(0, 67) + '…' : title;
 
   const isActive = alert.status === 'active';
-  const thresholdLabel = alert.thresholdType === 'cost'
-    ? `Cost threshold: ${fmtCost(alert.thresholdValue)}`
-    : `Duration threshold: ${fmtDuration(alert.thresholdValue)}`;
-  const actualLabel = alert.thresholdType === 'cost'
-    ? fmtCost(alert.actualValue)
-    : fmtDuration(alert.actualValue);
+  const thresholdLabel =
+    alert.thresholdType === 'cost'
+      ? `Cost threshold: ${fmtCost(alert.thresholdValue)}`
+      : `Duration threshold: ${fmtDuration(alert.thresholdValue)}`;
+  const actualLabel =
+    alert.thresholdType === 'cost'
+      ? fmtCost(alert.actualValue)
+      : fmtDuration(alert.actualValue);
 
   return (
-    <div className={cn(
-      'border rounded-lg overflow-hidden',
-      isActive ? 'border-destructive/50 bg-destructive/5' : 'border-border',
-    )}>
+    <div
+      className={cn(
+        'border rounded-lg overflow-hidden',
+        isActive ? 'border-destructive/50 bg-destructive/5' : 'border-border',
+      )}
+    >
       <div className="flex items-start gap-3 px-4 py-3">
         <div className="mt-0.5">
           {isActive ? (
@@ -51,7 +66,10 @@ export function AlertCard({ alert, onDismiss }: { alert: ThresholdAlert; onDismi
             >
               {truncTitle}
             </Link>
-            <Badge variant={isActive ? 'destructive' : 'secondary'} className="text-[10px] shrink-0">
+            <Badge
+              variant={isActive ? 'destructive' : 'secondary'}
+              className="text-[10px] shrink-0"
+            >
               {alert.status}
             </Badge>
           </div>

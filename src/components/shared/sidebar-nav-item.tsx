@@ -19,7 +19,16 @@ interface SidebarNavItemProps {
  * Skills so both sidebars stay visually identical instead of drifting — same icon slot size,
  * same active-state treatment (accent bar + tint), same spacing.
  */
-export function SidebarNavItem({ active, collapsed, onClick, icon, label, trailing, title, accentVar }: SidebarNavItemProps) {
+export function SidebarNavItem({
+  active,
+  collapsed,
+  onClick,
+  icon,
+  label,
+  trailing,
+  title,
+  accentVar,
+}: SidebarNavItemProps) {
   return (
     <button
       onClick={onClick}
@@ -35,14 +44,22 @@ export function SidebarNavItem({ active, collapsed, onClick, icon, label, traili
       {active && !collapsed && (
         <span
           className="absolute left-0 top-1/2 -translate-y-1/2 h-4 w-[3px] rounded-full"
-          style={{ backgroundColor: accentVar ? `var(${accentVar})` : 'var(--primary)' }}
+          style={{
+            backgroundColor: accentVar ? `var(${accentVar})` : 'var(--primary)',
+          }}
         />
       )}
-      <span className="flex h-4 w-4 items-center justify-center shrink-0">{icon}</span>
+      <span className="flex h-4 w-4 items-center justify-center shrink-0">
+        {icon}
+      </span>
       {!collapsed && (
         <>
           <span className="truncate">{label}</span>
-          {trailing != null && <span className="ml-auto text-xs opacity-60 shrink-0">{trailing}</span>}
+          {trailing != null && (
+            <span className="ml-auto text-xs opacity-60 shrink-0">
+              {trailing}
+            </span>
+          )}
         </>
       )}
     </button>

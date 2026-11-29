@@ -26,14 +26,18 @@ type UseUpdateSessionFlagOptions = {
   mutationConfig?: MutationConfig<typeof updateSessionFlag>;
 };
 
-export const useUpdateSessionFlag = ({ mutationConfig }: UseUpdateSessionFlagOptions = {}) => {
+export const useUpdateSessionFlag = ({
+  mutationConfig,
+}: UseUpdateSessionFlagOptions = {}) => {
   const queryClient = useQueryClient();
   const { onSuccess, ...restConfig } = mutationConfig || {};
 
   return useMutation({
     onSuccess: (...args) => {
       const [, { sessionId }] = args;
-      queryClient.invalidateQueries({ queryKey: getSessionHistoryQueryOptions({ sessionId }).queryKey });
+      queryClient.invalidateQueries({
+        queryKey: getSessionHistoryQueryOptions({ sessionId }).queryKey,
+      });
       onSuccess?.(...args);
     },
     ...restConfig,

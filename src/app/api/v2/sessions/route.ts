@@ -8,9 +8,9 @@ export async function GET(req: NextRequest) {
     const discovered = discoverSessions(sourceId);
     const history = listSessionHistory({ limit: 200 }, sourceId);
 
-    const historyMap = new Map(history.map(h => [h.sessionId, h]));
+    const historyMap = new Map(history.map((h) => [h.sessionId, h]));
 
-    const sessions = discovered.map(s => ({
+    const sessions = discovered.map((s) => ({
       id: s.id,
       filePath: s.filePath,
       projectPath: s.projectPath,

@@ -20,10 +20,15 @@ export function AgentBadge({
   className?: string;
 }) {
   const label = subagentType || (type === 'orchestrator' ? 'Main' : 'Agent');
-  const colorClass = AGENT_COLORS[subagentType || type] || 'bg-muted text-muted-foreground border-border';
+  const colorClass =
+    AGENT_COLORS[subagentType || type] ||
+    'bg-muted text-muted-foreground border-border';
 
   return (
-    <Badge variant="outline" className={cn('text-xs shrink-0', colorClass, className)}>
+    <Badge
+      variant="outline"
+      className={cn('text-xs shrink-0', colorClass, className)}
+    >
       {label}
     </Badge>
   );
@@ -38,7 +43,10 @@ export function StatusBadge({ status }: { status: string }) {
   };
 
   return (
-    <Badge variant="outline" className={cn('text-xs', map[status] || map.unknown)}>
+    <Badge
+      variant="outline"
+      className={cn('text-xs', map[status] || map.unknown)}
+    >
       {status}
     </Badge>
   );

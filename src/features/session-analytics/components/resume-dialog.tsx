@@ -2,9 +2,21 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Loader2, RotateCcw, LayoutDashboard, Clock, Layers } from 'lucide-react';
+import {
+  Loader2,
+  RotateCcw,
+  LayoutDashboard,
+  Clock,
+  Layers,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface ResumeDialogProps {
@@ -19,7 +31,9 @@ export function ResumeDialog({ sessionId }: ResumeDialogProps) {
 
   useEffect(() => {
     fetch(`/api/v2/workspaces/${sessionId}/latest`)
-      .then(r => { if (r.ok) setHasSnapshot(true); })
+      .then((r) => {
+        if (r.ok) setHasSnapshot(true);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [sessionId]);
@@ -34,7 +48,9 @@ export function ResumeDialog({ sessionId }: ResumeDialogProps) {
       id: 'workspace',
       icon: <Layers className="h-5 w-5" />,
       label: hasSnapshot ? 'Resume Last Workspace' : 'Open Workspace',
-      description: hasSnapshot ? 'Continue where you left off' : 'Open the multi-pane workspace',
+      description: hasSnapshot
+        ? 'Continue where you left off'
+        : 'Open the multi-pane workspace',
       primary: true,
     },
     {
@@ -52,7 +68,12 @@ export function ResumeDialog({ sessionId }: ResumeDialogProps) {
   ];
 
   return (
-    <Dialog open={open} onOpenChange={o => { if (!o) navigate('workspace'); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) navigate('workspace');
+      }}
+    >
       <DialogContent className="sm:max-w-md bg-card border-border">
         <DialogHeader>
           <DialogTitle>Open Session</DialogTitle>
@@ -67,7 +88,7 @@ export function ResumeDialog({ sessionId }: ResumeDialogProps) {
           </div>
         ) : (
           <div className="space-y-2">
-            {options.map(opt => (
+            {options.map((opt) => (
               <button
                 key={opt.id}
                 onClick={() => navigate(opt.id)}
@@ -75,15 +96,29 @@ export function ResumeDialog({ sessionId }: ResumeDialogProps) {
                   'w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-colors',
                   opt.primary
                     ? 'border-primary bg-primary/10 hover:bg-primary/20 text-foreground'
-                    : 'border-border hover:bg-accent text-muted-foreground hover:text-foreground'
+                    : 'border-border hover:bg-accent text-muted-foreground hover:text-foreground',
                 )}
               >
-                <div className={cn('shrink-0', opt.primary ? 'text-primary' : 'text-muted-foreground')}>
+                <div
+                  className={cn(
+                    'shrink-0',
+                    opt.primary ? 'text-primary' : 'text-muted-foreground',
+                  )}
+                >
                   {opt.icon}
                 </div>
                 <div>
-                  <div className={cn('text-sm font-medium', opt.primary ? 'text-foreground' : '')}>{opt.label}</div>
-                  <div className="text-xs text-muted-foreground">{opt.description}</div>
+                  <div
+                    className={cn(
+                      'text-sm font-medium',
+                      opt.primary ? 'text-foreground' : '',
+                    )}
+                  >
+                    {opt.label}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {opt.description}
+                  </div>
                 </div>
               </button>
             ))}

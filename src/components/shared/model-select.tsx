@@ -13,13 +13,15 @@ export function ModelSelect({ value, onChange, disabled }: ModelSelectProps) {
   return (
     <select
       value={value}
-      onChange={e => onChange(e.target.value as ClaudeCliModel)}
+      onChange={(e) => onChange(e.target.value as ClaudeCliModel)}
       disabled={disabled}
       title="Model"
       className="text-xs px-2 py-1.5 rounded bg-[var(--aw-bg-2)] border border-[var(--aw-bg-3)] text-[var(--aw-text-0)] disabled:opacity-50"
     >
-      {CLAUDE_CLI_MODELS.map(m => (
-        <option key={m.value} value={m.value} title={m.description}>{m.label}</option>
+      {CLAUDE_CLI_MODELS.map((m) => (
+        <option key={m.value} value={m.value} title={m.description}>
+          {m.label}
+        </option>
       ))}
     </select>
   );

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getDatabase } from '@/lib/db/database';
 import type { Session } from '@/types/session';
-import { getSessionHistory, listSessionHistory, recordSessionOpen, updateSessionHistory } from './session-history';
+import {
+  getSessionHistory,
+  listSessionHistory,
+  recordSessionOpen,
+  updateSessionHistory,
+} from './session-history';
 
 function session(id: string, overrides: Partial<Session> = {}): Session {
   return {
@@ -61,8 +66,13 @@ describe('updateSessionHistory', () => {
   it('sets pinned and favorite flags', () => {
     recordSessionOpen(session('s1'));
 
-    expect(updateSessionHistory('s1', { isPinned: true, isFavorite: true })).toMatchObject({ isPinned: true, isFavorite: true });
-    expect(getSessionHistory('s1')).toMatchObject({ isPinned: true, isFavorite: true });
+    expect(
+      updateSessionHistory('s1', { isPinned: true, isFavorite: true }),
+    ).toMatchObject({ isPinned: true, isFavorite: true });
+    expect(getSessionHistory('s1')).toMatchObject({
+      isPinned: true,
+      isFavorite: true,
+    });
   });
 
   it('returns null for a session with no history', () => {
@@ -76,8 +86,12 @@ describe('listSessionHistory', () => {
     recordSessionOpen(session('newer'));
     updateSessionHistory('older', { isPinned: true });
 
-    expect(listSessionHistory({}).map(h => h.sessionId)[0]).toBe('older');
-    expect(listSessionHistory({ pinned: true }).map(h => h.sessionId)).toEqual(['older']);
-    expect(listSessionHistory({ pinned: false }).map(h => h.sessionId)).toEqual(['newer']);
+    expect(listSessionHistory({}).map((h) => h.sessionId)[0]).toBe('older');
+    expect(
+      listSessionHistory({ pinned: true }).map((h) => h.sessionId),
+    ).toEqual(['older']);
+    expect(
+      listSessionHistory({ pinned: false }).map((h) => h.sessionId),
+    ).toEqual(['newer']);
   });
 });

@@ -1,10 +1,22 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { FileText, Upload, Trash2, Loader2, AlertTriangle, X } from 'lucide-react';
+import {
+  FileText,
+  Upload,
+  Trash2,
+  Loader2,
+  AlertTriangle,
+  X,
+} from 'lucide-react';
 import { useSkillStore, type ViewedContextFile } from '@/store/skill-store';
 import { formatBytes, formatRelativeTime } from '@/lib/utils';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { MarkdownRenderer } from '@/components/shared/markdown-renderer';
 
 interface ContextDocumentsProps {
@@ -12,10 +24,20 @@ interface ContextDocumentsProps {
 }
 
 export function ContextDocuments({ skillId }: ContextDocumentsProps) {
-  const { selectedSkill, uploadContextFile, deleteContextFile, viewContextFile, isUploadingContext, lastError, clearError } = useSkillStore();
+  const {
+    selectedSkill,
+    uploadContextFile,
+    deleteContextFile,
+    viewContextFile,
+    isUploadingContext,
+    lastError,
+    clearError,
+  } = useSkillStore();
   const inputRef = useRef<HTMLInputElement>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<ViewedContextFile | 'loading' | null>(null);
+  const [viewing, setViewing] = useState<ViewedContextFile | 'loading' | null>(
+    null,
+  );
 
   const files = selectedSkill?.contextFiles ?? [];
 
@@ -43,21 +65,35 @@ export function ContextDocuments({ skillId }: ContextDocumentsProps) {
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-[var(--aw-purple-light)]" />
-          <span className="text-sm font-medium text-[var(--aw-text-0)]">Skill Documents</span>
+          <span className="text-sm font-medium text-[var(--aw-text-0)]">
+            Skill Documents
+          </span>
         </div>
         <button
           onClick={() => inputRef.current?.click()}
           disabled={isUploadingContext}
           className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-[var(--aw-bg-3)] bg-[var(--aw-bg-2)] hover:bg-[var(--aw-bg-3)] text-[var(--aw-text-1)] transition-colors font-medium disabled:opacity-50"
         >
-          {isUploadingContext ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+          {isUploadingContext ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Upload className="h-3.5 w-3.5" />
+          )}
           {isUploadingContext ? 'Uploading...' : 'Upload'}
         </button>
-        <input ref={inputRef} type="file" accept=".xlsx,.pptx,.md,.txt,.jpg,.jpeg,.png" className="hidden" onChange={handleFileChange} />
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".xlsx,.pptx,.md,.txt,.jpg,.jpeg,.png"
+          className="hidden"
+          onChange={handleFileChange}
+        />
       </div>
 
       <p className="text-[11px] text-[var(--aw-text-4)] mb-3">
-        Attach .xlsx, .pptx, .md, .txt, .jpg, .jpeg, or .png files specific to this skill only — for context shared across every skill in the project, use Project Documents above.
+        Attach .xlsx, .pptx, .md, .txt, .jpg, .jpeg, or .png files specific to
+        this skill only — for context shared across every skill in the project,
+        use Project Documents above.
       </p>
 
       {lastError && (
@@ -71,10 +107,12 @@ export function ContextDocuments({ skillId }: ContextDocumentsProps) {
       )}
 
       {files.length === 0 ? (
-        <p className="text-[11px] text-[var(--aw-text-4)] italic">No context documents attached.</p>
+        <p className="text-[11px] text-[var(--aw-text-4)] italic">
+          No context documents attached.
+        </p>
       ) : (
         <div className="space-y-1.5">
-          {files.map(file => (
+          {files.map((file) => (
             <div
               key={file.id}
               className="flex items-center gap-2 px-2.5 py-2 rounded border border-[var(--aw-bg-3)] bg-[var(--aw-bg-0)] text-xs"
@@ -87,22 +125,35 @@ export function ContextDocuments({ skillId }: ContextDocumentsProps) {
               >
                 {file.filename}
               </button>
-              <span className="shrink-0 text-[var(--aw-text-4)]">{formatBytes(file.fileSize)}</span>
-              <span className="shrink-0 text-[var(--aw-text-4)]">{formatRelativeTime(file.createdAt)}</span>
+              <span className="shrink-0 text-[var(--aw-text-4)]">
+                {formatBytes(file.fileSize)}
+              </span>
+              <span className="shrink-0 text-[var(--aw-text-4)]">
+                {formatRelativeTime(file.createdAt)}
+              </span>
               <button
                 onClick={() => handleDelete(file.id)}
                 disabled={deletingId === file.id}
                 className="shrink-0 p-1 rounded hover:bg-[var(--aw-bg-2)] text-[var(--aw-text-4)] hover:text-[var(--aw-red-bright)] disabled:opacity-50"
                 title="Remove"
               >
-                {deletingId === file.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Trash2 className="h-3 w-3" />}
+                {deletingId === file.id ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3 w-3" />
+                )}
               </button>
             </div>
           ))}
         </div>
       )}
 
-      <Dialog open={viewing !== null} onOpenChange={o => { if (!o) setViewing(null); }}>
+      <Dialog
+        open={viewing !== null}
+        onOpenChange={(o) => {
+          if (!o) setViewing(null);
+        }}
+      >
         <DialogContent className="sm:max-w-2xl bg-[var(--aw-bg-1)] border-[var(--aw-bg-3)] text-[var(--aw-text-0)]">
           <DialogHeader>
             <DialogTitle className="text-sm font-mono">
@@ -116,13 +167,18 @@ export function ContextDocuments({ skillId }: ContextDocumentsProps) {
               </div>
             ) : viewing && 'dataUrl' in viewing ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={viewing.dataUrl} alt={viewing.filename} className="max-w-full mx-auto" />
+              <img
+                src={viewing.dataUrl}
+                alt={viewing.filename}
+                className="max-w-full mx-auto"
+              />
             ) : viewing ? (
               <MarkdownRenderer content={viewing.extractedText} size="sm" />
             ) : null}
           </div>
           <p className="text-[10px] text-[var(--aw-text-4)]">
-            This is exactly the content included in this skill&apos;s analysis prompts.
+            This is exactly the content included in this skill&apos;s analysis
+            prompts.
           </p>
         </DialogContent>
       </Dialog>

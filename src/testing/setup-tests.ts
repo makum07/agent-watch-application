@@ -5,10 +5,17 @@ import { resetDb } from './mocks/db';
 import { server } from './mocks/server';
 
 // Next's router needs the app router context, which tests don't have.
-export const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn(), prefetch: vi.fn() };
+export const router = {
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  back: vi.fn(),
+  prefetch: vi.fn(),
+};
 
 vi.mock('next/navigation', async () => {
-  const actual = await vi.importActual<typeof import('next/navigation')>('next/navigation');
+  const actual =
+    await vi.importActual<typeof import('next/navigation')>('next/navigation');
   return {
     ...actual,
     useRouter: () => router,
@@ -20,7 +27,14 @@ vi.mock('next/navigation', async () => {
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 beforeEach(() => {
   // jsdom has no layout engine; components that measure themselves need a stand-in.
-  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   resetDb();
   document.cookie = 'aw-source=; max-age=0; path=/';
 });

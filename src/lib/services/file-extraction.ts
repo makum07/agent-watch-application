@@ -3,7 +3,8 @@ import JSZip from 'jszip';
 
 export const CONTEXT_FILE_MIME_TYPES: Record<string, string> = {
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.pptx':
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   '.md': 'text/markdown',
   '.txt': 'text/plain',
   '.jpg': 'image/jpeg',
@@ -27,9 +28,13 @@ function getExtension(filename: string): string {
 function cellText(value: ExcelJS.CellValue): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'object') {
-    if ('richText' in value) return (value.richText as Array<{ text: string }>).map(r => r.text).join('');
+    if ('richText' in value)
+      return (value.richText as Array<{ text: string }>)
+        .map((r) => r.text)
+        .join('');
     if ('text' in value) return String((value as { text: unknown }).text);
-    if ('result' in value) return String((value as { result: unknown }).result ?? '');
+    if ('result' in value)
+      return String((value as { result: unknown }).result ?? '');
     if (value instanceof Date) return value.toISOString().slice(0, 10);
     return String(value);
   }
@@ -41,15 +46,19 @@ async function extractXlsxText(buffer: Buffer): Promise<string> {
   try {
     await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
   } catch {
-    throw new FileExtractionError('Could not read this file as an Excel workbook — it may be corrupt or password-protected.');
+    throw new FileExtractionError(
+      'Could not read this file as an Excel workbook — it may be corrupt or password-protected.',
+    );
   }
 
   const sections: string[] = [];
-  workbook.eachSheet(sheet => {
+  workbook.eachSheet((sheet) => {
     const rows: string[][] = [];
-    sheet.eachRow({ includeEmpty: false }, row => {
+    sheet.eachRow({ includeEmpty: false }, (row) => {
       const cells: string[] = [];
-      row.eachCell({ includeEmpty: true }, cell => cells.push(cellText(cell.value)));
+      row.eachCell({ includeEmpty: true }, (cell) =>
+        cells.push(cellText(cell.value)),
+      );
       rows.push(cells);
     });
     if (rows.length === 0) return;
@@ -60,8 +69,11 @@ async function extractXlsxText(buffer: Buffer): Promise<string> {
     // cell beyond that banner's width. Use the most common row width as the
     // table's shape; narrower rows (banners/captions) render as plain text.
     const widthCounts = new Map<number, number>();
-    for (const r of rows) widthCounts.set(r.length, (widthCounts.get(r.length) ?? 0) + 1);
-    const tableWidth = [...widthCounts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    for (const r of rows)
+      widthCounts.set(r.length, (widthCounts.get(r.length) ?? 0) + 1);
+    const tableWidth = [...widthCounts.entries()].sort(
+      (a, b) => b[1] - a[1],
+    )[0][0];
 
     const lines = [`### Sheet: ${sheet.name}`, ''];
     let header: string[] | null = null;
@@ -72,7 +84,11 @@ async function extractXlsxText(buffer: Buffer): Promise<string> {
       }
       if (!header) {
         header = r;
-        lines.push('', `| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`);
+        lines.push(
+          '',
+          `| ${header.join(' | ')} |`,
+          `|${header.map(() => '---').join('|')}|`,
+        );
       } else {
         lines.push(`| ${r.join(' | ')} |`);
       }
@@ -100,11 +116,13 @@ async function extractPptxText(buffer: Buffer): Promise<string> {
   try {
     zip = await JSZip.loadAsync(buffer);
   } catch {
-    throw new FileExtractionError('Could not read this file as a PowerPoint document — it may be corrupt.');
+    throw new FileExtractionError(
+      'Could not read this file as a PowerPoint document — it may be corrupt.',
+    );
   }
 
   const slideFiles = Object.keys(zip.files)
-    .filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
     .sort((a, b) => {
       const na = Number(a.match(/slide(\d+)\.xml$/)![1]);
       const nb = Number(b.match(/slide(\d+)\.xml$/)![1]);
@@ -112,31 +130,39 @@ async function extractPptxText(buffer: Buffer): Promise<string> {
     });
 
   if (slideFiles.length === 0) {
-    throw new FileExtractionError('This file is not a valid PowerPoint (.pptx) document.');
+    throw new FileExtractionError(
+      'This file is not a valid PowerPoint (.pptx) document.',
+    );
   }
 
   const sections: string[] = [];
   for (let i = 0; i < slideFiles.length; i++) {
     const xml = await zip.files[slideFiles[i]].async('string');
-    const texts = [...xml.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map(m => decodeXmlEntities(m[1]));
+    const texts = [...xml.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map((m) =>
+      decodeXmlEntities(m[1]),
+    );
     const slideText = texts.join(' ').replace(/\s+/g, ' ').trim();
     if (slideText) sections.push(`### Slide ${i + 1}\n\n${slideText}`);
   }
 
   if (sections.length === 0) {
-    throw new FileExtractionError('No text could be found on any slide in this file.');
+    throw new FileExtractionError(
+      'No text could be found on any slide in this file.',
+    );
   }
   return sections.join('\n\n');
 }
 
 export async function extractContextFileText(
   filename: string,
-  buffer: Buffer
+  buffer: Buffer,
 ): Promise<{ text: string; mimeType: string }> {
   const ext = getExtension(filename);
   const mimeType = CONTEXT_FILE_MIME_TYPES[ext];
   if (!mimeType) {
-    throw new FileExtractionError('Only .xlsx, .pptx, .md, .txt, .jpg, .jpeg, and .png files are supported.');
+    throw new FileExtractionError(
+      'Only .xlsx, .pptx, .md, .txt, .jpg, .jpeg, and .png files are supported.',
+    );
   }
 
   if (ext === '.md' || ext === '.txt') {
@@ -148,11 +174,25 @@ export async function extractContextFileText(
   }
 
   if (ext === '.jpg' || ext === '.jpeg' || ext === '.png') {
-    const isValidImage = ext === '.png'
-      ? buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 && buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a
-      : buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    const isValidImage =
+      ext === '.png'
+        ? buffer.length >= 8 &&
+          buffer[0] === 0x89 &&
+          buffer[1] === 0x50 &&
+          buffer[2] === 0x4e &&
+          buffer[3] === 0x47 &&
+          buffer[4] === 0x0d &&
+          buffer[5] === 0x0a &&
+          buffer[6] === 0x1a &&
+          buffer[7] === 0x0a
+        : buffer.length >= 3 &&
+          buffer[0] === 0xff &&
+          buffer[1] === 0xd8 &&
+          buffer[2] === 0xff;
     if (!isValidImage) {
-      throw new FileExtractionError(`This file is not a valid ${ext === '.png' ? 'PNG' : 'JPEG'} image.`);
+      throw new FileExtractionError(
+        `This file is not a valid ${ext === '.png' ? 'PNG' : 'JPEG'} image.`,
+      );
     }
     // No OCR/text extraction — the raw image itself is what gets handed to
     // the analysis agent (which can view images directly); this placeholder
@@ -161,11 +201,21 @@ export async function extractContextFileText(
     return { text, mimeType };
   }
 
-  const isZip = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+  const isZip =
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    buffer[2] === 0x03 &&
+    buffer[3] === 0x04;
   if (!isZip) {
-    throw new FileExtractionError('This file is not a valid Office Open XML document.');
+    throw new FileExtractionError(
+      'This file is not a valid Office Open XML document.',
+    );
   }
 
-  const text = ext === '.xlsx' ? await extractXlsxText(buffer) : await extractPptxText(buffer);
+  const text =
+    ext === '.xlsx'
+      ? await extractXlsxText(buffer)
+      : await extractPptxText(buffer);
   return { text, mimeType };
 }

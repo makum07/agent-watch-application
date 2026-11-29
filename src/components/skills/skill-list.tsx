@@ -9,7 +9,8 @@ import type { SkillSummary } from '@/types/skills';
 type SortKey = 'name' | 'executions' | 'feedback' | 'lastAnalysis';
 
 export function SkillList() {
-  const { skills, isLoading, isSyncing, loadSkills, syncSkills } = useSkillStore();
+  const { skills, isLoading, isSyncing, loadSkills, syncSkills } =
+    useSkillStore();
   const [sortKey, setSortKey] = useState<SortKey>('executions');
   const [projectFilter, setProjectFilter] = useState<string>('all');
 
@@ -17,23 +18,32 @@ export function SkillList() {
     loadSkills();
   }, [loadSkills]);
 
-  const projects = [...new Set(skills.map(s => s.project))].sort();
+  const projects = [...new Set(skills.map((s) => s.project))].sort();
 
-  const filtered = projectFilter === 'all'
-    ? skills
-    : skills.filter(s => s.project === projectFilter);
+  const filtered =
+    projectFilter === 'all'
+      ? skills
+      : skills.filter((s) => s.project === projectFilter);
 
   const sorted = [...filtered].sort((a, b) => {
     switch (sortKey) {
-      case 'name': return a.name.localeCompare(b.name);
-      case 'executions': return b.totalExecutions - a.totalExecutions;
-      case 'feedback': return b.totalFeedback - a.totalFeedback;
+      case 'name':
+        return a.name.localeCompare(b.name);
+      case 'executions':
+        return b.totalExecutions - a.totalExecutions;
+      case 'feedback':
+        return b.totalFeedback - a.totalFeedback;
       case 'lastAnalysis': {
-        const aTime = a.lastAnalysisAt ? new Date(a.lastAnalysisAt).getTime() : 0;
-        const bTime = b.lastAnalysisAt ? new Date(b.lastAnalysisAt).getTime() : 0;
+        const aTime = a.lastAnalysisAt
+          ? new Date(a.lastAnalysisAt).getTime()
+          : 0;
+        const bTime = b.lastAnalysisAt
+          ? new Date(b.lastAnalysisAt).getTime()
+          : 0;
         return bTime - aTime;
       }
-      default: return 0;
+      default:
+        return 0;
     }
   });
 
@@ -52,18 +62,22 @@ export function SkillList() {
           disabled={isSyncing}
           className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded bg-[var(--aw-bg-2)] hover:bg-[var(--aw-bg-3)] text-[var(--aw-text-0)] transition-colors font-medium disabled:opacity-50"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+          <RefreshCw
+            className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+          />
           {isSyncing ? 'Syncing...' : 'Sync Skills'}
         </button>
 
         <select
           value={projectFilter}
-          onChange={e => setProjectFilter(e.target.value)}
+          onChange={(e) => setProjectFilter(e.target.value)}
           className="text-xs px-2 py-1.5 rounded bg-[var(--aw-bg-2)] border border-[var(--aw-bg-3)] text-[var(--aw-text-0)]"
         >
           <option value="all">All Projects</option>
-          {projects.map(p => (
-            <option key={p} value={p}>{p}</option>
+          {projects.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
           ))}
         </select>
 
@@ -71,7 +85,7 @@ export function SkillList() {
           <ArrowUpDown className="h-3.5 w-3.5 text-[var(--aw-text-2)]" />
           <select
             value={sortKey}
-            onChange={e => setSortKey(e.target.value as SortKey)}
+            onChange={(e) => setSortKey(e.target.value as SortKey)}
             className="text-xs px-2 py-1.5 rounded bg-[var(--aw-bg-2)] border border-[var(--aw-bg-3)] text-[var(--aw-text-0)]"
           >
             <option value="executions">Most Executions</option>
@@ -90,7 +104,10 @@ export function SkillList() {
       ) : sorted.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground">
           <p className="text-sm font-medium">No skills found</p>
-          <p className="text-xs mt-1">Open sessions that use skills, or click Sync Skills to scan all sessions</p>
+          <p className="text-xs mt-1">
+            Open sessions that use skills, or click Sync Skills to scan all
+            sessions
+          </p>
         </div>
       ) : (
         <div className="space-y-6">
@@ -101,11 +118,12 @@ export function SkillList() {
                   {project}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {projectSkills.length} skill{projectSkills.length !== 1 ? 's' : ''}
+                  {projectSkills.length} skill
+                  {projectSkills.length !== 1 ? 's' : ''}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                {projectSkills.map(skill => (
+                {projectSkills.map((skill) => (
                   <SkillCard key={skill.id} skill={skill} />
                 ))}
               </div>

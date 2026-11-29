@@ -3,7 +3,15 @@
 import { useEffect } from 'react';
 import { use } from 'react';
 import Link from 'next/link';
-import { Layers, Wand2, Zap, MessageSquare, Clock, ArrowLeft, FolderOpen } from 'lucide-react';
+import {
+  Layers,
+  Wand2,
+  Zap,
+  MessageSquare,
+  Clock,
+  ArrowLeft,
+  FolderOpen,
+} from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { SessionSearch } from '@/features/sessions/components/session-search';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -18,7 +26,11 @@ import { AnalysisHistory } from '@/components/skills/analysis-history';
 import { formatDuration } from '@/lib/utils';
 import type { SessionEvent } from '@/types/events';
 
-export default function SkillDetailPage({ params }: { params: Promise<{ skillId: string }> }) {
+export default function SkillDetailPage({
+  params,
+}: {
+  params: Promise<{ skillId: string }>;
+}) {
   const { skillId } = use(params);
   const {
     selectedSkill,
@@ -40,9 +52,11 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
       return match ? decodeURIComponent(match[1]) : undefined;
     };
     setSourceId(readSourceCookie());
-    const onSourceChanged = (e: Event) => setSourceId((e as CustomEvent<string>).detail);
+    const onSourceChanged = (e: Event) =>
+      setSourceId((e as CustomEvent<string>).detail);
     window.addEventListener('aw-source-changed', onSourceChanged);
-    return () => window.removeEventListener('aw-source-changed', onSourceChanged);
+    return () =>
+      window.removeEventListener('aw-source-changed', onSourceChanged);
   }, [setSourceId]);
 
   useEffect(() => {
@@ -76,17 +90,27 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
       <header className="border-b border-border sticky top-0 z-10 bg-background/95 backdrop-blur">
         <div className="px-6 py-3 grid grid-cols-3 items-center gap-4">
           <div className="flex items-center gap-2 min-w-0">
-            <Link href="/" className="flex items-center gap-1.5 hover:opacity-80 transition-opacity shrink-0">
+            <Link
+              href="/"
+              className="flex items-center gap-1.5 hover:opacity-80 transition-opacity shrink-0"
+            >
               <Layers className="h-4 w-4 text-primary" />
               <span className="font-semibold text-sm">AgentWatch</span>
             </Link>
             <span className="text-border shrink-0">/</span>
-            <Link href="/skills" className="flex items-center gap-1 hover:opacity-80 transition-opacity shrink-0">
+            <Link
+              href="/skills"
+              className="flex items-center gap-1 hover:opacity-80 transition-opacity shrink-0"
+            >
               <Wand2 className="h-4 w-4 text-primary" />
-              <span className="text-sm text-muted-foreground hover:text-foreground">Skills</span>
+              <span className="text-sm text-muted-foreground hover:text-foreground">
+                Skills
+              </span>
             </Link>
             <span className="text-border shrink-0">/</span>
-            <span className="text-sm font-medium font-mono truncate">{skill.name}</span>
+            <span className="text-sm font-medium font-mono truncate">
+              {skill.name}
+            </span>
           </div>
           <div className="flex justify-center">
             <div className="w-full max-w-sm">
@@ -111,20 +135,46 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
         {/* Skill header */}
         <div className="mb-6">
           <div className="flex items-center gap-3 mb-2">
-            <h1 className="text-xl font-semibold text-[var(--aw-text-0)] font-mono">/{skill.name}</h1>
+            <h1 className="text-xl font-semibold text-[var(--aw-text-0)] font-mono">
+              /{skill.name}
+            </h1>
           </div>
-          <div className="text-sm text-[var(--aw-text-2)] font-mono">{skill.project}</div>
+          <div className="text-sm text-[var(--aw-text-2)] font-mono">
+            {skill.project}
+          </div>
           {skill.description && (
-            <p className="text-sm text-[var(--aw-text-1)] mt-2">{skill.description}</p>
+            <p className="text-sm text-[var(--aw-text-1)] mt-2">
+              {skill.description}
+            </p>
           )}
         </div>
 
         {/* Summary stats */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-8">
-          <StatCard icon={<Zap className="h-4 w-4" />} label="Executions" value={String(skill.totalExecutions)} />
-          <StatCard icon={<FolderOpen className="h-4 w-4" />} label="Sessions" value={String(skill.totalSessions)} />
-          <StatCard icon={<MessageSquare className="h-4 w-4" />} label="Feedback" value={String(skill.totalFeedback)} />
-          <StatCard icon={<Clock className="h-4 w-4" />} label="Avg Duration" value={skill.avgDurationMs > 0 ? formatDuration(skill.avgDurationMs) : '—'} />
+          <StatCard
+            icon={<Zap className="h-4 w-4" />}
+            label="Executions"
+            value={String(skill.totalExecutions)}
+          />
+          <StatCard
+            icon={<FolderOpen className="h-4 w-4" />}
+            label="Sessions"
+            value={String(skill.totalSessions)}
+          />
+          <StatCard
+            icon={<MessageSquare className="h-4 w-4" />}
+            label="Feedback"
+            value={String(skill.totalFeedback)}
+          />
+          <StatCard
+            icon={<Clock className="h-4 w-4" />}
+            label="Avg Duration"
+            value={
+              skill.avgDurationMs > 0
+                ? formatDuration(skill.avgDurationMs)
+                : '—'
+            }
+          />
           <StatCard
             icon={<Wand2 className="h-4 w-4" />}
             label="Analysis Cycles"
@@ -135,10 +185,18 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
         {/* Tabs */}
         <Tabs defaultValue="overview">
           <TabsList className="bg-[var(--aw-bg-1)] border border-[var(--aw-bg-3)]">
-            <TabsTrigger value="overview" className="text-xs">Overview</TabsTrigger>
-            <TabsTrigger value="executions" className="text-xs">Executions</TabsTrigger>
-            <TabsTrigger value="feedback" className="text-xs">Feedback</TabsTrigger>
-            <TabsTrigger value="analysis" className="text-xs">Analysis</TabsTrigger>
+            <TabsTrigger value="overview" className="text-xs">
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="executions" className="text-xs">
+              Executions
+            </TabsTrigger>
+            <TabsTrigger value="feedback" className="text-xs">
+              Feedback
+            </TabsTrigger>
+            <TabsTrigger value="analysis" className="text-xs">
+              Analysis
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview">
@@ -161,23 +219,30 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
                   <dl className="space-y-2 text-xs">
                     <div className="flex justify-between">
                       <dt className="text-[var(--aw-text-2)]">Name</dt>
-                      <dd className="text-[var(--aw-text-0)] font-mono">{skill.name}</dd>
+                      <dd className="text-[var(--aw-text-0)] font-mono">
+                        {skill.name}
+                      </dd>
                     </div>
                     <div className="flex justify-between">
                       <dt className="text-[var(--aw-text-2)]">Project</dt>
-                      <dd className="text-[var(--aw-text-0)] font-mono">{skill.project}</dd>
+                      <dd className="text-[var(--aw-text-0)] font-mono">
+                        {skill.project}
+                      </dd>
                     </div>
                     <div className="flex justify-between">
                       <dt className="text-[var(--aw-text-2)]">Created</dt>
-                      <dd className="text-[var(--aw-text-0)]">{new Date(skill.createdAt).toLocaleDateString()}</dd>
+                      <dd className="text-[var(--aw-text-0)]">
+                        {new Date(skill.createdAt).toLocaleDateString()}
+                      </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-[var(--aw-text-2)]">Last Execution</dt>
+                      <dt className="text-[var(--aw-text-2)]">
+                        Last Execution
+                      </dt>
                       <dd className="text-[var(--aw-text-0)]">
                         {skill.lastExecutionAt
                           ? new Date(skill.lastExecutionAt).toLocaleDateString()
-                          : 'Never'
-                        }
+                          : 'Never'}
                       </dd>
                     </div>
                     <div className="flex justify-between">
@@ -185,8 +250,7 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
                       <dd className="text-[var(--aw-text-0)]">
                         {skill.lastAnalysisAt
                           ? new Date(skill.lastAnalysisAt).toLocaleDateString()
-                          : 'Never'
-                        }
+                          : 'Never'}
                       </dd>
                     </div>
                   </dl>
@@ -199,13 +263,25 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
                       Top Feedback Categories
                     </h3>
                     <div className="space-y-1.5">
-                      {selectedSkill.feedbackByCategory.slice(0, 5).map(fb => (
-                        <div key={fb.category} className="flex items-center gap-2">
-                          <div className="h-2 w-2 rounded-sm shrink-0" style={{ backgroundColor: fb.color }} />
-                          <span className="text-xs text-[var(--aw-text-1)] flex-1">{fb.label}</span>
-                          <span className="text-xs text-[var(--aw-text-0)] font-mono">{fb.count}</span>
-                        </div>
-                      ))}
+                      {selectedSkill.feedbackByCategory
+                        .slice(0, 5)
+                        .map((fb) => (
+                          <div
+                            key={fb.category}
+                            className="flex items-center gap-2"
+                          >
+                            <div
+                              className="h-2 w-2 rounded-sm shrink-0"
+                              style={{ backgroundColor: fb.color }}
+                            />
+                            <span className="text-xs text-[var(--aw-text-1)] flex-1">
+                              {fb.label}
+                            </span>
+                            <span className="text-xs text-[var(--aw-text-0)] font-mono">
+                              {fb.count}
+                            </span>
+                          </div>
+                        ))}
                     </div>
                   </div>
                 )}
@@ -243,11 +319,23 @@ export default function SkillDetailPage({ params }: { params: Promise<{ skillId:
   );
 }
 
-function StatCard({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function StatCard({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
   return (
     <div className="rounded-lg border border-[var(--aw-bg-3)] bg-[var(--aw-bg-1)] p-3 text-center">
-      <div className="flex justify-center text-[var(--aw-text-2)] mb-1.5">{icon}</div>
-      <div className="text-lg font-semibold text-[var(--aw-text-0)]">{value}</div>
+      <div className="flex justify-center text-[var(--aw-text-2)] mb-1.5">
+        {icon}
+      </div>
+      <div className="text-lg font-semibold text-[var(--aw-text-0)]">
+        {value}
+      </div>
       <div className="text-[11px] text-[var(--aw-text-2)]">{label}</div>
     </div>
   );

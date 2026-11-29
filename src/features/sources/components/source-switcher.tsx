@@ -5,7 +5,11 @@ import { useRouter } from 'next/navigation';
 import { useSources } from '../api/get-sources';
 import { writeActiveSourceCookie } from '../utils/active-source-cookie';
 
-export function SourceSwitcher({ initialSourceId }: { initialSourceId: string }) {
+export function SourceSwitcher({
+  initialSourceId,
+}: {
+  initialSourceId: string;
+}) {
   const [activeId, setActiveId] = useState(initialSourceId);
   const { data: sources = [] } = useSources();
   const router = useRouter();
@@ -22,7 +26,7 @@ export function SourceSwitcher({ initialSourceId }: { initialSourceId: string })
 
   return (
     <div className="flex items-center gap-0.5 rounded-md border border-border bg-muted/20 p-0.5">
-      {sources.map(s => (
+      {sources.map((s) => (
         <button
           key={s.id}
           onClick={() => switchSource(s.id)}

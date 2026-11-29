@@ -2,7 +2,11 @@
 
 import { useState } from 'react';
 import { ChevronRight, GripVertical } from 'lucide-react';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import { cn, formatTokens } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
@@ -19,15 +23,20 @@ interface AgentTreeNodeProps {
 export function AgentTreeNode({ agent, depth, sessionId }: AgentTreeNodeProps) {
   const [isOpen, setIsOpen] = useState(depth < 2);
   const hasChildren = agent.children.length > 0;
-  const { addTabToPane, setLayout, focusedPaneId, layout } = useWorkspaceStore();
+  const { addTabToPane, setLayout, focusedPaneId, layout } =
+    useWorkspaceStore();
   const { agentMap } = useSessionStore();
 
-  const childAgents = (agent.children.map(id => agentMap.get(id)).filter(Boolean) as Agent[])
-    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+  const childAgents = (
+    agent.children.map((id) => agentMap.get(id)).filter(Boolean) as Agent[]
+  ).sort(
+    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+  );
   const display = getAgentDisplay(agent);
   const color = { text: display.color.text, dot: display.color.text };
   const status = getStatusDisplay(agent);
-  const label = agent.subagentType || (agent.depth === 0 ? 'Orchestrator' : 'Agent');
+  const label =
+    agent.subagentType || (agent.depth === 0 ? 'Orchestrator' : 'Agent');
   const shortDesc = agent.description?.slice(0, 32) || '';
 
   const handleDragStart = (e: React.DragEvent) => {
@@ -57,7 +66,7 @@ export function AgentTreeNode({ agent, depth, sessionId }: AgentTreeNodeProps) {
       <div
         className={cn(
           'group flex items-center gap-1.5 py-1.5 pr-2 cursor-pointer select-none',
-          'hover:bg-[var(--aw-bg-2)] rounded mx-1 transition-colors'
+          'hover:bg-[var(--aw-bg-2)] rounded mx-1 transition-colors',
         )}
         style={{ paddingLeft: `${depth * 14 + 8}px` }}
         draggable
@@ -69,17 +78,22 @@ export function AgentTreeNode({ agent, depth, sessionId }: AgentTreeNodeProps) {
 
         {/* Collapse toggle */}
         {hasChildren ? (
-          <CollapsibleTrigger asChild onClick={e => e.stopPropagation()}>
+          <CollapsibleTrigger asChild onClick={(e) => e.stopPropagation()}>
             <button className="shrink-0 p-0">
-              <ChevronRight className={cn(
-                'h-3 w-3 text-[var(--aw-text-3)] transition-transform',
-                isOpen && 'rotate-90'
-              )} />
+              <ChevronRight
+                className={cn(
+                  'h-3 w-3 text-[var(--aw-text-3)] transition-transform',
+                  isOpen && 'rotate-90',
+                )}
+              />
             </button>
           </CollapsibleTrigger>
         ) : (
           <div className="w-3 h-3 shrink-0 flex items-center justify-center">
-            <div className="w-1 h-1 rounded-full" style={{ backgroundColor: color.dot }} />
+            <div
+              className="w-1 h-1 rounded-full"
+              style={{ backgroundColor: color.dot }}
+            />
           </div>
         )}
 
@@ -88,12 +102,17 @@ export function AgentTreeNode({ agent, depth, sessionId }: AgentTreeNodeProps) {
           <div className="flex items-center gap-1.5">
             <span
               className="text-[11px] font-medium px-1.5 py-0.5 rounded-sm shrink-0"
-              style={{ color: color.text, backgroundColor: `color-mix(in srgb, ${color.dot} 15%, transparent)` }}
+              style={{
+                color: color.text,
+                backgroundColor: `color-mix(in srgb, ${color.dot} 15%, transparent)`,
+              }}
             >
               {label}
             </span>
             {shortDesc && (
-              <span className="text-[11px] text-[var(--aw-text-1)] truncate">{shortDesc}</span>
+              <span className="text-[11px] text-[var(--aw-text-1)] truncate">
+                {shortDesc}
+              </span>
             )}
             {status.tone !== 'ok' && status.tone !== 'idle' && (
               <span
@@ -109,14 +128,16 @@ export function AgentTreeNode({ agent, depth, sessionId }: AgentTreeNodeProps) {
                 {agent.model.replace('claude-', '').slice(0, 12)}
               </span>
             )}
-            <span className="text-[10px] text-[var(--aw-text-3)]">{formatTokens(agent.tokenUsage.total)}</span>
+            <span className="text-[10px] text-[var(--aw-text-3)]">
+              {formatTokens(agent.tokenUsage.total)}
+            </span>
           </div>
         </div>
       </div>
 
       {hasChildren && (
         <CollapsibleContent>
-          {childAgents.map(child => (
+          {childAgents.map((child) => (
             <AgentTreeNode
               key={child.id}
               agent={child}

@@ -2,9 +2,23 @@
 
 import { useState, useEffect, useRef } from 'react';
 import {
-  ChevronRight, Play, Check, X, AlertTriangle, Clock,
-  Loader2, Trash2, FileText, Brain, Terminal, Wrench, Eye,
-  Activity, TrendingUp, Copy, Map as MapIcon,
+  ChevronRight,
+  Play,
+  Check,
+  X,
+  AlertTriangle,
+  Clock,
+  Loader2,
+  Trash2,
+  FileText,
+  Brain,
+  Terminal,
+  Wrench,
+  Eye,
+  Activity,
+  TrendingUp,
+  Copy,
+  Map as MapIcon,
 } from 'lucide-react';
 import { useSkillStore } from '@/store/skill-store';
 import { MarkdownRenderer } from '@/components/shared/markdown-renderer';
@@ -13,7 +27,12 @@ import { ModelSelect } from '@/components/shared/model-select';
 import { StopButton } from '@/components/shared/stop-button';
 import { CopyableSessionId } from '@/components/shared/copyable-session-id';
 import { cn } from '@/lib/utils';
-import type { SkillAnalysisCycle, AnalysisRecommendation, SkillGrowthOpportunity, PhaseGrowthOpportunity } from '@/types/skills';
+import type {
+  SkillAnalysisCycle,
+  AnalysisRecommendation,
+  SkillGrowthOpportunity,
+  PhaseGrowthOpportunity,
+} from '@/types/skills';
 import type { StreamEntry } from '@/types/feedback';
 
 interface AnalysisHistoryProps {
@@ -23,14 +42,45 @@ interface AnalysisHistoryProps {
 
 type DetailTab = 'overview' | 'activity' | 'report' | 'prompt';
 
-const STATUS_CONFIG: Record<string, { color: string; icon: React.ReactNode; label: string }> = {
-  pending: { color: 'var(--aw-text-2)', icon: <Clock className="h-3 w-3" />, label: 'Pending' },
-  analyzing: { color: 'var(--aw-purple-light)', icon: <Loader2 className="h-3 w-3 animate-spin" />, label: 'Analyzing' },
-  awaiting_review: { color: 'var(--aw-orange-bright)', icon: <AlertTriangle className="h-3 w-3" />, label: 'Awaiting Review' },
-  applying: { color: 'var(--aw-blue)', icon: <Loader2 className="h-3 w-3 animate-spin" />, label: 'Applying' },
-  completed: { color: 'var(--aw-green)', icon: <Check className="h-3 w-3" />, label: 'Completed' },
-  failed: { color: 'var(--aw-red-bright)', icon: <X className="h-3 w-3" />, label: 'Failed' },
-  cancelled: { color: 'var(--aw-text-3)', icon: <X className="h-3 w-3" />, label: 'Cancelled' },
+const STATUS_CONFIG: Record<
+  string,
+  { color: string; icon: React.ReactNode; label: string }
+> = {
+  pending: {
+    color: 'var(--aw-text-2)',
+    icon: <Clock className="h-3 w-3" />,
+    label: 'Pending',
+  },
+  analyzing: {
+    color: 'var(--aw-purple-light)',
+    icon: <Loader2 className="h-3 w-3 animate-spin" />,
+    label: 'Analyzing',
+  },
+  awaiting_review: {
+    color: 'var(--aw-orange-bright)',
+    icon: <AlertTriangle className="h-3 w-3" />,
+    label: 'Awaiting Review',
+  },
+  applying: {
+    color: 'var(--aw-blue)',
+    icon: <Loader2 className="h-3 w-3 animate-spin" />,
+    label: 'Applying',
+  },
+  completed: {
+    color: 'var(--aw-green)',
+    icon: <Check className="h-3 w-3" />,
+    label: 'Completed',
+  },
+  failed: {
+    color: 'var(--aw-red-bright)',
+    icon: <X className="h-3 w-3" />,
+    label: 'Failed',
+  },
+  cancelled: {
+    color: 'var(--aw-text-3)',
+    icon: <X className="h-3 w-3" />,
+    label: 'Cancelled',
+  },
 };
 
 const SEVERITY_COLORS: Record<string, string> = {
@@ -40,19 +90,45 @@ const SEVERITY_COLORS: Record<string, string> = {
   low: 'border-l-[var(--aw-text-2)] bg-[var(--aw-text-2)]/5',
 };
 
-
-function getToolSummaryText(toolName: string, toolInput: Record<string, unknown>): string {
+function getToolSummaryText(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+): string {
   if (toolName === 'Bash') return String(toolInput?.command ?? '').slice(0, 80);
-  if (toolName === 'Read') return String(toolInput?.file_path ?? '').split(/[/\\]/).slice(-2).join('/');
-  if (toolName === 'Edit') return String(toolInput?.file_path ?? '').split(/[/\\]/).slice(-2).join('/') + ' (edit)';
-  if (toolName === 'Write') return String(toolInput?.file_path ?? '').split(/[/\\]/).slice(-2).join('/') + ' (write)';
-  if (toolName === 'Grep') return `"${String(toolInput?.pattern ?? '').slice(0, 40)}"`;
+  if (toolName === 'Read')
+    return String(toolInput?.file_path ?? '')
+      .split(/[/\\]/)
+      .slice(-2)
+      .join('/');
+  if (toolName === 'Edit')
+    return (
+      String(toolInput?.file_path ?? '')
+        .split(/[/\\]/)
+        .slice(-2)
+        .join('/') + ' (edit)'
+    );
+  if (toolName === 'Write')
+    return (
+      String(toolInput?.file_path ?? '')
+        .split(/[/\\]/)
+        .slice(-2)
+        .join('/') + ' (write)'
+    );
+  if (toolName === 'Grep')
+    return `"${String(toolInput?.pattern ?? '').slice(0, 40)}"`;
   if (toolName === 'Glob') return String(toolInput?.pattern ?? '').slice(0, 40);
-  if (toolName === 'Agent') return String(toolInput?.description ?? toolInput?.prompt ?? '').slice(0, 60);
+  if (toolName === 'Agent')
+    return String(toolInput?.description ?? toolInput?.prompt ?? '').slice(
+      0,
+      60,
+    );
   return JSON.stringify(toolInput).slice(0, 60);
 }
 
-function formatToolInput(toolName: string, toolInput: Record<string, unknown>): string {
+function formatToolInput(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+): string {
   if (toolName === 'Bash') return String(toolInput?.command ?? '');
   if (toolName === 'Read') return String(toolInput?.file_path ?? '');
   if (toolName === 'Edit') {
@@ -66,14 +142,24 @@ function formatToolInput(toolName: string, toolInput: Record<string, unknown>): 
     const content = String(toolInput?.content ?? '');
     return `File: ${fp}\n\n${content.slice(0, 2000)}${content.length > 2000 ? '\n...(truncated)' : ''}`;
   }
-  if (toolName === 'Grep') return `pattern: ${toolInput?.pattern ?? ''}\npath: ${toolInput?.path ?? '.'}`;
+  if (toolName === 'Grep')
+    return `pattern: ${toolInput?.pattern ?? ''}\npath: ${toolInput?.path ?? '.'}`;
   return JSON.stringify(toolInput, null, 2);
 }
 
 export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
   const {
-    triggerAnalysis, stopAnalysis, approveFixPrompt, deleteAnalysisCycle, previewPrompt,
-    loadAnalysisCycles, isAnalyzing, isStopping, streamEntries, model, setModel,
+    triggerAnalysis,
+    stopAnalysis,
+    approveFixPrompt,
+    deleteAnalysisCycle,
+    previewPrompt,
+    loadAnalysisCycles,
+    isAnalyzing,
+    isStopping,
+    streamEntries,
+    model,
+    setModel,
   } = useSkillStore();
   const [selectedCycleId, setSelectedCycleId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
@@ -81,16 +167,23 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
   const [fixPromptText, setFixPromptText] = useState('');
 
   // Prompt preview/edit flow
-  const [promptStep, setPromptStep] = useState<'idle' | 'loading' | 'editing'>('idle');
+  const [promptStep, setPromptStep] = useState<'idle' | 'loading' | 'editing'>(
+    'idle',
+  );
   const [promptDraft, setPromptDraft] = useState('');
-  const [promptViewMode, setPromptViewMode] = useState<'preview' | 'edit'>('preview');
+  const [promptViewMode, setPromptViewMode] = useState<'preview' | 'edit'>(
+    'preview',
+  );
 
   // The panel to show is derived, not synced via effect: an explicit pick
   // wins if it still exists in `cycles`; otherwise fall back to the newest
   // cycle, which also naturally recovers if the selected one gets deleted.
-  const selectedCycle = (selectedCycleId ? cycles.find(c => c.id === selectedCycleId) : undefined)
-    ?? cycles[0]
-    ?? null;
+  const selectedCycle =
+    (selectedCycleId
+      ? cycles.find((c) => c.id === selectedCycleId)
+      : undefined) ??
+    cycles[0] ??
+    null;
 
   const selectCycle = (cycleId: string) => {
     setSelectedCycleId(cycleId);
@@ -100,8 +193,11 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
   const handlePreview = async () => {
     setPromptStep('loading');
     const p = await previewPrompt(skillId);
-    if (p) { setPromptDraft(p); setPromptViewMode('preview'); setPromptStep('editing'); }
-    else setPromptStep('idle');
+    if (p) {
+      setPromptDraft(p);
+      setPromptViewMode('preview');
+      setPromptStep('editing');
+    } else setPromptStep('idle');
   };
 
   // The trigger endpoint creates the cycle row and returns it immediately,
@@ -139,7 +235,9 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
         {/* Editor header */}
         <div className="flex items-center gap-2 px-3 py-2.5 rounded-t-lg bg-[var(--aw-bg-1)] border border-[var(--aw-bg-3)]">
           <FileText className="h-3.5 w-3.5 text-[var(--aw-purple-light)] shrink-0" />
-          <span className="text-xs font-semibold text-[var(--aw-text-0)] flex-1">Review & Edit Analysis Prompt</span>
+          <span className="text-xs font-semibold text-[var(--aw-text-0)] flex-1">
+            Review & Edit Analysis Prompt
+          </span>
           {/* Preview / Edit toggle */}
           <div className="flex items-center shrink-0 rounded border border-[var(--aw-bg-3)] overflow-hidden text-[10px]">
             <button
@@ -178,10 +276,11 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
         ) : (
           <textarea
             value={promptDraft}
-            onChange={e => setPromptDraft(e.target.value)}
+            onChange={(e) => setPromptDraft(e.target.value)}
             className="w-full h-[500px] px-3 py-2.5 bg-[var(--aw-bg-0)] border border-[var(--aw-bg-3)] rounded text-[11px] text-[var(--aw-text-1)] font-mono leading-relaxed focus:outline-none focus:border-[var(--aw-purple-light)]/50 resize-y"
-            onKeyDown={e => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) handleTrigger();
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey))
+                handleTrigger();
               if (e.key === 'Escape') setPromptStep('idle');
             }}
           />
@@ -194,11 +293,24 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
             disabled={!promptDraft.trim() || isAnalyzing}
             className="flex items-center gap-1.5 px-4 py-2 rounded bg-[var(--aw-green-3)] hover:bg-[var(--aw-green-2)] disabled:opacity-40 text-white text-xs font-semibold transition-colors"
           >
-            {isAnalyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+            {isAnalyzing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
             {isAnalyzing ? 'Analyzing...' : 'Run Analysis'}
           </button>
-          <ModelSelect value={model} onChange={setModel} disabled={isAnalyzing} />
-          {isAnalyzing && <StopButton onClick={() => stopAnalysis(skillId)} stopping={isStopping} />}
+          <ModelSelect
+            value={model}
+            onChange={setModel}
+            disabled={isAnalyzing}
+          />
+          {isAnalyzing && (
+            <StopButton
+              onClick={() => stopAnalysis(skillId)}
+              stopping={isStopping}
+            />
+          )}
           <button
             onClick={() => setPromptStep('idle')}
             className="px-4 py-2 rounded border border-[var(--aw-bg-3)] text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] text-xs transition-colors"
@@ -229,7 +341,11 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
             )}
             {promptStep === 'loading' ? 'Loading...' : 'Preview Prompt'}
           </button>
-          <ModelSelect value={model} onChange={setModel} disabled={isAnalyzing} />
+          <ModelSelect
+            value={model}
+            onChange={setModel}
+            disabled={isAnalyzing}
+          />
           <button
             onClick={() => startAnalysis()}
             disabled={isAnalyzing}
@@ -242,16 +358,24 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
             )}
             {isAnalyzing ? 'Analyzing...' : 'Quick Analysis'}
           </button>
-          {isAnalyzing && <StopButton onClick={() => stopAnalysis(skillId)} stopping={isStopping} />}
+          {isAnalyzing && (
+            <StopButton
+              onClick={() => stopAnalysis(skillId)}
+              stopping={isStopping}
+            />
+          )}
         </div>
       </div>
 
       {cycles.length === 0 && !isAnalyzing ? (
         <div className="text-center py-12 text-[var(--aw-text-4)]">
           <Brain className="h-8 w-8 mx-auto mb-3 opacity-30" />
-          <p className="text-xs font-medium text-[var(--aw-text-2)]">No analysis cycles yet</p>
+          <p className="text-xs font-medium text-[var(--aw-text-2)]">
+            No analysis cycles yet
+          </p>
           <p className="text-[11px] mt-1 text-[var(--aw-text-4)]">
-            Click &quot;Preview Prompt&quot; to review the generated analysis prompt, or &quot;Quick Analysis&quot; to start immediately.
+            Click &quot;Preview Prompt&quot; to review the generated analysis
+            prompt, or &quot;Quick Analysis&quot; to start immediately.
           </p>
         </div>
       ) : (
@@ -288,7 +412,13 @@ export function AnalysisHistory({ skillId, cycles }: AnalysisHistoryProps) {
 
 // ── Cycle List (left pane) ───────────────────────────────────────────────────────
 
-function CycleList({ cycles, selectedId, isAnalyzing, onSelect, onDelete }: {
+function CycleList({
+  cycles,
+  selectedId,
+  isAnalyzing,
+  onSelect,
+  onDelete,
+}: {
   cycles: SkillAnalysisCycle[];
   selectedId: string | null;
   isAnalyzing: boolean;
@@ -302,7 +432,7 @@ function CycleList({ cycles, selectedId, isAnalyzing, onSelect, onDelete }: {
           <Loader2 className="h-3 w-3 animate-spin" /> Starting analysis…
         </div>
       )}
-      {cycles.map(cycle => (
+      {cycles.map((cycle) => (
         <CycleListItem
           key={cycle.id}
           cycle={cycle}
@@ -315,7 +445,12 @@ function CycleList({ cycles, selectedId, isAnalyzing, onSelect, onDelete }: {
   );
 }
 
-function CycleListItem({ cycle, isSelected, onSelect, onDelete }: {
+function CycleListItem({
+  cycle,
+  isSelected,
+  onSelect,
+  onDelete,
+}: {
   cycle: SkillAnalysisCycle;
   isSelected: boolean;
   onSelect: () => void;
@@ -323,7 +458,10 @@ function CycleListItem({ cycle, isSelected, onSelect, onDelete }: {
 }) {
   const status = STATUS_CONFIG[cycle.status] ?? STATUS_CONFIG.pending;
   const date = new Date(cycle.createdAt).toLocaleDateString([], {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
   const recCount = cycle.recommendations?.length ?? 0;
   const growthCount = cycle.growthOpportunities?.length ?? 0;
@@ -339,7 +477,9 @@ function CycleListItem({ cycle, isSelected, onSelect, onDelete }: {
       style={{ borderLeftWidth: '3px', borderLeftColor: status.color }}
     >
       <div className="flex items-center gap-1.5">
-        <span className="text-xs font-bold text-[var(--aw-text-0)] shrink-0">#{cycle.cycleNumber}</span>
+        <span className="text-xs font-bold text-[var(--aw-text-0)] shrink-0">
+          #{cycle.cycleNumber}
+        </span>
         <span
           className="flex items-center gap-1 text-[9px] font-medium px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap"
           style={{ color: status.color, background: `${status.color}18` }}
@@ -348,7 +488,10 @@ function CycleListItem({ cycle, isSelected, onSelect, onDelete }: {
           {status.label}
         </span>
         <button
-          onClick={e => { e.stopPropagation(); onDelete(); }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
           className="ml-auto p-0.5 rounded opacity-0 group-hover:opacity-100 hover:bg-[var(--aw-bg-3)] text-[var(--aw-text-4)] hover:text-[var(--aw-red-bright)] transition-opacity shrink-0"
           title="Delete cycle"
         >
@@ -368,7 +511,9 @@ function CycleListItem({ cycle, isSelected, onSelect, onDelete }: {
               {cycle.model}
             </span>
           )}
-          {cycle.cliSessionId && <CopyableSessionId sessionId={cycle.cliSessionId} />}
+          {cycle.cliSessionId && (
+            <CopyableSessionId sessionId={cycle.cliSessionId} />
+          )}
         </div>
       )}
       {(recCount > 0 || growthCount > 0 || phaseGrowthCount > 0) && (
@@ -411,8 +556,17 @@ interface CycleDetailPanelProps {
 }
 
 function CycleDetailPanel({
-  cycle, activeTab, onTabChange, isAnalyzing, liveStreamEntries,
-  onApprove, editingFixPrompt, fixPromptText, onStartEditFixPrompt, onCancelEditFixPrompt, onFixPromptChange,
+  cycle,
+  activeTab,
+  onTabChange,
+  isAnalyzing,
+  liveStreamEntries,
+  onApprove,
+  editingFixPrompt,
+  fixPromptText,
+  onStartEditFixPrompt,
+  onCancelEditFixPrompt,
+  onFixPromptChange,
 }: CycleDetailPanelProps) {
   if (!cycle) {
     return (
@@ -422,43 +576,63 @@ function CycleDetailPanel({
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Starting analysis…
           </div>
         ) : (
-          <span className="text-xs text-[var(--aw-text-4)]">Select a cycle</span>
+          <span className="text-xs text-[var(--aw-text-4)]">
+            Select a cycle
+          </span>
         )}
       </div>
     );
   }
 
-  const isLiveNow = (cycle.status === 'analyzing' || cycle.status === 'applying') && isAnalyzing;
-  const isStaleAnalyzing = (cycle.status === 'analyzing' || cycle.status === 'applying') && !isAnalyzing;
+  const isLiveNow =
+    (cycle.status === 'analyzing' || cycle.status === 'applying') &&
+    isAnalyzing;
+  const isStaleAnalyzing =
+    (cycle.status === 'analyzing' || cycle.status === 'applying') &&
+    !isAnalyzing;
   const displayStatus = isStaleAnalyzing ? 'failed' : cycle.status;
   const status = STATUS_CONFIG[displayStatus] ?? STATUS_CONFIG.pending;
   const date = new Date(cycle.createdAt).toLocaleDateString([], {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   });
 
-  const streamEntries = isLiveNow ? liveStreamEntries : cycle.streamEntries ?? [];
+  const streamEntries = isLiveNow
+    ? liveStreamEntries
+    : (cycle.streamEntries ?? []);
   const hasStream = streamEntries.length > 0 || isLiveNow;
   const hasReport = !!cycle.analysisResponse;
-  const hasSummary = !!cycle.currentStatus
-    || (cycle.recommendations?.length ?? 0) > 0
-    || (cycle.growthOpportunities?.length ?? 0) > 0
-    || (cycle.phaseGrowthOpportunities?.length ?? 0) > 0
-    || !!cycle.fixPrompt;
+  const hasSummary =
+    !!cycle.currentStatus ||
+    (cycle.recommendations?.length ?? 0) > 0 ||
+    (cycle.growthOpportunities?.length ?? 0) > 0 ||
+    (cycle.phaseGrowthOpportunities?.length ?? 0) > 0 ||
+    !!cycle.fixPrompt;
 
   const tabs: Array<{ key: DetailTab; label: string; show: boolean }> = [
     { key: 'overview', label: 'Overview', show: true },
-    { key: 'activity', label: hasStream ? `Activity (${streamEntries.length})` : 'Activity', show: hasStream },
+    {
+      key: 'activity',
+      label: hasStream ? `Activity (${streamEntries.length})` : 'Activity',
+      show: hasStream,
+    },
     { key: 'report', label: 'Report', show: hasReport },
     { key: 'prompt', label: 'Prompt', show: true },
   ];
-  const visibleTabs = tabs.filter(t => t.show);
-  const tab = visibleTabs.some(t => t.key === activeTab) ? activeTab : 'overview';
+  const visibleTabs = tabs.filter((t) => t.show);
+  const tab = visibleTabs.some((t) => t.key === activeTab)
+    ? activeTab
+    : 'overview';
 
   return (
     <div className="flex-1 min-w-0 rounded-lg border border-[var(--aw-bg-3)] bg-[var(--aw-bg-1)] flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex items-center gap-2 px-4 py-2.5 border-b border-[var(--aw-bg-2)] shrink-0">
-        <span className="text-sm font-bold text-[var(--aw-text-0)]">Cycle #{cycle.cycleNumber}</span>
+        <span className="text-sm font-bold text-[var(--aw-text-0)]">
+          Cycle #{cycle.cycleNumber}
+        </span>
         <span
           className="flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded"
           style={{ color: status.color, background: `${status.color}18` }}
@@ -487,7 +661,7 @@ function CycleDetailPanel({
 
       {/* Section tabs */}
       <div className="flex items-center gap-1 px-3 pt-2 border-b border-[var(--aw-bg-2)] shrink-0">
-        {visibleTabs.map(t => (
+        {visibleTabs.map((t) => (
           <button
             key={t.key}
             onClick={() => onTabChange(t.key)}
@@ -517,7 +691,9 @@ function CycleDetailPanel({
             onFixPromptChange={onFixPromptChange}
           />
         )}
-        {tab === 'activity' && <StreamLog entries={streamEntries} isLive={isLiveNow} />}
+        {tab === 'activity' && (
+          <StreamLog entries={streamEntries} isLive={isLiveNow} />
+        )}
         {tab === 'report' && cycle.analysisResponse && (
           <MarkdownRenderer content={cycle.analysisResponse} size="sm" />
         )}
@@ -533,7 +709,16 @@ function CycleDetailPanel({
 
 // ── Overview tab content ─────────────────────────────────────────────────────────
 
-function OverviewTab({ cycle, hasSummary, onApprove, editingFixPrompt, fixPromptText, onStartEditFixPrompt, onCancelEditFixPrompt, onFixPromptChange }: {
+function OverviewTab({
+  cycle,
+  hasSummary,
+  onApprove,
+  editingFixPrompt,
+  fixPromptText,
+  onStartEditFixPrompt,
+  onCancelEditFixPrompt,
+  onFixPromptChange,
+}: {
   cycle: SkillAnalysisCycle;
   hasSummary: boolean;
   onApprove: () => void;
@@ -560,11 +745,15 @@ function OverviewTab({ cycle, hasSummary, onApprove, editingFixPrompt, fixPrompt
       <div className="grid grid-cols-2 gap-4 text-xs">
         <div>
           <span className="text-[var(--aw-text-2)]">Sessions analyzed:</span>{' '}
-          <span className="text-[var(--aw-text-1)] font-medium">{cycle.sessionsAnalyzed.length}</span>
+          <span className="text-[var(--aw-text-1)] font-medium">
+            {cycle.sessionsAnalyzed.length}
+          </span>
         </div>
         <div>
           <span className="text-[var(--aw-text-2)]">Feedback analyzed:</span>{' '}
-          <span className="text-[var(--aw-text-1)] font-medium">{cycle.feedbackAnalyzed.length}</span>
+          <span className="text-[var(--aw-text-1)] font-medium">
+            {cycle.feedbackAnalyzed.length}
+          </span>
         </div>
       </div>
 
@@ -589,7 +778,9 @@ function OverviewTab({ cycle, hasSummary, onApprove, editingFixPrompt, fixPrompt
             <InfoTooltip text="Specific problems found in past runs of this skill, along with proof and how sure we are about each one." />
           </div>
           <div className="space-y-2">
-            {cycle.recommendations.map((rec, i) => <RecommendationCard key={i} rec={rec} />)}
+            {cycle.recommendations.map((rec, i) => (
+              <RecommendationCard key={i} rec={rec} />
+            ))}
           </div>
         </div>
       )}
@@ -604,36 +795,48 @@ function OverviewTab({ cycle, hasSummary, onApprove, editingFixPrompt, fixPrompt
             <InfoTooltip text="Not fixes for something broken — ideas for how this skill could do more, or do it better." />
           </div>
           <div className="space-y-2">
-            {cycle.growthOpportunities.map((op, i) => <GrowthOpportunityCard key={i} op={op} />)}
+            {cycle.growthOpportunities.map((op, i) => (
+              <GrowthOpportunityCard key={i} op={op} />
+            ))}
           </div>
         </div>
       )}
 
-      {cycle.phaseGrowthOpportunities && cycle.phaseGrowthOpportunities.length > 0 && (
-        <div>
-          <div className="flex items-center gap-1.5 mb-2">
-            <MapIcon className="h-3 w-3 text-[var(--aw-blue)]" />
-            <span className="text-[11px] font-medium text-[var(--aw-text-2)] uppercase tracking-wider">
-              Phase-Level Growth Opportunities ({cycle.phaseGrowthOpportunities.length})
-            </span>
-            <InfoTooltip text="Looks beyond this one skill, at the bigger stage of work it's part of, and suggests improvements there too." />
+      {cycle.phaseGrowthOpportunities &&
+        cycle.phaseGrowthOpportunities.length > 0 && (
+          <div>
+            <div className="flex items-center gap-1.5 mb-2">
+              <MapIcon className="h-3 w-3 text-[var(--aw-blue)]" />
+              <span className="text-[11px] font-medium text-[var(--aw-text-2)] uppercase tracking-wider">
+                Phase-Level Growth Opportunities (
+                {cycle.phaseGrowthOpportunities.length})
+              </span>
+              <InfoTooltip text="Looks beyond this one skill, at the bigger stage of work it's part of, and suggests improvements there too." />
+            </div>
+            <div className="space-y-2">
+              {cycle.phaseGrowthOpportunities.map((op, i) => (
+                <PhaseGrowthOpportunityCard key={i} op={op} />
+              ))}
+            </div>
           </div>
-          <div className="space-y-2">
-            {cycle.phaseGrowthOpportunities.map((op, i) => <PhaseGrowthOpportunityCard key={i} op={op} />)}
-          </div>
-        </div>
-      )}
+        )}
 
       {cycle.fixPrompt && (
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-medium text-[var(--aw-text-2)] uppercase tracking-wider">Fix Prompt</span>
-            <CopyButton text={editingFixPrompt === cycle.id ? fixPromptText : cycle.fixPrompt} />
+            <span className="text-[11px] font-medium text-[var(--aw-text-2)] uppercase tracking-wider">
+              Fix Prompt
+            </span>
+            <CopyButton
+              text={
+                editingFixPrompt === cycle.id ? fixPromptText : cycle.fixPrompt
+              }
+            />
           </div>
           {editingFixPrompt === cycle.id ? (
             <textarea
               value={fixPromptText}
-              onChange={e => onFixPromptChange(e.target.value)}
+              onChange={(e) => onFixPromptChange(e.target.value)}
               className="w-full h-40 text-[11px] bg-[var(--aw-bg-4)] border border-[var(--aw-bg-3)] rounded p-2.5 text-[var(--aw-text-1)] font-mono resize-y focus:outline-none focus:border-[var(--aw-blue)]/50"
             />
           ) : (
@@ -684,8 +887,12 @@ function OverviewTab({ cycle, hasSummary, onApprove, editingFixPrompt, fixPrompt
 
       {cycle.completedAt && (
         <div className="text-[10px] text-[var(--aw-text-4)] pt-2 border-t border-[var(--aw-bg-2)]">
-          Completed {new Date(cycle.completedAt).toLocaleString([], {
-            month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+          Completed{' '}
+          {new Date(cycle.completedAt).toLocaleString([], {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
           })}
         </div>
       )}
@@ -695,11 +902,21 @@ function OverviewTab({ cycle, hasSummary, onApprove, editingFixPrompt, fixPrompt
 
 // ── Stream Log ──────────────────────────────────────────────────────────────────
 
-function StreamLog({ entries, isLive = false }: { entries: StreamEntry[]; isLive?: boolean }) {
+function StreamLog({
+  entries,
+  isLive = false,
+}: {
+  entries: StreamEntry[];
+  isLive?: boolean;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (isLive) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    if (isLive)
+      scrollRef.current?.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: 'smooth',
+      });
   }, [entries.length, isLive]);
 
   if (entries.length === 0 && isLive) {
@@ -722,12 +939,18 @@ function StreamLog({ entries, isLive = false }: { entries: StreamEntry[]; isLive
   return (
     <div
       ref={scrollRef}
-      className={cn('overflow-y-auto pr-0.5', isLive ? 'max-h-[500px]' : 'max-h-[600px]')}
+      className={cn(
+        'overflow-y-auto pr-0.5',
+        isLive ? 'max-h-[500px]' : 'max-h-[600px]',
+      )}
     >
-      {entries.map(entry => {
+      {entries.map((entry) => {
         if (entry.kind === 'system') {
           return (
-            <div key={entry.id} className="flex items-center gap-1.5 py-0.5 text-[9px] text-[var(--aw-text-4)]">
+            <div
+              key={entry.id}
+              className="flex items-center gap-1.5 py-0.5 text-[9px] text-[var(--aw-text-4)]"
+            >
               <Terminal className="h-2.5 w-2.5 shrink-0" />
               <span>{entry.text}</span>
             </div>
@@ -739,7 +962,9 @@ function StreamLog({ entries, isLive = false }: { entries: StreamEntry[]; isLive
         }
 
         if (entry.kind === 'tool_use') {
-          const result = entry.toolUseId ? resultMap.get(entry.toolUseId) : undefined;
+          const result = entry.toolUseId
+            ? resultMap.get(entry.toolUseId)
+            : undefined;
           return <ToolCallEntry key={entry.id} entry={entry} result={result} />;
         }
 
@@ -749,10 +974,14 @@ function StreamLog({ entries, isLive = false }: { entries: StreamEntry[]; isLive
           const content = entry.content ?? '';
           return (
             <div key={entry.id} className="ml-4 py-0.5">
-              <div className={cn(
-                'text-[9px] font-mono rounded px-1.5 py-0.5 max-h-16 overflow-y-auto',
-                isError ? 'text-[var(--aw-red-bright)]' : 'text-[var(--aw-text-4)]',
-              )}>
+              <div
+                className={cn(
+                  'text-[9px] font-mono rounded px-1.5 py-0.5 max-h-16 overflow-y-auto',
+                  isError
+                    ? 'text-[var(--aw-red-bright)]'
+                    : 'text-[var(--aw-text-4)]',
+                )}
+              >
                 {content.length > 200 ? content.slice(0, 200) + '…' : content}
               </div>
             </div>
@@ -780,19 +1009,28 @@ function ThinkingEntry({ entry }: { entry: StreamEntry }) {
   const [expanded, setExpanded] = useState(false);
   const text = entry.text ?? '';
   const hasContent = text.length > 0 && text !== 'Thinking...';
-  const preview = hasContent ? text.slice(0, 100) + (text.length > 100 ? '…' : '') : 'Thinking...';
+  const preview = hasContent
+    ? text.slice(0, 100) + (text.length > 100 ? '…' : '')
+    : 'Thinking...';
 
   return (
     <div className="group">
       <button
         className="w-full flex items-center gap-1.5 px-1.5 py-1 hover:bg-[var(--aw-bg-2)]/30 rounded transition-colors text-left"
-        onClick={() => hasContent && setExpanded(v => !v)}
+        onClick={() => hasContent && setExpanded((v) => !v)}
       >
         <Brain className="h-2.5 w-2.5 text-[var(--aw-text-4)] shrink-0" />
         <span className="text-[9px] text-[var(--aw-text-4)]">thinking</span>
-        <span className="text-[9px] text-[var(--aw-text-4)] italic truncate flex-1 opacity-70">{preview}</span>
+        <span className="text-[9px] text-[var(--aw-text-4)] italic truncate flex-1 opacity-70">
+          {preview}
+        </span>
         {hasContent && (
-          <ChevronRight className={cn('h-2 w-2 text-[var(--aw-text-4)] shrink-0 transition-transform opacity-0 group-hover:opacity-100', expanded && 'rotate-90')} />
+          <ChevronRight
+            className={cn(
+              'h-2 w-2 text-[var(--aw-text-4)] shrink-0 transition-transform opacity-0 group-hover:opacity-100',
+              expanded && 'rotate-90',
+            )}
+          />
         )}
       </button>
       {expanded && hasContent && (
@@ -806,7 +1044,13 @@ function ThinkingEntry({ entry }: { entry: StreamEntry }) {
   );
 }
 
-function ToolCallEntry({ entry, result }: { entry: StreamEntry; result?: StreamEntry }) {
+function ToolCallEntry({
+  entry,
+  result,
+}: {
+  entry: StreamEntry;
+  result?: StreamEntry;
+}) {
   const [expanded, setExpanded] = useState(false);
   const toolName = entry.toolName ?? 'Unknown';
   const toolInput = entry.toolInput ?? {};
@@ -817,53 +1061,83 @@ function ToolCallEntry({ entry, result }: { entry: StreamEntry; result?: StreamE
 
   const resultBadge = isError ? 'error' : result ? 'ok' : null;
 
-  const ToolIcon = toolName === 'Bash' ? Terminal
-    : toolName === 'Read' ? Eye
-    : (toolName === 'Edit' || toolName === 'Write') ? Wrench
-    : (toolName === 'Grep' || toolName === 'Glob') ? Eye
-    : Wrench;
+  const ToolIcon =
+    toolName === 'Bash'
+      ? Terminal
+      : toolName === 'Read'
+        ? Eye
+        : toolName === 'Edit' || toolName === 'Write'
+          ? Wrench
+          : toolName === 'Grep' || toolName === 'Glob'
+            ? Eye
+            : Wrench;
 
   return (
     <div className="group">
       <button
         className="w-full flex items-center gap-1.5 px-1.5 py-1 hover:bg-[var(--aw-bg-2)]/30 rounded transition-colors text-left"
-        onClick={() => setExpanded(v => !v)}
+        onClick={() => setExpanded((v) => !v)}
       >
         <ToolIcon className="h-2.5 w-2.5 shrink-0 text-[var(--aw-text-4)]" />
-        <span className="text-[9px] font-medium text-[var(--aw-text-3)]">{toolName}</span>
-        <span className="text-[9px] text-[var(--aw-text-4)] font-mono truncate flex-1">{summary}</span>
+        <span className="text-[9px] font-medium text-[var(--aw-text-3)]">
+          {toolName}
+        </span>
+        <span className="text-[9px] text-[var(--aw-text-4)] font-mono truncate flex-1">
+          {summary}
+        </span>
         {resultBadge && (
-          <span className={cn(
-            'text-[8px] px-1 py-0.5 rounded shrink-0',
-            isError ? 'text-[var(--aw-red-bright)]' : 'text-[var(--aw-text-4)]',
-          )}>
+          <span
+            className={cn(
+              'text-[8px] px-1 py-0.5 rounded shrink-0',
+              isError
+                ? 'text-[var(--aw-red-bright)]'
+                : 'text-[var(--aw-text-4)]',
+            )}
+          >
             {resultBadge}
           </span>
         )}
-        <ChevronRight className={cn('h-2 w-2 text-[var(--aw-text-4)] shrink-0 transition-transform opacity-0 group-hover:opacity-100', expanded && 'rotate-90 opacity-100')} />
+        <ChevronRight
+          className={cn(
+            'h-2 w-2 text-[var(--aw-text-4)] shrink-0 transition-transform opacity-0 group-hover:opacity-100',
+            expanded && 'rotate-90 opacity-100',
+          )}
+        />
       </button>
 
       {expanded && (
         <div className="ml-4 mt-0.5 mb-1 space-y-1.5">
           <div>
-            <div className="text-[8px] text-[var(--aw-text-4)] uppercase tracking-wider mb-0.5">Input</div>
+            <div className="text-[8px] text-[var(--aw-text-4)] uppercase tracking-wider mb-0.5">
+              Input
+            </div>
             <pre className="text-[9px] font-mono text-[var(--aw-text-2)] bg-[var(--aw-bg-0)] rounded p-1.5 overflow-x-auto max-h-32 whitespace-pre-wrap leading-relaxed border border-[var(--aw-bg-2)]">
               {formatToolInput(toolName, toolInput)}
             </pre>
           </div>
           {result && (
             <div>
-              <div className={cn(
-                'text-[8px] uppercase tracking-wider mb-0.5',
-                isError ? 'text-[var(--aw-red-bright)]' : 'text-[var(--aw-text-4)]',
-              )}>
+              <div
+                className={cn(
+                  'text-[8px] uppercase tracking-wider mb-0.5',
+                  isError
+                    ? 'text-[var(--aw-red-bright)]'
+                    : 'text-[var(--aw-text-4)]',
+                )}
+              >
                 {isError ? 'Error' : 'Output'}
               </div>
-              <pre className={cn(
-                'text-[9px] font-mono rounded p-1.5 overflow-x-auto max-h-32 whitespace-pre-wrap leading-relaxed border',
-                isError ? 'text-[var(--aw-red-bright)] bg-[var(--aw-red)]/5 border-[var(--aw-red)]/20' : 'text-[var(--aw-text-2)] bg-[var(--aw-bg-0)] border-[var(--aw-bg-2)]',
-              )}>
-                {resultContent.length > 2000 ? resultContent.slice(0, 2000) + '\n...(truncated)' : resultContent || '(empty)'}
+              <pre
+                className={cn(
+                  'text-[9px] font-mono rounded p-1.5 overflow-x-auto max-h-32 whitespace-pre-wrap leading-relaxed border',
+                  isError
+                    ? 'text-[var(--aw-red-bright)] bg-[var(--aw-red)]/5 border-[var(--aw-red)]/20'
+                    : 'text-[var(--aw-text-2)] bg-[var(--aw-bg-0)] border-[var(--aw-bg-2)]',
+                )}
+              >
+                {resultContent.length > 2000
+                  ? resultContent.slice(0, 2000) + '\n...(truncated)'
+                  : resultContent || '(empty)'}
               </pre>
             </div>
           )}
@@ -879,7 +1153,12 @@ function TextEntry({ entry }: { entry: StreamEntry }) {
 
   return (
     <div className="rounded-md border-l-2 border-l-[var(--aw-blue)] bg-[var(--aw-bg-0)] px-3 py-2 my-1">
-      <div className={cn('text-[11px] text-[var(--aw-text-0)] leading-relaxed', isLong && 'max-h-[500px] overflow-y-auto')}>
+      <div
+        className={cn(
+          'text-[11px] text-[var(--aw-text-0)] leading-relaxed',
+          isLong && 'max-h-[500px] overflow-y-auto',
+        )}
+      >
         <MarkdownRenderer content={text} size="sm" />
       </div>
     </div>
@@ -897,16 +1176,32 @@ const CONFIDENCE_COLORS: Record<string, string> = {
 // Shared label-over-value block used by both cards' expanded detail — a
 // small uppercase caption keeps each field scannable instead of running
 // label and prose together on one line.
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
     <div>
-      <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-text-3)] mb-1">{label}</div>
-      <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">{children}</div>
+      <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-text-3)] mb-1">
+        {label}
+      </div>
+      <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">
+        {children}
+      </div>
     </div>
   );
 }
 
-function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+function CopyButton({
+  text,
+  label = 'Copy',
+}: {
+  text: string;
+  label?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -924,7 +1219,11 @@ function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) 
       onClick={handleCopy}
       className="flex items-center gap-1 text-[10px] text-[var(--aw-text-3)] hover:text-[var(--aw-text-0)] transition-colors shrink-0"
     >
-      {copied ? <Check className="h-3 w-3 text-[var(--aw-green)]" /> : <Copy className="h-3 w-3" />}
+      {copied ? (
+        <Check className="h-3 w-3 text-[var(--aw-green)]" />
+      ) : (
+        <Copy className="h-3 w-3" />
+      )}
       {copied ? 'Copied' : label}
     </button>
   );
@@ -935,7 +1234,14 @@ const CALLOUT_TONES: Record<'green' | 'purple', string> = {
   purple: 'var(--aw-purple-light)',
 };
 
-function CalloutField({ label, children, tone = 'green', icon, size = 'sm', tooltip }: {
+function CalloutField({
+  label,
+  children,
+  tone = 'green',
+  icon,
+  size = 'sm',
+  tooltip,
+}: {
   label: string;
   children: React.ReactNode;
   tone?: 'green' | 'purple';
@@ -945,13 +1251,26 @@ function CalloutField({ label, children, tone = 'green', icon, size = 'sm', tool
 }) {
   const color = CALLOUT_TONES[tone];
   return (
-    <div className="rounded-lg border p-3.5" style={{ borderColor: `${color}40`, background: `${color}0d` }}>
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider mb-2" style={{ color }}>
+    <div
+      className="rounded-lg border p-3.5"
+      style={{ borderColor: `${color}40`, background: `${color}0d` }}
+    >
+      <div
+        className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider mb-2"
+        style={{ color }}
+      >
         {icon}
         {label}
         {tooltip && <InfoTooltip text={tooltip} />}
       </div>
-      <div className={cn(size === 'base' ? 'text-[13px]' : 'text-[11px]', 'text-[var(--aw-text-1)] leading-relaxed')}>{children}</div>
+      <div
+        className={cn(
+          size === 'base' ? 'text-[13px]' : 'text-[11px]',
+          'text-[var(--aw-text-1)] leading-relaxed',
+        )}
+      >
+        {children}
+      </div>
     </div>
   );
 }
@@ -964,22 +1283,31 @@ function RecommendationCard({ rec }: { rec: AnalysisRecommendation }) {
     <div className={cn('border-l-2 rounded-r overflow-hidden', colorClass)}>
       <button
         className="w-full flex items-center gap-2 p-3 hover:bg-[var(--aw-bg-1)]/50 transition-colors text-left"
-        onClick={() => setExpanded(v => !v)}
+        onClick={() => setExpanded((v) => !v)}
       >
         <span className="text-[10px] uppercase font-semibold tracking-wider text-[var(--aw-text-2)] shrink-0 w-14">
           {rec.severity}
         </span>
-        <span className="text-xs font-medium text-[var(--aw-text-0)] flex-1">{rec.title}</span>
+        <span className="text-xs font-medium text-[var(--aw-text-0)] flex-1">
+          {rec.title}
+        </span>
         {rec.confidence && (
           <span
             className="text-[9px] uppercase font-medium tracking-wider shrink-0"
-            style={{ color: CONFIDENCE_COLORS[rec.confidence] ?? CONFIDENCE_COLORS.low }}
+            style={{
+              color: CONFIDENCE_COLORS[rec.confidence] ?? CONFIDENCE_COLORS.low,
+            }}
             title="Confidence"
           >
             {rec.confidence} confidence
           </span>
         )}
-        <ChevronRight className={cn('h-3 w-3 text-[var(--aw-text-4)] shrink-0 transition-transform', expanded && 'rotate-90')} />
+        <ChevronRight
+          className={cn(
+            'h-3 w-3 text-[var(--aw-text-4)] shrink-0 transition-transform',
+            expanded && 'rotate-90',
+          )}
+        />
       </button>
       {expanded && (
         <div className="px-3 pb-3 pt-2.5 space-y-3 border-t border-[var(--aw-bg-2)]">
@@ -991,13 +1319,20 @@ function RecommendationCard({ rec }: { rec: AnalysisRecommendation }) {
             </span>
           </Field>
 
-          <CalloutField label="Proposed change">{rec.proposedChange}</CalloutField>
+          <CalloutField label="Proposed change">
+            {rec.proposedChange}
+          </CalloutField>
 
           {rec.evidence && rec.evidence.length > 0 && (
             <Field label={`Evidence (${rec.evidence.length})`}>
               <ul className="space-y-1.5">
                 {rec.evidence.map((e, i) => (
-                  <li key={i} className="pl-2.5 border-l-2 border-[var(--aw-bg-3)]">{e}</li>
+                  <li
+                    key={i}
+                    className="pl-2.5 border-l-2 border-[var(--aw-bg-3)]"
+                  >
+                    {e}
+                  </li>
                 ))}
               </ul>
             </Field>
@@ -1005,7 +1340,9 @@ function RecommendationCard({ rec }: { rec: AnalysisRecommendation }) {
 
           {rec.selfCorrectionSignal && (
             <Field label="Self-correction signal">
-              <span className="italic text-[var(--aw-text-2)]">{rec.selfCorrectionSignal}</span>
+              <span className="italic text-[var(--aw-text-2)]">
+                {rec.selfCorrectionSignal}
+              </span>
             </Field>
           )}
         </div>
@@ -1023,41 +1360,64 @@ function GrowthOpportunityCard({ op }: { op: SkillGrowthOpportunity }) {
     <div className="border-l-2 border-l-[var(--aw-green)] bg-[var(--aw-green)]/5 rounded-r overflow-hidden">
       <button
         className="w-full flex items-center gap-2 p-3 hover:bg-[var(--aw-bg-1)]/50 transition-colors text-left"
-        onClick={() => setExpanded(v => !v)}
+        onClick={() => setExpanded((v) => !v)}
       >
         {op.impact && (
           <span className="text-[10px] uppercase font-semibold tracking-wider text-[var(--aw-text-2)] shrink-0 w-14">
             {op.impact}
           </span>
         )}
-        <span className="text-xs font-medium text-[var(--aw-text-0)] flex-1">{op.title}</span>
+        <span className="text-xs font-medium text-[var(--aw-text-0)] flex-1">
+          {op.title}
+        </span>
         {op.sourceDocument && (
           <span
             className="text-[9px] text-[var(--aw-text-4)] font-mono shrink-0 truncate max-w-[140px]"
-            title={op.sourceEvidence ? `${op.sourceDocument} — ${op.sourceEvidence}` : op.sourceDocument}
+            title={
+              op.sourceEvidence
+                ? `${op.sourceDocument} — ${op.sourceEvidence}`
+                : op.sourceDocument
+            }
           >
             {op.sourceDocument}
           </span>
         )}
-        <ChevronRight className={cn('h-3 w-3 text-[var(--aw-text-4)] shrink-0 transition-transform', expanded && 'rotate-90')} />
+        <ChevronRight
+          className={cn(
+            'h-3 w-3 text-[var(--aw-text-4)] shrink-0 transition-transform',
+            expanded && 'rotate-90',
+          )}
+        />
       </button>
       {expanded && (
         <div className="px-3 pb-3 pt-2.5 space-y-3 border-t border-[var(--aw-bg-2)]">
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded border border-[var(--aw-bg-3)] bg-[var(--aw-bg-0)] p-2.5">
-              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-text-3)] mb-1">Current state</div>
-              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">{op.currentState}</div>
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-text-3)] mb-1">
+                Current state
+              </div>
+              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">
+                {op.currentState}
+              </div>
             </div>
             <div className="rounded border border-[var(--aw-green)]/25 bg-[var(--aw-green)]/5 p-2.5">
-              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-green)] mb-1">Target state</div>
-              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">{op.targetState}</div>
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-green)] mb-1">
+                Target state
+              </div>
+              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">
+                {op.targetState}
+              </div>
             </div>
           </div>
 
-          {op.sourceEvidence && <Field label="Source evidence">{op.sourceEvidence}</Field>}
+          {op.sourceEvidence && (
+            <Field label="Source evidence">{op.sourceEvidence}</Field>
+          )}
           <Field label="Why it matters">{op.rationale}</Field>
           <Field label="SDLC impact">{op.sdlcImpact}</Field>
-          <CalloutField label="Suggested change">{op.suggestedChange}</CalloutField>
+          <CalloutField label="Suggested change">
+            {op.suggestedChange}
+          </CalloutField>
         </div>
       )}
     </div>
@@ -1073,7 +1433,7 @@ function PhaseGrowthOpportunityCard({ op }: { op: PhaseGrowthOpportunity }) {
     <div className="border-l-2 border-l-[var(--aw-blue)] bg-[var(--aw-blue)]/5 rounded-r overflow-hidden">
       <button
         className="w-full flex items-center gap-2 p-3 hover:bg-[var(--aw-bg-1)]/50 transition-colors text-left"
-        onClick={() => setExpanded(v => !v)}
+        onClick={() => setExpanded((v) => !v)}
       >
         {op.impact && (
           <span className="text-[10px] uppercase font-semibold tracking-wider text-[var(--aw-text-2)] shrink-0 w-14">
@@ -1083,38 +1443,65 @@ function PhaseGrowthOpportunityCard({ op }: { op: PhaseGrowthOpportunity }) {
         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[var(--aw-blue)]/15 text-[var(--aw-blue)] shrink-0">
           {op.phase}
         </span>
-        <span className="text-xs font-medium text-[var(--aw-text-0)] flex-1">{op.title}</span>
+        <span className="text-xs font-medium text-[var(--aw-text-0)] flex-1">
+          {op.title}
+        </span>
         {op.sourceDocument && (
           <span
             className="text-[9px] text-[var(--aw-text-4)] font-mono shrink-0 truncate max-w-[140px]"
-            title={op.sourceEvidence ? `${op.sourceDocument} — ${op.sourceEvidence}` : op.sourceDocument}
+            title={
+              op.sourceEvidence
+                ? `${op.sourceDocument} — ${op.sourceEvidence}`
+                : op.sourceDocument
+            }
           >
             {op.sourceDocument}
           </span>
         )}
-        <ChevronRight className={cn('h-3 w-3 text-[var(--aw-text-4)] shrink-0 transition-transform', expanded && 'rotate-90')} />
+        <ChevronRight
+          className={cn(
+            'h-3 w-3 text-[var(--aw-text-4)] shrink-0 transition-transform',
+            expanded && 'rotate-90',
+          )}
+        />
       </button>
       {expanded && (
         <div className="px-3 pb-3 pt-2.5 space-y-3 border-t border-[var(--aw-bg-2)]">
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded border border-[var(--aw-bg-3)] bg-[var(--aw-bg-0)] p-2.5">
-              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-text-3)] mb-1">This skill contributes today</div>
-              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">{op.currentContribution}</div>
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-text-3)] mb-1">
+                This skill contributes today
+              </div>
+              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">
+                {op.currentContribution}
+              </div>
             </div>
             <div className="rounded border border-[var(--aw-green)]/25 bg-[var(--aw-green)]/5 p-2.5">
-              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-green)] mb-1">After this skill&apos;s growth opportunities</div>
-              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">{op.afterSkillImprovements}</div>
+              <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-green)] mb-1">
+                After this skill&apos;s growth opportunities
+              </div>
+              <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">
+                {op.afterSkillImprovements}
+              </div>
             </div>
           </div>
 
           <div className="rounded border border-[var(--aw-orange-bright)]/25 bg-[var(--aw-orange-bright)]/5 p-2.5">
-            <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-orange-bright)] mb-1">Remaining phase gap</div>
-            <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">{op.remainingGap}</div>
+            <div className="text-[9px] font-semibold uppercase tracking-wider text-[var(--aw-orange-bright)] mb-1">
+              Remaining phase gap
+            </div>
+            <div className="text-[11px] text-[var(--aw-text-1)] leading-relaxed">
+              {op.remainingGap}
+            </div>
           </div>
 
-          {op.sourceEvidence && <Field label="Source evidence">{op.sourceEvidence}</Field>}
+          {op.sourceEvidence && (
+            <Field label="Source evidence">{op.sourceEvidence}</Field>
+          )}
           <Field label="Why this skill can't own it">{op.whyOutOfScope}</Field>
-          <CalloutField label="Recommended next capability">{op.recommendedNextCapability}</CalloutField>
+          <CalloutField label="Recommended next capability">
+            {op.recommendedNextCapability}
+          </CalloutField>
         </div>
       )}
     </div>

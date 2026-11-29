@@ -22,7 +22,8 @@ export function WorkspaceShell({ sessionId }: WorkspaceShellProps) {
       const agentLabel = e.dataTransfer.getData('agentLabel');
       if (!agentId) return;
       useWorkspaceStore.getState().setLayout({
-        type: 'pane', id: 'main',
+        type: 'pane',
+        id: 'main',
         tabs: [{ type: 'agent', agentId, label: agentLabel || 'Agent' }],
         activeTab: 0,
       });
@@ -31,10 +32,15 @@ export function WorkspaceShell({ sessionId }: WorkspaceShellProps) {
       <div
         className="flex items-center justify-center h-full text-muted-foreground flex-col gap-3"
         onDrop={handleDrop}
-        onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+        }}
       >
         <Plus className="h-8 w-8 opacity-20" />
-        <p className="text-sm opacity-50">Drag agents from the sidebar to create panes</p>
+        <p className="text-sm opacity-50">
+          Drag agents from the sidebar to create panes
+        </p>
       </div>
     );
   }
@@ -67,7 +73,11 @@ function renderRoot(node: LayoutNode, sessionId: string): React.ReactNode {
       id={node.id}
       orientation={node.direction}
       className="h-full"
-      style={{ display: 'flex', flexDirection: node.direction === 'vertical' ? 'column' : 'row', height: '100%' }}
+      style={{
+        display: 'flex',
+        flexDirection: node.direction === 'vertical' ? 'column' : 'row',
+        height: '100%',
+      }}
     >
       {renderChild(node.children[0], sessionId)}
       <ResizeSeparator />
@@ -100,7 +110,12 @@ function renderChild(node: LayoutNode, sessionId: string): React.ReactNode {
       <Group
         id={`inner-${node.id}`}
         orientation={node.direction}
-        style={{ display: 'flex', flexDirection: node.direction === 'vertical' ? 'column' : 'row', height: '100%', width: '100%' }}
+        style={{
+          display: 'flex',
+          flexDirection: node.direction === 'vertical' ? 'column' : 'row',
+          height: '100%',
+          width: '100%',
+        }}
       >
         {renderChild(node.children[0], sessionId)}
         <ResizeSeparator />
@@ -117,7 +132,7 @@ function ResizeSeparator() {
         'relative flex items-center justify-center bg-border flex-shrink-0',
         'data-[orientation=horizontal]:w-1 data-[orientation=horizontal]:cursor-col-resize',
         'data-[orientation=vertical]:h-1 data-[orientation=vertical]:w-full data-[orientation=vertical]:cursor-row-resize',
-        'hover:bg-primary/50 transition-colors'
+        'hover:bg-primary/50 transition-colors',
       )}
     >
       <div className="z-10 flex h-4 w-3 items-center justify-center rounded-sm border bg-border opacity-70">

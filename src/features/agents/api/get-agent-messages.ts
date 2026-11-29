@@ -22,7 +22,9 @@ export const getAgentMessages = ({
   page: number;
   limit?: number;
 }): Promise<AgentMessagesPage> => {
-  return api.get(`/api/v2/sessions/${sessionId}/agent-messages`, { params: { agentId, page, limit } });
+  return api.get(`/api/v2/sessions/${sessionId}/agent-messages`, {
+    params: { agentId, page, limit },
+  });
 };
 
 /** Pages of one agent's messages; a new `refreshToken` starts again from the first page. */
@@ -37,8 +39,10 @@ export const getAgentMessagesInfiniteQueryOptions = ({
 }) => {
   return infiniteQueryOptions({
     queryKey: ['agent-messages', sessionId, agentId, { refreshToken }],
-    queryFn: ({ pageParam }) => getAgentMessages({ sessionId, agentId, page: pageParam }),
+    queryFn: ({ pageParam }) =>
+      getAgentMessages({ sessionId, agentId, page: pageParam }),
     initialPageParam: 0,
-    getNextPageParam: (lastPage, allPages) => (lastPage.hasMore ? allPages.length : undefined),
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.hasMore ? allPages.length : undefined,
   });
 };

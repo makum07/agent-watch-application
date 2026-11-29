@@ -5,6 +5,12 @@ import { historyHandlers } from './handlers/history';
 import { sessionAnalyticsHandlers } from './handlers/session-analytics';
 import { sourcesHandlers } from './handlers/sources';
 
-export const handlers = [...agentsHandlers, ...alertsHandlers, ...historyHandlers, ...sessionAnalyticsHandlers, ...sourcesHandlers];
+export const handlers = [
+  ...agentsHandlers,
+  ...alertsHandlers,
+  ...historyHandlers,
+  ...sessionAnalyticsHandlers,
+  ...sourcesHandlers,
+];
 
 export const server = setupServer(...handlers);

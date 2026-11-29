@@ -15,7 +15,13 @@ export function extractTextFromMessage(msg: ParsedMessage): string {
       const inp = b.input;
       if (inp && typeof inp === 'object') {
         // Include command, description, prompt fields from tool inputs
-        for (const key of ['command', 'description', 'prompt', 'path', 'file_path']) {
+        for (const key of [
+          'command',
+          'description',
+          'prompt',
+          'path',
+          'file_path',
+        ]) {
           const val = (inp as Record<string, unknown>)[key];
           if (typeof val === 'string' && val.length < 500) parts.push(val);
         }
@@ -25,11 +31,16 @@ export function extractTextFromMessage(msg: ParsedMessage): string {
   return parts.join(' ');
 }
 
-export function buildSnippet(text: string, query: string, windowSize = 220): { snippet: string; matchOffset: number } {
+export function buildSnippet(
+  text: string,
+  query: string,
+  windowSize = 220,
+): { snippet: string; matchOffset: number } {
   const lower = text.toLowerCase();
   const qLower = query.toLowerCase();
   const idx = lower.indexOf(qLower);
-  if (idx === -1) return { snippet: text.slice(0, windowSize), matchOffset: -1 };
+  if (idx === -1)
+    return { snippet: text.slice(0, windowSize), matchOffset: -1 };
 
   const prefixLen = 80;
   const start = Math.max(0, idx - prefixLen);
@@ -51,8 +62,13 @@ export interface SessionSearchOptions {
 }
 
 /** Finds messages in every agent of a session that contain the query, oldest first. */
-export function searchSessionMessages(db: Database.Database, id: string, { q, agentTypes, roles, page, limit }: SessionSearchOptions) {
-  let sql = 'SELECT id, type, subagent_type, description, jsonl_path FROM agents WHERE session_id = ?';
+export function searchSessionMessages(
+  db: Database.Database,
+  id: string,
+  { q, agentTypes, roles, page, limit }: SessionSearchOptions,
+) {
+  let sql =
+    'SELECT id, type, subagent_type, description, jsonl_path FROM agents WHERE session_id = ?';
   const args: unknown[] = [id];
 
   if (agentTypes.length > 0) {
@@ -101,7 +117,9 @@ export function searchSessionMessages(db: Database.Database, id: string, { q, ag
     }
   }
 
-  results.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  results.sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
+  );
 
   const total = results.length;
   const paginated = results.slice(page * limit, (page + 1) * limit);

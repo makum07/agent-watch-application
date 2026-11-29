@@ -9,12 +9,14 @@ export const CLAUDE_CLI_MODELS = [
   { value: 'opus', label: 'Opus', description: 'Most capable, slowest' },
 ] as const;
 
-export type ClaudeCliModel = typeof CLAUDE_CLI_MODELS[number]['value'];
+export type ClaudeCliModel = (typeof CLAUDE_CLI_MODELS)[number]['value'];
 
 export const DEFAULT_CLAUDE_CLI_MODEL: ClaudeCliModel = 'sonnet';
 
 export function sanitizeClaudeCliModel(value: unknown): ClaudeCliModel {
-  return (CLAUDE_CLI_MODELS as readonly { value: string }[]).some(m => m.value === value)
+  return (CLAUDE_CLI_MODELS as readonly { value: string }[]).some(
+    (m) => m.value === value,
+  )
     ? (value as ClaudeCliModel)
     : DEFAULT_CLAUDE_CLI_MODEL;
 }

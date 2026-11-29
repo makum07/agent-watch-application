@@ -1,9 +1,6 @@
 import path from 'path';
 import fs from 'fs';
-import {
-  parseJsonlFile,
-  type ParsedConversation,
-} from './jsonl-parser';
+import { parseJsonlFile, type ParsedConversation } from './jsonl-parser';
 import { parseSessionTitle, MIN_TITLE_LEN } from '@/lib/utils';
 
 export interface CorrelatedAgent {
@@ -19,9 +16,9 @@ export interface CorrelatedAgent {
 }
 
 export interface AgentMeta {
-  agentType: string;        // "workflow-subagent", "Explore", "Plan", etc.
-  toolUseId?: string;       // links back to parent tool_use block
-  description?: string;     // agent description if any
+  agentType: string; // "workflow-subagent", "Explore", "Plan", etc.
+  toolUseId?: string; // links back to parent tool_use block
+  description?: string; // agent description if any
   subagentType?: string;
   model?: string;
   prompt?: string;
@@ -50,7 +47,7 @@ export interface AgentMeta {
  */
 export function correlateAgents(
   rootFilePath: string,
-  _projectDir: string  // kept for API compat but not used — we derive from rootFilePath
+  _projectDir: string, // kept for API compat but not used — we derive from rootFilePath
 ): CorrelatedAgent[] {
   const rootId = path.basename(rootFilePath, '.jsonl');
   const sessionDir = path.join(path.dirname(rootFilePath), rootId);
@@ -79,7 +76,9 @@ export function correlateAgents(
   if (fs.existsSync(subagentsDir)) {
     try {
       const entries = fs.readdirSync(subagentsDir);
-      const namedJsonl = entries.filter(f => f.startsWith('agent-') && f.endsWith('.jsonl'));
+      const namedJsonl = entries.filter(
+        (f) => f.startsWith('agent-') && f.endsWith('.jsonl'),
+      );
 
       for (const file of namedJsonl) {
         const agentHexId = file.replace('.jsonl', '');
@@ -88,7 +87,9 @@ export function correlateAgents(
 
         let meta: AgentMeta = { agentType: 'agent' };
         if (fs.existsSync(metaPath)) {
-          try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
+          try {
+            meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+          } catch {}
         }
 
         const parsed = parseJsonlFile(filePath);
@@ -129,8 +130,9 @@ export function correlateAgents(
         const wfDataPath = path.join(sessionDir, 'workflows', `${wfId}.json`);
         const wfData = loadWorkflowData(wfDataPath);
 
-        const agentFiles = fs.readdirSync(wfDir)
-          .filter(f => f.startsWith('agent-') && f.endsWith('.jsonl'));
+        const agentFiles = fs
+          .readdirSync(wfDir)
+          .filter((f) => f.startsWith('agent-') && f.endsWith('.jsonl'));
 
         for (const file of agentFiles) {
           // file = "agent-a4101e1aafc01cb2b.jsonl"
@@ -143,12 +145,20 @@ export function correlateAgents(
 
           let meta: AgentMeta = { agentType: 'workflow-subagent' };
           if (fs.existsSync(metaPath)) {
-            try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
+            try {
+              meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+            } catch {}
           }
 
           // Try to get the label from the workflow run data using shortId
-          const journalEntry = journalEntries.find(e => e.agentId === shortId);
-          const agentLabel = getAgentLabelFromWorkflow(wfData, journalEntry?.key, shortId);
+          const journalEntry = journalEntries.find(
+            (e) => e.agentId === shortId,
+          );
+          const agentLabel = getAgentLabelFromWorkflow(
+            wfData,
+            journalEntry?.key,
+            shortId,
+          );
 
           const parsed = parseJsonlFile(filePath);
           // Use label as description
@@ -218,7 +228,10 @@ function resolveParentChain(agents: CorrelatedAgent[], rootId: string): void {
     const parentId = queue.shift()!;
     const parentDepth = depthMap.get(parentId)!;
     for (const agent of agents) {
-      if (agent.parentConversationId === parentId && !depthMap.has(agent.conversationId)) {
+      if (
+        agent.parentConversationId === parentId &&
+        !depthMap.has(agent.conversationId)
+      ) {
         depthMap.set(agent.conversationId, parentDepth + 1);
         agent.depth = parentDepth + 1;
         queue.push(agent.conversationId);
@@ -237,14 +250,21 @@ interface JournalEntry {
 function parseJournal(journalPath: string): JournalEntry[] {
   if (!fs.existsSync(journalPath)) return [];
   try {
-    return fs.readFileSync(journalPath, 'utf8')
+    return fs
+      .readFileSync(journalPath, 'utf8')
       .split('\n')
-      .filter(l => l.trim())
-      .map(l => {
-        try { return JSON.parse(l); } catch { return null; }
+      .filter((l) => l.trim())
+      .map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch {
+          return null;
+        }
       })
       .filter(Boolean) as JournalEntry[];
-  } catch { return []; }
+  } catch {
+    return [];
+  }
 }
 
 interface WorkflowProgress {
@@ -270,19 +290,21 @@ function loadWorkflowData(wfDataPath: string): WorkflowData | null {
   if (!fs.existsSync(wfDataPath)) return null;
   try {
     return JSON.parse(fs.readFileSync(wfDataPath, 'utf8'));
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 function getAgentLabelFromWorkflow(
   wfData: WorkflowData | null,
   _key: string | undefined,
-  agentHexId: string
+  agentHexId: string,
 ): string | null {
   if (!wfData) return null;
   // Primary: workflowProgress entries have agentId → label mapping
   if (wfData.workflowProgress) {
     const entry = wfData.workflowProgress.find(
-      p => p.type === 'workflow_agent' && p.agentId === agentHexId
+      (p) => p.type === 'workflow_agent' && p.agentId === agentHexId,
     );
     if (entry?.label) return entry.label;
   }
@@ -294,19 +316,21 @@ function getAgentLabelFromWorkflow(
  */
 export function readExternalToolResult(
   sessionFilePath: string,
-  toolUseId: string
+  toolUseId: string,
 ): string | null {
   const sessionId = path.basename(sessionFilePath, '.jsonl');
   const resultPath = path.join(
     path.dirname(sessionFilePath),
     sessionId,
     'tool-results',
-    `${toolUseId}.txt`
+    `${toolUseId}.txt`,
   );
   if (!fs.existsSync(resultPath)) return null;
   try {
     return fs.readFileSync(resultPath, 'utf8').slice(0, 10000);
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -331,10 +355,12 @@ export function extractAiTitle(filePath: string): string | null {
 // completion pings, etc.) — never something a human typed, so they're noise
 // when picked up as a session title. They can appear as their own message, or
 // bolted onto the front of the real prompt's text, so strip rather than just detect.
-const SYNTHETIC_BLOCK_RE = /^\s*<(ide_[\w-]+|task-notification|system-reminder|automated-reminder|user-prompt-submit-hook)>[\s\S]*?<\/\1>\s*/;
+const SYNTHETIC_BLOCK_RE =
+  /^\s*<(ide_[\w-]+|task-notification|system-reminder|automated-reminder|user-prompt-submit-hook)>[\s\S]*?<\/\1>\s*/;
 function stripSyntheticNoise(text: string): string {
   let out = text;
-  while (SYNTHETIC_BLOCK_RE.test(out)) out = out.replace(SYNTHETIC_BLOCK_RE, '');
+  while (SYNTHETIC_BLOCK_RE.test(out))
+    out = out.replace(SYNTHETIC_BLOCK_RE, '');
   return out.trim();
 }
 
@@ -356,7 +382,10 @@ export interface FirstUserMessageInfo {
  * `/clear` with no args), keeps looking and prefers a longer subsequent message for
  * display — but `isCommand` always reflects the true first message.
  */
-export function extractFirstUserMessageInfo(filePath: string, maxLength = 140): FirstUserMessageInfo {
+export function extractFirstUserMessageInfo(
+  filePath: string,
+  maxLength = 140,
+): FirstUserMessageInfo {
   if (!fs.existsSync(filePath)) return { title: null, isCommand: false };
   try {
     const content = fs.readFileSync(filePath, 'utf8');
@@ -376,7 +405,9 @@ export function extractFirstUserMessageInfo(filePath: string, maxLength = 140): 
           text = stripSyntheticNoise(msgContent) || null;
         } else if (Array.isArray(msgContent)) {
           // Skip pure tool_result messages — find first block with actual text
-          const hasToolResult = msgContent.some((b: { type: string }) => b.type === 'tool_result');
+          const hasToolResult = msgContent.some(
+            (b: { type: string }) => b.type === 'tool_result',
+          );
           if (hasToolResult) continue;
           // The IDE bolts auto-context (open file, notifications) on as an extra text
           // block alongside — not instead of — the real prompt, so strip each block and
@@ -384,15 +415,21 @@ export function extractFirstUserMessageInfo(filePath: string, maxLength = 140): 
           for (const b of msgContent as { type: string; text?: string }[]) {
             if (b.type !== 'text' || !b.text?.trim()) continue;
             const stripped = stripSyntheticNoise(b.text);
-            if (stripped) { text = stripped; break; }
+            if (stripped) {
+              text = stripped;
+              break;
+            }
           }
         }
         if (!text) continue;
         // Pure command *output* with no invocation attached (e.g. a lone
         // <local-command-stdout> status line) isn't something the user said — skip it
         // rather than let it win as the title over a real message.
-        if (/<local-command-stdout>/.test(text) && !/<command-name>/.test(text)) continue;
-        const cleaned = parseSessionTitle(text).text.replace(/\s+/g, ' ').trim();
+        if (/<local-command-stdout>/.test(text) && !/<command-name>/.test(text))
+          continue;
+        const cleaned = parseSessionTitle(text)
+          .text.replace(/\s+/g, ' ')
+          .trim();
         if (!cleaned) continue;
         candidates.push(cleaned);
         if (candidates.length >= 5) break;
@@ -401,9 +438,10 @@ export function extractFirstUserMessageInfo(filePath: string, maxLength = 140): 
     if (candidates.length === 0) return { title: null, isCommand: false };
     const first = candidates[0];
     const isCommand = /^\/[\w-]/.test(first);
-    const title = first.length >= MIN_TITLE_LEN
-      ? first
-      : candidates.find(c => c.length >= MIN_TITLE_LEN) ?? first;
+    const title =
+      first.length >= MIN_TITLE_LEN
+        ? first
+        : (candidates.find((c) => c.length >= MIN_TITLE_LEN) ?? first);
     return {
       title: title.length > maxLength ? title.slice(0, maxLength) + '…' : title,
       isCommand,
@@ -416,6 +454,9 @@ export function extractFirstUserMessageInfo(filePath: string, maxLength = 140): 
  * Extracts the first human-typed user message from a session JSONL file,
  * truncated to 80 characters. Used as a readable session title fallback.
  */
-export function extractFirstUserMessage(filePath: string, maxLength = 140): string | null {
+export function extractFirstUserMessage(
+  filePath: string,
+  maxLength = 140,
+): string | null {
   return extractFirstUserMessageInfo(filePath, maxLength).title;
 }

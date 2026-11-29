@@ -14,7 +14,7 @@ const dbs = new Map<string, Database.Database>();
 // had any data, which looks identical to a real empty result.
 function normalizeSourceId(sourceId?: string): string | undefined {
   if (!sourceId || sourceId === 'default') return sourceId;
-  return getSources().some(s => s.id === sourceId) ? sourceId : undefined;
+  return getSources().some((s) => s.id === sourceId) ? sourceId : undefined;
 }
 
 export function getDatabase(sourceId?: string): Database.Database {
@@ -22,10 +22,12 @@ export function getDatabase(sourceId?: string): Database.Database {
   const key = sourceId ?? 'default';
   if (dbs.has(key)) return dbs.get(key)!;
 
-  const baseDbPath = env.CLAUDE_DB_PATH || path.join(process.cwd(), 'data', 'agentwatch.db');
-  const dbPath = sourceId && sourceId !== 'default'
-    ? baseDbPath.replace(/\.db$/, `-${sourceId}.db`)
-    : baseDbPath;
+  const baseDbPath =
+    env.CLAUDE_DB_PATH || path.join(process.cwd(), 'data', 'agentwatch.db');
+  const dbPath =
+    sourceId && sourceId !== 'default'
+      ? baseDbPath.replace(/\.db$/, `-${sourceId}.db`)
+      : baseDbPath;
   const dbDir = path.dirname(dbPath);
 
   if (!fs.existsSync(dbDir)) {
@@ -50,7 +52,9 @@ function runMigrations(db: Database.Database) {
     );
   `);
 
-  const row = db.prepare('SELECT MAX(version) as v FROM schema_version').get() as { v: number | null };
+  const row = db
+    .prepare('SELECT MAX(version) as v FROM schema_version')
+    .get() as { v: number | null };
   const currentVersion = row?.v ?? 0;
 
   if (currentVersion < 1) {
@@ -193,11 +197,15 @@ function runMigrations(db: Database.Database) {
 
   if (currentVersion < 2) {
     // Check if column already exists (idempotent — ALTER TABLE fails on duplicate)
-    const cols = db.prepare("PRAGMA table_info(agents)").all() as { name: string }[];
-    if (!cols.find(c => c.name === 'jsonl_path')) {
+    const cols = db.prepare('PRAGMA table_info(agents)').all() as {
+      name: string;
+    }[];
+    if (!cols.find((c) => c.name === 'jsonl_path')) {
       db.exec(`ALTER TABLE agents ADD COLUMN jsonl_path TEXT;`);
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (2, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (2, ${Date.now()});`,
+    );
   }
 
   if (currentVersion < 3) {
@@ -236,35 +244,55 @@ function runMigrations(db: Database.Database) {
   }
 
   if (currentVersion < 4) {
-    const cols = db.prepare("PRAGMA table_info(improvement_cycles)").all() as { name: string }[];
-    if (!cols.find(c => c.name === 'jsonl_snapshot_size')) {
-      db.exec(`ALTER TABLE improvement_cycles ADD COLUMN jsonl_snapshot_size INTEGER;`);
+    const cols = db.prepare('PRAGMA table_info(improvement_cycles)').all() as {
+      name: string;
+    }[];
+    if (!cols.find((c) => c.name === 'jsonl_snapshot_size')) {
+      db.exec(
+        `ALTER TABLE improvement_cycles ADD COLUMN jsonl_snapshot_size INTEGER;`,
+      );
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (4, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (4, ${Date.now()});`,
+    );
   }
 
   if (currentVersion < 5) {
-    const cols = db.prepare("PRAGMA table_info(agents)").all() as { name: string }[];
-    if (!cols.find(c => c.name === 'skill_invocations')) {
-      db.exec(`ALTER TABLE agents ADD COLUMN skill_invocations TEXT DEFAULT '[]';`);
+    const cols = db.prepare('PRAGMA table_info(agents)').all() as {
+      name: string;
+    }[];
+    if (!cols.find((c) => c.name === 'skill_invocations')) {
+      db.exec(
+        `ALTER TABLE agents ADD COLUMN skill_invocations TEXT DEFAULT '[]';`,
+      );
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (5, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (5, ${Date.now()});`,
+    );
   }
 
   if (currentVersion < 6) {
-    const cols = db.prepare("PRAGMA table_info(improvement_cycles)").all() as { name: string }[];
-    if (!cols.find(c => c.name === 'file_changes')) {
+    const cols = db.prepare('PRAGMA table_info(improvement_cycles)').all() as {
+      name: string;
+    }[];
+    if (!cols.find((c) => c.name === 'file_changes')) {
       db.exec(`ALTER TABLE improvement_cycles ADD COLUMN file_changes TEXT;`);
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (6, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (6, ${Date.now()});`,
+    );
   }
 
   if (currentVersion < 7) {
-    const cols = db.prepare("PRAGMA table_info(improvement_cycles)").all() as { name: string }[];
-    if (!cols.find(c => c.name === 'stream_entries')) {
+    const cols = db.prepare('PRAGMA table_info(improvement_cycles)').all() as {
+      name: string;
+    }[];
+    if (!cols.find((c) => c.name === 'stream_entries')) {
       db.exec(`ALTER TABLE improvement_cycles ADD COLUMN stream_entries TEXT;`);
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (7, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (7, ${Date.now()});`,
+    );
   }
 
   if (currentVersion < 8) {
@@ -329,7 +357,9 @@ function runMigrations(db: Database.Database) {
   }
 
   if (currentVersion < 9) {
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (9, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (9, ${Date.now()});`,
+    );
   }
 
   if (currentVersion < 10) {
@@ -337,14 +367,18 @@ function runMigrations(db: Database.Database) {
     // from "succeeded cleanly" (green should mean clean success).
     // Nullable (no DEFAULT) so existing rows stay NULL → signals "not yet
     // computed" and triggers a one-time re-index in the ingester.
-    const cols = db.prepare("PRAGMA table_info(agents)").all() as { name: string }[];
-    if (!cols.find(c => c.name === 'error_tool_count')) {
+    const cols = db.prepare('PRAGMA table_info(agents)').all() as {
+      name: string;
+    }[];
+    if (!cols.find((c) => c.name === 'error_tool_count')) {
       db.exec(`ALTER TABLE agents ADD COLUMN error_tool_count INTEGER;`);
     }
-    if (!cols.find(c => c.name === 'denied_tool_count')) {
+    if (!cols.find((c) => c.name === 'denied_tool_count')) {
       db.exec(`ALTER TABLE agents ADD COLUMN denied_tool_count INTEGER;`);
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (10, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (10, ${Date.now()});`,
+    );
   }
 
   if (currentVersion < 11) {
@@ -442,11 +476,15 @@ function runMigrations(db: Database.Database) {
   }
 
   if (currentVersion < 15) {
-    const cols = db.prepare("PRAGMA table_info(skill_context_files)").all() as { name: string }[];
-    if (cols.length > 0 && !cols.find(c => c.name === 'text_path')) {
+    const cols = db.prepare('PRAGMA table_info(skill_context_files)').all() as {
+      name: string;
+    }[];
+    if (cols.length > 0 && !cols.find((c) => c.name === 'text_path')) {
       db.exec(`ALTER TABLE skill_context_files ADD COLUMN text_path TEXT;`);
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (15, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (15, ${Date.now()});`,
+    );
   }
 
   // Appended after a merge with maturity-model, which independently used
@@ -467,29 +505,51 @@ function runMigrations(db: Database.Database) {
   }
 
   if (currentVersion < 17) {
-    const icCols = db.prepare("PRAGMA table_info(improvement_cycles)").all() as { name: string }[];
-    if (!icCols.find(c => c.name === 'permission_mode')) {
-      db.exec(`ALTER TABLE improvement_cycles ADD COLUMN permission_mode TEXT DEFAULT 'approve';`);
+    const icCols = db
+      .prepare('PRAGMA table_info(improvement_cycles)')
+      .all() as { name: string }[];
+    if (!icCols.find((c) => c.name === 'permission_mode')) {
+      db.exec(
+        `ALTER TABLE improvement_cycles ADD COLUMN permission_mode TEXT DEFAULT 'approve';`,
+      );
     }
-    db.exec(`INSERT INTO schema_version (version, applied_at) VALUES (17, ${Date.now()});`);
+    db.exec(
+      `INSERT INTO schema_version (version, applied_at) VALUES (17, ${Date.now()});`,
+    );
   }
 
   // Fixup: ensure stream_entries column exists on skill_analysis_cycles
   // (v9 migration may have recorded success without actually adding the column)
-  const sacCols = db.prepare("PRAGMA table_info(skill_analysis_cycles)").all() as { name: string }[];
-  if (sacCols.length > 0 && !sacCols.find(c => c.name === 'stream_entries')) {
-    db.exec(`ALTER TABLE skill_analysis_cycles ADD COLUMN stream_entries TEXT;`);
+  const sacCols = db
+    .prepare('PRAGMA table_info(skill_analysis_cycles)')
+    .all() as { name: string }[];
+  if (sacCols.length > 0 && !sacCols.find((c) => c.name === 'stream_entries')) {
+    db.exec(
+      `ALTER TABLE skill_analysis_cycles ADD COLUMN stream_entries TEXT;`,
+    );
   }
-  if (sacCols.length > 0 && !sacCols.find(c => c.name === 'current_status')) {
-    db.exec(`ALTER TABLE skill_analysis_cycles ADD COLUMN current_status TEXT;`);
+  if (sacCols.length > 0 && !sacCols.find((c) => c.name === 'current_status')) {
+    db.exec(
+      `ALTER TABLE skill_analysis_cycles ADD COLUMN current_status TEXT;`,
+    );
   }
-  if (sacCols.length > 0 && !sacCols.find(c => c.name === 'growth_opportunities')) {
-    db.exec(`ALTER TABLE skill_analysis_cycles ADD COLUMN growth_opportunities TEXT;`);
+  if (
+    sacCols.length > 0 &&
+    !sacCols.find((c) => c.name === 'growth_opportunities')
+  ) {
+    db.exec(
+      `ALTER TABLE skill_analysis_cycles ADD COLUMN growth_opportunities TEXT;`,
+    );
   }
-  if (sacCols.length > 0 && !sacCols.find(c => c.name === 'phase_growth_opportunities')) {
-    db.exec(`ALTER TABLE skill_analysis_cycles ADD COLUMN phase_growth_opportunities TEXT;`);
+  if (
+    sacCols.length > 0 &&
+    !sacCols.find((c) => c.name === 'phase_growth_opportunities')
+  ) {
+    db.exec(
+      `ALTER TABLE skill_analysis_cycles ADD COLUMN phase_growth_opportunities TEXT;`,
+    );
   }
-  if (sacCols.length > 0 && !sacCols.find(c => c.name === 'model')) {
+  if (sacCols.length > 0 && !sacCols.find((c) => c.name === 'model')) {
     db.exec(`ALTER TABLE skill_analysis_cycles ADD COLUMN model TEXT;`);
   }
   // Unlike the improvement loop (which resumes the session being reviewed),
@@ -497,32 +557,54 @@ function runMigrations(db: Database.Database) {
   // `claude` session — this records that new session's own id (from the
   // CLI's `system`/init event) so the user can `claude --resume <id>` into
   // it later, e.g. to dig further into how the analysis was produced.
-  if (sacCols.length > 0 && !sacCols.find(c => c.name === 'cli_session_id')) {
-    db.exec(`ALTER TABLE skill_analysis_cycles ADD COLUMN cli_session_id TEXT;`);
+  if (sacCols.length > 0 && !sacCols.find((c) => c.name === 'cli_session_id')) {
+    db.exec(
+      `ALTER TABLE skill_analysis_cycles ADD COLUMN cli_session_id TEXT;`,
+    );
   }
 
   // Fixup: ensure model/cli_session_id columns exist on execution_analysis_cycles
   // — records the model the CLI actually reported running and the new
   // one-shot session's own id (both from its `system`/init stream-json
   // event), not just what the user requested.
-  const eacCols = db.prepare("PRAGMA table_info(execution_analysis_cycles)").all() as { name: string }[];
-  if (eacCols.length > 0 && !eacCols.find(c => c.name === 'model')) {
+  const eacCols = db
+    .prepare('PRAGMA table_info(execution_analysis_cycles)')
+    .all() as { name: string }[];
+  if (eacCols.length > 0 && !eacCols.find((c) => c.name === 'model')) {
     db.exec(`ALTER TABLE execution_analysis_cycles ADD COLUMN model TEXT;`);
   }
-  if (eacCols.length > 0 && !eacCols.find(c => c.name === 'cli_session_id')) {
-    db.exec(`ALTER TABLE execution_analysis_cycles ADD COLUMN cli_session_id TEXT;`);
+  if (eacCols.length > 0 && !eacCols.find((c) => c.name === 'cli_session_id')) {
+    db.exec(
+      `ALTER TABLE execution_analysis_cycles ADD COLUMN cli_session_id TEXT;`,
+    );
   }
-  if (eacCols.length > 0 && !eacCols.find(c => c.name === 'enhancement_opportunities')) {
-    db.exec(`ALTER TABLE execution_analysis_cycles ADD COLUMN enhancement_opportunities TEXT;`);
+  if (
+    eacCols.length > 0 &&
+    !eacCols.find((c) => c.name === 'enhancement_opportunities')
+  ) {
+    db.exec(
+      `ALTER TABLE execution_analysis_cycles ADD COLUMN enhancement_opportunities TEXT;`,
+    );
   }
-  if (eacCols.length > 0 && !eacCols.find(c => c.name === 'outcome_findings')) {
-    db.exec(`ALTER TABLE execution_analysis_cycles ADD COLUMN outcome_findings TEXT;`);
+  if (
+    eacCols.length > 0 &&
+    !eacCols.find((c) => c.name === 'outcome_findings')
+  ) {
+    db.exec(
+      `ALTER TABLE execution_analysis_cycles ADD COLUMN outcome_findings TEXT;`,
+    );
   }
   // Fixup: `recommendations` was renamed to `execution_findings` once the
   // three-lens model (execution findings / outcome findings / enhancement
   // opportunities) landed — the old name described only one of the three.
-  if (eacCols.length > 0 && eacCols.find(c => c.name === 'recommendations') && !eacCols.find(c => c.name === 'execution_findings')) {
-    db.exec(`ALTER TABLE execution_analysis_cycles RENAME COLUMN recommendations TO execution_findings;`);
+  if (
+    eacCols.length > 0 &&
+    eacCols.find((c) => c.name === 'recommendations') &&
+    !eacCols.find((c) => c.name === 'execution_findings')
+  ) {
+    db.exec(
+      `ALTER TABLE execution_analysis_cycles RENAME COLUMN recommendations TO execution_findings;`,
+    );
   }
 
   // Fixup: ensure skill_context_files exists. On DBs where the maturity-model
@@ -570,7 +652,7 @@ export function closeDatabase(sourceId?: string) {
     dbs.get(sourceId)?.close();
     dbs.delete(sourceId);
   } else {
-    dbs.forEach(d => d.close());
+    dbs.forEach((d) => d.close());
     dbs.clear();
   }
 }

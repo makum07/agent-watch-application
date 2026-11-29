@@ -5,7 +5,9 @@ import type { SessionEvent, ClientMessage } from '@/types/events';
 
 export function useWebSocket(onEvent: (event: SessionEvent) => void) {
   const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reconnectTimeout = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 

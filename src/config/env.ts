@@ -7,7 +7,9 @@ import * as z from 'zod';
 loadEnvConfig(process.cwd());
 
 const EnvSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  NODE_ENV: z
+    .enum(['development', 'production', 'test'])
+    .default('development'),
   PORT: z.coerce.number().int().positive().default(3456),
   /** The default data source's `.claude` folder; falls back to `~/.claude`. */
   CLAUDE_HOME: z.string().optional(),

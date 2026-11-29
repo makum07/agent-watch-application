@@ -4,19 +4,19 @@
 
 export interface ExportNode {
   id: string;
-  label: string;            // what the UI displays for this node
-  meta?: string;            // secondary data (model · tokens · duration · status)
-  color?: string;           // accent color (hex) used in the PNG
-  collapsed?: boolean;      // had children but is collapsed in the UI
-  hiddenChildCount?: number;// descendants hidden because of the collapse
-  children: ExportNode[];   // empty when collapsed
+  label: string; // what the UI displays for this node
+  meta?: string; // secondary data (model · tokens · duration · status)
+  color?: string; // accent color (hex) used in the PNG
+  collapsed?: boolean; // had children but is collapsed in the UI
+  hiddenChildCount?: number; // descendants hidden because of the collapse
+  children: ExportNode[]; // empty when collapsed
 }
 
 interface ExportLine {
-  prefix: string;           // box-drawing indentation, e.g. "│   ├── "
+  prefix: string; // box-drawing indentation, e.g. "│   ├── "
   label: string;
   meta?: string;
-  suffix: string;           // collapse marker, e.g. " (+4)"
+  suffix: string; // collapse marker, e.g. " (+4)"
   color?: string;
 }
 
@@ -29,7 +29,13 @@ const META_SEP = '  —  ';
 /** Flatten the tree into rendered lines with ├──/└──/│ prefixes (root has none). */
 function flattenLines(root: ExportNode): ExportLine[] {
   const lines: ExportLine[] = [
-    { prefix: '', label: root.label, meta: root.meta, suffix: collapseSuffix(root), color: root.color },
+    {
+      prefix: '',
+      label: root.label,
+      meta: root.meta,
+      suffix: collapseSuffix(root),
+      color: root.color,
+    },
   ];
   const walk = (node: ExportNode, prefix: string) => {
     node.children.forEach((child, i) => {
@@ -65,7 +71,11 @@ function escapeXml(s: string): string {
     .replace(/"/g, '&quot;');
 }
 
-export interface SvgResult { svg: string; width: number; height: number; }
+export interface SvgResult {
+  svg: string;
+  width: number;
+  height: number;
+}
 
 /** Render the same hierarchy as a self-contained SVG (dark theme to match the app). */
 export function hierarchyToSvg(root: ExportNode, title?: string): SvgResult {
@@ -73,34 +83,43 @@ export function hierarchyToSvg(root: ExportNode, title?: string): SvgResult {
 
   const PAD = 24;
   const FONT = 14;
-  const CHAR_W = FONT * 0.6;     // monospace advance width
+  const CHAR_W = FONT * 0.6; // monospace advance width
   const ROW_H = 24;
   const TITLE_H = title ? 34 : 0;
 
   const lineLen = (l: ExportLine) =>
-    l.prefix.length + l.label.length + (l.meta ? META_SEP.length + l.meta.length : 0) + l.suffix.length;
+    l.prefix.length +
+    l.label.length +
+    (l.meta ? META_SEP.length + l.meta.length : 0) +
+    l.suffix.length;
   const maxChars = lines.reduce((m, l) => Math.max(m, lineLen(l)), 0);
-  const width = Math.ceil(PAD * 2 + Math.max(maxChars * CHAR_W, title ? title.length * 8 : 0));
+  const width = Math.ceil(
+    PAD * 2 + Math.max(maxChars * CHAR_W, title ? title.length * 8 : 0),
+  );
   const height = Math.ceil(PAD * 2 + TITLE_H + lines.length * ROW_H);
 
-  const rows = lines.map((l, i) => {
-    const y = PAD + TITLE_H + i * ROW_H + FONT;
-    const prefix = escapeXml(l.prefix);
-    const label = escapeXml(l.label);
-    const labelColor = l.color || '#e6edf3';
-    const metaSpan = l.meta
-      ? `<tspan fill="#6e7681">${escapeXml(META_SEP + l.meta)}</tspan>`
-      : '';
-    const suffixSpan = l.suffix ? `<tspan fill="#6e7681">${escapeXml(l.suffix)}</tspan>` : '';
-    return (
-      `<text x="${PAD}" y="${y}" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="${FONT}">` +
-      `<tspan fill="#586069">${prefix}</tspan>` +
-      `<tspan fill="${labelColor}" font-weight="600">${label}</tspan>` +
-      metaSpan +
-      suffixSpan +
-      `</text>`
-    );
-  }).join('');
+  const rows = lines
+    .map((l, i) => {
+      const y = PAD + TITLE_H + i * ROW_H + FONT;
+      const prefix = escapeXml(l.prefix);
+      const label = escapeXml(l.label);
+      const labelColor = l.color || '#e6edf3';
+      const metaSpan = l.meta
+        ? `<tspan fill="#6e7681">${escapeXml(META_SEP + l.meta)}</tspan>`
+        : '';
+      const suffixSpan = l.suffix
+        ? `<tspan fill="#6e7681">${escapeXml(l.suffix)}</tspan>`
+        : '';
+      return (
+        `<text x="${PAD}" y="${y}" xml:space="preserve" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="${FONT}">` +
+        `<tspan fill="#586069">${prefix}</tspan>` +
+        `<tspan fill="${labelColor}" font-weight="600">${label}</tspan>` +
+        metaSpan +
+        suffixSpan +
+        `</text>`
+      );
+    })
+    .join('');
 
   const titleEl = title
     ? `<text x="${PAD}" y="${PAD + 18}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="700" fill="#e6edf3">${escapeXml(title)}</text>`
@@ -133,8 +152,10 @@ export interface FlowDiagramNode {
 }
 
 export interface FlowDiagramEdge {
-  x1: number; y1: number;
-  x2: number; y2: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
 }
 
 export interface FlowDiagramTheme {
@@ -157,8 +178,12 @@ export function flowDiagramToSvg(
   title?: string,
 ): SvgResult {
   const TITLE_H = title ? 40 : 0;
-  const maxX = nodes.length ? Math.max(...nodes.map(n => n.x + FD_NODE_W)) : 400;
-  const maxY = nodes.length ? Math.max(...nodes.map(n => n.y + FD_NODE_H)) : 200;
+  const maxX = nodes.length
+    ? Math.max(...nodes.map((n) => n.x + FD_NODE_W))
+    : 400;
+  const maxY = nodes.length
+    ? Math.max(...nodes.map((n) => n.y + FD_NODE_H))
+    : 200;
   const width = Math.ceil(maxX + FD_PAD * 2);
   const height = Math.ceil(maxY + FD_PAD * 2 + TITLE_H + 16);
 
@@ -179,13 +204,17 @@ export function flowDiagramToSvg(
   const oy = FD_PAD + TITLE_H;
 
   for (const e of edges) {
-    const x1 = ox + e.x1, y1 = oy + e.y1, x2 = ox + e.x2, y2 = oy + e.y2;
+    const x1 = ox + e.x1,
+      y1 = oy + e.y1,
+      x2 = ox + e.x2,
+      y2 = oy + e.y2;
     const midY = (y1 + y2) / 2;
     svg += `<path d="M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}" fill="none" stroke="${theme.edgeColor}" stroke-width="1" opacity="0.6"/>`;
   }
 
   for (const n of nodes) {
-    const nx = ox + n.x, ny = oy + n.y;
+    const nx = ox + n.x,
+      ny = oy + n.y;
 
     if (n.isRoot) {
       svg += `<rect x="${nx - 2}" y="${ny - 2}" width="${FD_NODE_W + 4}" height="${FD_NODE_H + 4}" rx="10" fill="none" stroke="${n.colorText}" stroke-width="0.5" opacity="0.3"/>`;
@@ -193,19 +222,22 @@ export function flowDiagramToSvg(
 
     svg += `<rect x="${nx}" y="${ny}" width="${FD_NODE_W}" height="${FD_NODE_H}" rx="8" fill="${theme.nodeBg}" stroke="${n.colorBorder}" stroke-width="1"/>`;
 
-    const ax = nx + 10, ay = ny + 10;
+    const ax = nx + 10,
+      ay = ny + 10;
     svg += `<rect x="${ax}" y="${ay}" width="24" height="24" rx="5" fill="${n.colorBg}" stroke="${n.colorBorder}" stroke-width="0.5"/>`;
     svg += `<text x="${ax + 12}" y="${ay + 16}" text-anchor="middle" font-family="${font}" font-size="9" font-weight="700" fill="${n.colorText}">${escapeXml(n.initials)}</text>`;
 
     const lx = nx + 40;
-    const truncLabel = n.label.length > 14 ? n.label.slice(0, 13) + '…' : n.label;
+    const truncLabel =
+      n.label.length > 14 ? n.label.slice(0, 13) + '…' : n.label;
     svg += `<text x="${lx}" y="${ny + 19}" font-family="${font}" font-size="11" font-weight="600" fill="${theme.textPrimary}">${escapeXml(truncLabel)}</text>`;
     svg += `<text x="${lx}" y="${ny + 32}" font-family="${mono}" font-size="9" fill="${theme.textMuted}">${escapeXml(n.meta)}</text>`;
 
     svg += `<circle cx="${nx + FD_NODE_W - 10}" cy="${ny + FD_NODE_H / 2}" r="3" fill="${n.statusHex}"/>`;
 
     if (n.childCount > 0) {
-      const bcx = nx + FD_NODE_W / 2, bcy = ny + FD_NODE_H + 4;
+      const bcx = nx + FD_NODE_W / 2,
+        bcy = ny + FD_NODE_H + 4;
       svg += `<rect x="${bcx - 10}" y="${bcy - 6}" width="20" height="12" rx="6" fill="${n.colorBg}" stroke="${n.colorBorder}" stroke-width="0.5"/>`;
       svg += `<text x="${bcx}" y="${bcy + 3}" text-anchor="middle" font-family="${font}" font-size="8" font-weight="700" fill="${n.colorText}">${n.childCount}</text>`;
     }
@@ -225,17 +257,27 @@ export function resolveColor(cssValue: string): string {
   el.remove();
   const match = computed.match(/rgba?\((\d+),?\s*(\d+),?\s*(\d+)/);
   if (match) {
-    return '#' + [match[1], match[2], match[3]]
-      .map(n => parseInt(n).toString(16).padStart(2, '0'))
-      .join('');
+    return (
+      '#' +
+      [match[1], match[2], match[3]]
+        .map((n) => parseInt(n).toString(16).padStart(2, '0'))
+        .join('')
+    );
   }
   return computed || cssValue;
 }
 
 /** Rasterize an SVG string to a PNG Blob at the given pixel scale (for crispness). */
-export function svgToPngBlob(svg: string, width: number, height: number, scale = 2): Promise<Blob> {
+export function svgToPngBlob(
+  svg: string,
+  width: number,
+  height: number,
+  scale = 2,
+): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    const url = URL.createObjectURL(
+      new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+    );
     const img = new Image();
     img.onload = () => {
       try {
@@ -243,17 +285,27 @@ export function svgToPngBlob(svg: string, width: number, height: number, scale =
         canvas.width = Math.ceil(width * scale);
         canvas.height = Math.ceil(height * scale);
         const ctx = canvas.getContext('2d');
-        if (!ctx) { URL.revokeObjectURL(url); reject(new Error('no 2d context')); return; }
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          reject(new Error('no 2d context'));
+          return;
+        }
         ctx.scale(scale, scale);
         ctx.drawImage(img, 0, 0);
         URL.revokeObjectURL(url);
-        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('toBlob failed')), 'image/png');
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error('toBlob failed'))),
+          'image/png',
+        );
       } catch (err) {
         URL.revokeObjectURL(url);
         reject(err);
       }
     };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('svg load failed')); };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('svg load failed'));
+    };
     img.src = url;
   });
 }
@@ -275,7 +327,9 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     }
-  } catch { /* fall through to legacy path */ }
+  } catch {
+    /* fall through to legacy path */
+  }
   try {
     const ta = document.createElement('textarea');
     ta.value = text;

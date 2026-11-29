@@ -15,7 +15,12 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import { registerJob, unregisterJob, isJobCancelled, killProcessTree } from './job-control';
+import {
+  registerJob,
+  unregisterJob,
+  isJobCancelled,
+  killProcessTree,
+} from './job-control';
 import { env } from '@/config/env';
 
 export type ClaudePermissionOptions =
@@ -46,14 +51,27 @@ export interface SpawnClaudeCliOptions {
 export function buildClaudeCliArgs(opts: SpawnClaudeCliOptions): string[] {
   const args: string[] = [];
   if (opts.resumeSessionId) args.push('--resume', opts.resumeSessionId);
-  args.push('-p', '--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose');
+  args.push(
+    '-p',
+    '--output-format',
+    'stream-json',
+    '--input-format',
+    'stream-json',
+    '--verbose',
+  );
   if (opts.model) args.push('--model', opts.model);
 
   if (opts.permission.mode === 'skipPermissions') {
     args.push('--dangerously-skip-permissions');
   } else {
-    args.push('--permission-mode', 'default', '--settings', `"${opts.permission.settingsPath}"`);
-    if (opts.permission.includeHookEvents !== false) args.push('--include-hook-events');
+    args.push(
+      '--permission-mode',
+      'default',
+      '--settings',
+      `"${opts.permission.settingsPath}"`,
+    );
+    if (opts.permission.includeHookEvents !== false)
+      args.push('--include-hook-events');
   }
 
   // Paths must be quoted — shell: true splits on spaces otherwise.
@@ -63,10 +81,14 @@ export function buildClaudeCliArgs(opts: SpawnClaudeCliOptions): string[] {
 }
 
 function toWslPath(p: string): string {
-  return p.replace(/^([A-Za-z]):[/\\]/, (_, d) => `/mnt/${d.toLowerCase()}/`).replace(/\\/g, '/');
+  return p
+    .replace(/^([A-Za-z]):[/\\]/, (_, d) => `/mnt/${d.toLowerCase()}/`)
+    .replace(/\\/g, '/');
 }
 
-export function spawnClaudeCli(opts: SpawnClaudeCliOptions): ChildProcessWithoutNullStreams {
+export function spawnClaudeCli(
+  opts: SpawnClaudeCliOptions,
+): ChildProcessWithoutNullStreams {
   if (opts.wslDistro && opts.cwd) {
     // The settings file (hook mode) and any --add-dir targets are written/
     // resolved by this (Windows) process at Windows paths — the WSL-side
@@ -75,17 +97,34 @@ export function spawnClaudeCli(opts: SpawnClaudeCliOptions): ChildProcessWithout
     // external dirs), since the regex only matches a drive-letter prefix.
     const wslOpts: SpawnClaudeCliOptions = {
       ...opts,
-      permission: opts.permission.mode === 'hook'
-        ? { ...opts.permission, settingsPath: toWslPath(opts.permission.settingsPath) }
-        : opts.permission,
+      permission:
+        opts.permission.mode === 'hook'
+          ? {
+              ...opts.permission,
+              settingsPath: toWslPath(opts.permission.settingsPath),
+            }
+          : opts.permission,
       externalDirs: opts.externalDirs?.map(toWslPath),
     };
     const args = buildClaudeCliArgs(wslOpts);
-    return spawn('wsl', ['-d', opts.wslDistro, '--cd', opts.cwd, '--', 'bash', '-lc', ['claude', ...args].join(' ')], {
-      shell: false,
-      env: { ...process.env },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }) as ChildProcessWithoutNullStreams;
+    return spawn(
+      'wsl',
+      [
+        '-d',
+        opts.wslDistro,
+        '--cd',
+        opts.cwd,
+        '--',
+        'bash',
+        '-lc',
+        ['claude', ...args].join(' '),
+      ],
+      {
+        shell: false,
+        env: { ...process.env },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    ) as ChildProcessWithoutNullStreams;
   }
 
   return spawn('claude', buildClaudeCliArgs(opts), {
@@ -97,7 +136,10 @@ export function spawnClaudeCli(opts: SpawnClaudeCliOptions): ChildProcessWithout
 }
 
 /** Writes one `stream-json` user turn to the child's stdin. Does not end stdin. */
-export function writeUserTurn(child: ChildProcessWithoutNullStreams, text: string): void {
+export function writeUserTurn(
+  child: ChildProcessWithoutNullStreams,
+  text: string,
+): void {
   const msg = JSON.stringify({
     type: 'user',
     message: { role: 'user', content: [{ type: 'text', text }] },
@@ -119,7 +161,11 @@ export function attachStreamJsonParser(
   const parseLine = (line: string) => {
     const trimmed = line.trim();
     if (!trimmed) return;
-    try { onEvent(JSON.parse(trimmed)); } catch { /* skip malformed line */ }
+    try {
+      onEvent(JSON.parse(trimmed));
+    } catch {
+      /* skip malformed line */
+    }
   };
 
   child.stdout.on('data', (chunk: Buffer) => {
@@ -130,7 +176,9 @@ export function attachStreamJsonParser(
   });
 
   let stderr = '';
-  child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString(); });
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
 
   return {
     // The CLI doesn't always end its final line with '\n' — call after
@@ -172,8 +220,12 @@ export function waitForClaudeExit(
       }, timeoutMs);
     }
 
-    child.on('close', (code) => settle({ exitCode: code ?? 0, timedOut: false, spawnError: null }));
-    child.on('error', (err) => settle({ exitCode: 1, timedOut: false, spawnError: err }));
+    child.on('close', (code) =>
+      settle({ exitCode: code ?? 0, timedOut: false, spawnError: null }),
+    );
+    child.on('error', (err) =>
+      settle({ exitCode: 1, timedOut: false, spawnError: err }),
+    );
   });
 }
 
@@ -188,21 +240,31 @@ export function writePermissionHookSettings(
 ): { settingsPath: string; cleanup: () => void } {
   const hookSettings = {
     hooks: {
-      PreToolUse: [{
-        matcher: 'Edit|Write',
-        hooks: [{
-          type: 'http',
-          url: `http://localhost:${env.PORT}/api/v2/hooks/permission`,
-          timeout: 600,
-        }],
-      }],
+      PreToolUse: [
+        {
+          matcher: 'Edit|Write',
+          hooks: [
+            {
+              type: 'http',
+              url: `http://localhost:${env.PORT}/api/v2/hooks/permission`,
+              timeout: 600,
+            },
+          ],
+        },
+      ],
     },
   };
   const settingsPath = path.join(os.tmpdir(), `${filePrefix}-${cycleId}.json`);
   fs.writeFileSync(settingsPath, JSON.stringify(hookSettings), 'utf8');
   return {
     settingsPath,
-    cleanup: () => { try { fs.unlinkSync(settingsPath); } catch { /* already cleaned */ } },
+    cleanup: () => {
+      try {
+        fs.unlinkSync(settingsPath);
+      } catch {
+        /* already cleaned */
+      }
+    },
   };
 }
 
@@ -250,19 +312,34 @@ export async function runClaudeCliOneShot(
   const handleEvent = (event: Record<string, unknown>) => {
     opts.onEvent?.(event);
     if (event.type === 'assistant') {
-      const msg = event.message as { content?: Array<{ type: string; text?: string }> } | undefined;
+      const msg = event.message as
+        { content?: Array<{ type: string; text?: string }> } | undefined;
       for (const block of msg?.content ?? []) {
-        if (block.type === 'text' && block.text) responseChunks.push(block.text);
+        if (block.type === 'text' && block.text)
+          responseChunks.push(block.text);
       }
     }
   };
 
-  const { flushRemaining, getStderr } = attachStreamJsonParser(child, handleEvent);
-  const { exitCode, timedOut, spawnError } = await waitForClaudeExit(child, opts.timeoutMs);
+  const { flushRemaining, getStderr } = attachStreamJsonParser(
+    child,
+    handleEvent,
+  );
+  const { exitCode, timedOut, spawnError } = await waitForClaudeExit(
+    child,
+    opts.timeoutMs,
+  );
   flushRemaining();
 
   const cancelled = opts.jobId ? isJobCancelled(opts.jobId) : false;
   if (opts.jobId) unregisterJob(opts.jobId);
 
-  return { exitCode, timedOut, spawnError, stderr: getStderr(), fullText: responseChunks.join(''), cancelled };
+  return {
+    exitCode,
+    timedOut,
+    spawnError,
+    stderr: getStderr(),
+    fullText: responseChunks.join(''),
+    cancelled,
+  };
 }

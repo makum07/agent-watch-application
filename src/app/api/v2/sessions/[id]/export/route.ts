@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ingestSession } from '@/lib/services/session-ingester';
-import { analyzeSession, findCriticalPath } from '@/lib/services/debug-analyzer';
+import {
+  analyzeSession,
+  findCriticalPath,
+} from '@/lib/services/debug-analyzer';
 import { computeExecutionFacts } from '@/lib/services/execution-facts';
-import { generateHtml, generateMarkdown } from '@/features/session-analytics/server/session-export';
+import {
+  generateHtml,
+  generateMarkdown,
+} from '@/features/session-analytics/server/session-export';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await params;
@@ -43,12 +49,19 @@ export async function GET(
     }
 
     // JSON — include execution facts
-    return new NextResponse(JSON.stringify({ session, alerts, criticalPath: criticalPath.map(a => a.id), facts }, null, 2), {
-      headers: {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Content-Disposition': `attachment; filename="session-${id.slice(0, 8)}.json"`,
+    return new NextResponse(
+      JSON.stringify(
+        { session, alerts, criticalPath: criticalPath.map((a) => a.id), facts },
+        null,
+        2,
+      ),
+      {
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="session-${id.slice(0, 8)}.json"`,
+        },
       },
-    });
+    );
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

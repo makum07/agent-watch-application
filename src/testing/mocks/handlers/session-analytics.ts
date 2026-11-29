@@ -9,9 +9,15 @@ export const sessionAnalyticsHandlers = [
     const q = (url.searchParams.get('q') ?? '').toLowerCase();
     const roles = url.searchParams.getAll('roles');
     const results = db.searchResults.filter(
-      (r) => r.snippet.toLowerCase().includes(q) && (roles.length === 0 || roles.includes(r.role)),
+      (r) =>
+        r.snippet.toLowerCase().includes(q) &&
+        (roles.length === 0 || roles.includes(r.role)),
     );
-    return HttpResponse.json({ results, total: results.length, hasMore: false });
+    return HttpResponse.json({
+      results,
+      total: results.length,
+      hasMore: false,
+    });
   }),
 
   http.get('*/api/v2/sessions/:sessionId/analytics', () => {

@@ -1,7 +1,13 @@
-export type AgentSubTab = 'conversation' | 'artifacts' | 'context' | 'tools' | 'summary' | 'feedback';
+export type AgentSubTab =
+  'conversation' | 'artifacts' | 'context' | 'tools' | 'summary' | 'feedback';
 
 export type PaneTab =
-  | { type: 'agent'; agentId: string; label: string; activeSubTab?: AgentSubTab }
+  | {
+      type: 'agent';
+      agentId: string;
+      label: string;
+      activeSubTab?: AgentSubTab;
+    }
   | { type: 'timeline'; label: string }
   | { type: 'graph'; label: string }
   | { type: 'artifacts'; label: string }

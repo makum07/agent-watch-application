@@ -2,7 +2,8 @@
 
 export const paths = {
   home: {
-    getHref: (project?: string) => (project ? `/?project=${encodeURIComponent(project)}` : '/'),
+    getHref: (project?: string) =>
+      project ? `/?project=${encodeURIComponent(project)}` : '/',
   },
   skills: {
     getHref: () => '/skills',

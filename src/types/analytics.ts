@@ -34,11 +34,33 @@ export interface SessionAnalytics {
     cacheEfficiency: number;
   };
   costBreakdown: {
-    byModel: Array<{ model: string; cost: number; tokens: number; agentCount: number }>;
-    byAgent: Array<{ agentId: string; name: string; cost: number; tokens: number; durationMs: number }>;
-    byPhase: Array<{ phase: string; cost: number; tokens: number; agentCount: number; agentIds: string[] }>;
+    byModel: Array<{
+      model: string;
+      cost: number;
+      tokens: number;
+      agentCount: number;
+    }>;
+    byAgent: Array<{
+      agentId: string;
+      name: string;
+      cost: number;
+      tokens: number;
+      durationMs: number;
+    }>;
+    byPhase: Array<{
+      phase: string;
+      cost: number;
+      tokens: number;
+      agentCount: number;
+      agentIds: string[];
+    }>;
   };
-  criticalPath: Array<{ agentId: string; name: string; durationMs: number; depth: number }>;
+  criticalPath: Array<{
+    agentId: string;
+    name: string;
+    durationMs: number;
+    depth: number;
+  }>;
   alerts: DebugAlert[];
 }
 
@@ -54,7 +76,11 @@ export interface SessionComparisonData {
 }
 
 export interface CrossSessionPattern {
-  patternType: 'common-tool-sequence' | 'recurring-agent-topology' | 'cost-outlier' | 'performance-regression';
+  patternType:
+    | 'common-tool-sequence'
+    | 'recurring-agent-topology'
+    | 'cost-outlier'
+    | 'performance-regression';
   description: string;
   sessionIds: string[];
   confidence: number;
@@ -63,7 +89,8 @@ export interface CrossSessionPattern {
 
 // ── Enhanced Analytics Types ──────────────────────────────────────────
 
-export type AgentOutcome = 'success' | 'partial_success' | 'failed' | 'running' | 'unknown';
+export type AgentOutcome =
+  'success' | 'partial_success' | 'failed' | 'running' | 'unknown';
 
 export interface AgentReportCard {
   agentId: string;
@@ -167,7 +194,8 @@ export interface ExecutionNarrative {
 }
 
 export type RecommendationPriority = 'high' | 'medium' | 'low';
-export type RecommendationTarget = 'orchestrator' | 'agent_type' | 'skill' | 'permissions' | 'architecture';
+export type RecommendationTarget =
+  'orchestrator' | 'agent_type' | 'skill' | 'permissions' | 'architecture';
 
 export interface ImprovementRecommendation {
   id: string;
@@ -228,7 +256,13 @@ export interface AgentFacts {
   endTime: string | null;
   durationMs: number;
 
-  tokenUsage: { input: number; output: number; cacheCreation: number; cacheRead: number; total: number };
+  tokenUsage: {
+    input: number;
+    output: number;
+    cacheCreation: number;
+    cacheRead: number;
+    total: number;
+  };
   estimatedCost: number;
   messageCount: number;
 
@@ -243,7 +277,11 @@ export interface AgentFacts {
   promptLength: number;
   responseLength: number;
 
-  skillInvocations: { skill: string; args: string | null; durationMs: number | null }[];
+  skillInvocations: {
+    skill: string;
+    args: string | null;
+    durationMs: number | null;
+  }[];
 }
 
 export interface AgentTypeGroup {
@@ -276,11 +314,27 @@ export interface ExecutionFacts {
   agentTypeGroups: AgentTypeGroup[];
 
   costBreakdown: {
-    byModel: Array<{ model: string; cost: number; tokens: number; agentCount: number }>;
-    byAgent: Array<{ agentId: string; name: string; cost: number; tokens: number; durationMs: number }>;
+    byModel: Array<{
+      model: string;
+      cost: number;
+      tokens: number;
+      agentCount: number;
+    }>;
+    byAgent: Array<{
+      agentId: string;
+      name: string;
+      cost: number;
+      tokens: number;
+      durationMs: number;
+    }>;
   };
 
-  criticalPath: Array<{ agentId: string; name: string; durationMs: number; depth: number }>;
+  criticalPath: Array<{
+    agentId: string;
+    name: string;
+    durationMs: number;
+    depth: number;
+  }>;
 
   timeline: Array<{
     agentId: string;

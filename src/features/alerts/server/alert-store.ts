@@ -21,7 +21,11 @@ export function mapAlertRow(row: Record<string, unknown>): ThresholdAlert {
   };
 }
 
-export function listAlerts(opts: { status: string | null; limit: number; offset: number }) {
+export function listAlerts(opts: {
+  status: string | null;
+  limit: number;
+  offset: number;
+}) {
   const db = getDatabase();
 
   let query = 'SELECT * FROM threshold_alerts';
@@ -44,20 +48,34 @@ export function listAlerts(opts: { status: string | null; limit: number; offset:
     countQuery += ' WHERE status = ?';
     countParams.push(opts.status);
   }
-  const total = (db.prepare(countQuery).get(...countParams) as { count: number }).count;
-  const activeCount = (db.prepare('SELECT COUNT(*) as count FROM threshold_alerts WHERE status = ?').get('active') as { count: number }).count;
+  const total = (
+    db.prepare(countQuery).get(...countParams) as { count: number }
+  ).count;
+  const activeCount = (
+    db
+      .prepare(
+        'SELECT COUNT(*) as count FROM threshold_alerts WHERE status = ?',
+      )
+      .get('active') as { count: number }
+  ).count;
 
   return { alerts, total, activeCount };
 }
 
 /** Returns the updated alert, or null when no alert has this id. */
-export function setAlertStatus(id: string, status: 'dismissed' | 'resolved'): ThresholdAlert | null {
+export function setAlertStatus(
+  id: string,
+  status: 'dismissed' | 'resolved',
+): ThresholdAlert | null {
   const db = getDatabase();
   const now = Date.now();
 
-  const existing = db.prepare(
-    'SELECT id, session_id, threshold_type FROM threshold_alerts WHERE id = ?',
-  ).get(id) as { id: string; session_id: string; threshold_type: string } | undefined;
+  const existing = db
+    .prepare(
+      'SELECT id, session_id, threshold_type FROM threshold_alerts WHERE id = ?',
+    )
+    .get(id) as
+    { id: string; session_id: string; threshold_type: string } | undefined;
   if (!existing) return null;
 
   // Dismiss/resolve all active alerts for the same session+type to prevent duplicates
@@ -70,6 +88,8 @@ export function setAlertStatus(id: string, status: 'dismissed' | 'resolved'): Th
     `UPDATE threshold_alerts SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ? AND status != ?`,
   ).run(status, now, now, id, status);
 
-  const row = db.prepare('SELECT * FROM threshold_alerts WHERE id = ?').get(id) as Record<string, unknown>;
+  const row = db
+    .prepare('SELECT * FROM threshold_alerts WHERE id = ?')
+    .get(id) as Record<string, unknown>;
   return mapAlertRow(row);
 }

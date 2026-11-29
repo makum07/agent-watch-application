@@ -9,7 +9,9 @@ import { getDatabase } from '@/lib/db/database';
  * cookie. Unlike resolveSessionSource, there's nothing to fall back to
  * scanning — callers get whichever source is active, same as the home page.
  */
-export async function resolveSourceFromRequest(req: NextRequest): Promise<string | undefined> {
+export async function resolveSourceFromRequest(
+  req: NextRequest,
+): Promise<string | undefined> {
   const paramSource = req.nextUrl.searchParams.get('source') ?? undefined;
   if (paramSource) return paramSource;
   const cookieStore = await cookies();
@@ -20,7 +22,10 @@ export async function resolveSourceFromRequest(req: NextRequest): Promise<string
  * Resolve which source a session belongs to.
  * Priority: ?source= param → aw-source cookie → scan all source DBs.
  */
-export async function resolveSessionSource(req: NextRequest, sessionId: string): Promise<string | undefined> {
+export async function resolveSessionSource(
+  req: NextRequest,
+  sessionId: string,
+): Promise<string | undefined> {
   const paramSource = req.nextUrl.searchParams.get('source') ?? undefined;
   const cookieStore = await cookies();
   const cookieSource = cookieStore.get('aw-source')?.value ?? undefined;
@@ -30,7 +35,9 @@ export async function resolveSessionSource(req: NextRequest, sessionId: string):
   // Fast path: session exists in candidate source DB
   try {
     const db = getDatabase(candidate);
-    const row = db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(sessionId);
+    const row = db
+      .prepare('SELECT 1 FROM conversations WHERE id = ?')
+      .get(sessionId);
     if (row) return candidate;
   } catch {}
 
@@ -39,7 +46,9 @@ export async function resolveSessionSource(req: NextRequest, sessionId: string):
     if (src.id === candidate) continue;
     try {
       const db = getDatabase(src.id);
-      const row = db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(sessionId);
+      const row = db
+        .prepare('SELECT 1 FROM conversations WHERE id = ?')
+        .get(sessionId);
       if (row) return src.id;
     } catch {}
   }

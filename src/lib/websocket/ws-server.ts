@@ -21,16 +21,20 @@ export class WsServer {
         try {
           const msg: ClientMessage = JSON.parse(raw.toString());
           for (const handler of this.messageHandlers) handler(msg);
-        } catch { /* ignore malformed messages */ }
+        } catch {
+          /* ignore malformed messages */
+        }
       });
 
       ws.on('close', () => this.clients.delete(ws));
       ws.on('error', () => this.clients.delete(ws));
-      ws.on('pong', () => { /* keepalive */ });
+      ws.on('pong', () => {
+        /* keepalive */
+      });
     });
 
     setInterval(() => {
-      this.clients.forEach(ws => {
+      this.clients.forEach((ws) => {
         if (ws.readyState === WebSocket.OPEN) ws.ping();
       });
     }, 30_000);
@@ -38,7 +42,7 @@ export class WsServer {
 
   broadcast(event: SessionEvent) {
     const data = JSON.stringify(event);
-    this.clients.forEach(ws => {
+    this.clients.forEach((ws) => {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data);
       }
@@ -47,7 +51,9 @@ export class WsServer {
 
   onClientMessage(handler: ClientMessageHandler) {
     this.messageHandlers.add(handler);
-    return () => { this.messageHandlers.delete(handler); };
+    return () => {
+      this.messageHandlers.delete(handler);
+    };
   }
 
   get clientCount() {
@@ -66,6 +72,7 @@ export function getWsServer(): WsServer | null {
   if (instance) return instance;
   const g = (globalThis as Record<string, unknown>).__wss;
   // Duck-type check: instanceof fails across Turbopack module boundaries
-  if (g && typeof (g as WsServer).broadcast === 'function') return g as WsServer;
+  if (g && typeof (g as WsServer).broadcast === 'function')
+    return g as WsServer;
   return null;
 }

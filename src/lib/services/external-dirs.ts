@@ -14,9 +14,16 @@ import path from 'path';
 // those only appear in the transcript if the original session actually had
 // access to them.
 
-export function findExternalSkillDirsFromSession(jsonlPath: string, projectCwd: string): string[] {
+export function findExternalSkillDirsFromSession(
+  jsonlPath: string,
+  projectCwd: string,
+): string[] {
   let raw: string;
-  try { raw = fs.readFileSync(jsonlPath, 'utf8'); } catch { return []; }
+  try {
+    raw = fs.readFileSync(jsonlPath, 'utf8');
+  } catch {
+    return [];
+  }
 
   const dirs = new Set<string>();
   const normalizedCwd = path.resolve(projectCwd);
@@ -44,26 +51,37 @@ export function findExternalSkillDirsFromSession(jsonlPath: string, projectCwd: 
           // transcript. Without this, --add-dir grants the skill directory but
           // not the agent definitions it invokes, so edits to those agent files
           // get silently blocked by Claude Code's own workspace-boundary check.
-          const claudeRootMatch = resolved.match(/^(.*\.claude)\\(?:skills|agents)(?:\\.*)?$/i);
+          const claudeRootMatch = resolved.match(
+            /^(.*\.claude)\\(?:skills|agents)(?:\\.*)?$/i,
+          );
           if (claudeRootMatch) {
             for (const sibling of ['skills', 'agents']) {
               dirs.add(path.join(claudeRootMatch[1], sibling));
             }
           }
         }
-      } catch { continue; }
+      } catch {
+        continue;
+      }
     }
   }
 
-  return Array.from(dirs).filter(dir => {
-    try { return fs.statSync(dir).isDirectory(); } catch { return false; }
+  return Array.from(dirs).filter((dir) => {
+    try {
+      return fs.statSync(dir).isDirectory();
+    } catch {
+      return false;
+    }
   });
 }
 
 // Same idea, aggregated across every session that has touched a given skill —
 // used when respawning a fresh `-p` process for skill-level analysis/fix
 // application, which isn't tied to any single session's JSONL.
-export function findExternalSkillDirsForSessions(jsonlPaths: string[], projectCwd: string): string[] {
+export function findExternalSkillDirsForSessions(
+  jsonlPaths: string[],
+  projectCwd: string,
+): string[] {
   const dirs = new Set<string>();
   for (const jsonlPath of jsonlPaths) {
     for (const dir of findExternalSkillDirsFromSession(jsonlPath, projectCwd)) {

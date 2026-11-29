@@ -32,7 +32,8 @@ export interface Agent {
   type: 'orchestrator' | 'subagent' | 'workflow';
   subagentType: string | null;
   model: string;
-  status: 'running' | 'completed' | 'completed_with_errors' | 'errored' | 'unknown';
+  status:
+    'running' | 'completed' | 'completed_with_errors' | 'errored' | 'unknown';
   /** Count of tool_result blocks flagged is_error (failed runtime calls). */
   errorToolCount: number;
   /** Count of tool calls the user explicitly denied (permission declined). */
@@ -94,8 +95,18 @@ export interface Message {
 
 export type ContentBlock =
   | { type: 'text'; text: string }
-  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; tool_use_id: string; content: ContentBlock[]; is_error?: boolean };
+  | {
+      type: 'tool_use';
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+    }
+  | {
+      type: 'tool_result';
+      tool_use_id: string;
+      content: ContentBlock[];
+      is_error?: boolean;
+    };
 
 export interface ResolvedToolCall {
   id: string;
@@ -127,7 +138,13 @@ export interface TimelineEvent {
   id: number;
   sessionId: string;
   agentId: string;
-  eventType: 'agent_start' | 'agent_end' | 'tool_call' | 'tool_result' | 'artifact_create' | 'artifact_modify';
+  eventType:
+    | 'agent_start'
+    | 'agent_end'
+    | 'tool_call'
+    | 'tool_result'
+    | 'artifact_create'
+    | 'artifact_modify';
   timestamp: string;
   details: {
     toolName?: string;

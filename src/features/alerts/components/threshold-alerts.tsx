@@ -28,17 +28,22 @@ export function ThresholdAlerts() {
     ws.onmessage = (e) => {
       try {
         const event = JSON.parse(e.data);
-        if (event.type === 'threshold_alert_created' || event.type === 'threshold_alert_updated') {
+        if (
+          event.type === 'threshold_alert_created' ||
+          event.type === 'threshold_alert_updated'
+        ) {
           queryClient.invalidateQueries({ queryKey: ['alerts'] });
         }
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     };
 
     return () => ws.close();
   }, [queryClient]);
 
-  const active = alerts.filter(a => a.status === 'active');
-  const resolved = alerts.filter(a => a.status !== 'active');
+  const active = alerts.filter((a) => a.status === 'active');
+  const resolved = alerts.filter((a) => a.status !== 'active');
 
   return (
     <div className="mb-8">
@@ -53,7 +58,7 @@ export function ThresholdAlerts() {
         </div>
         <div className="flex items-center gap-1">
           <button
-            onClick={() => setShowSettings(o => !o)}
+            onClick={() => setShowSettings((o) => !o)}
             className={cn(
               'p-1.5 rounded transition-colors',
               showSettings
@@ -82,37 +87,45 @@ export function ThresholdAlerts() {
 
       {loading ? (
         <div className="space-y-2">
-          {[1, 2].map(i => (
-            <div key={i} className="h-20 rounded-lg bg-muted/30 animate-pulse" />
+          {[1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-20 rounded-lg bg-muted/30 animate-pulse"
+            />
           ))}
         </div>
       ) : (
         <>
           {active.length > 0 && (
             <div className="space-y-2">
-              {active.map(alert => (
-                <AlertCard key={alert.id} alert={alert} onDismiss={(alertId) => dismissAlert.mutate({ alertId })} />
+              {active.map((alert) => (
+                <AlertCard
+                  key={alert.id}
+                  alert={alert}
+                  onDismiss={(alertId) => dismissAlert.mutate({ alertId })}
+                />
               ))}
             </div>
           )}
 
           {active.length === 0 && resolved.length === 0 && !showSettings && (
             <p className="text-sm text-muted-foreground py-2">
-              No alerts — sessions are monitored every 30s against your configured thresholds.
+              No alerts — sessions are monitored every 30s against your
+              configured thresholds.
             </p>
           )}
 
           {resolved.length > 0 && (
             <div className="mt-3">
               <button
-                onClick={() => setShowResolved(o => !o)}
+                onClick={() => setShowResolved((o) => !o)}
                 className="text-sm text-muted-foreground hover:text-foreground transition-colors"
               >
                 {showResolved ? 'Hide' : 'Show'} resolved ({resolved.length})
               </button>
               {showResolved && (
                 <div className="space-y-2 mt-2 opacity-60">
-                  {resolved.map(alert => (
+                  {resolved.map((alert) => (
                     <AlertCard key={alert.id} alert={alert} />
                   ))}
                 </div>

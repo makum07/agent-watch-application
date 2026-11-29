@@ -1,9 +1,17 @@
 'use client';
 
 import { create } from 'zustand';
-import type { FeedbackItem, ImprovementCycle, FeedbackCategory, StreamEntry } from '@/types/feedback';
+import type {
+  FeedbackItem,
+  ImprovementCycle,
+  FeedbackCategory,
+  StreamEntry,
+} from '@/types/feedback';
 import type { SessionEvent, StreamEvent, ContentBlock } from '@/types/events';
-import { DEFAULT_CLAUDE_CLI_MODEL, type ClaudeCliModel } from '@/lib/claude-models';
+import {
+  DEFAULT_CLAUDE_CLI_MODEL,
+  type ClaudeCliModel,
+} from '@/lib/claude-models';
 
 interface FeedbackStore {
   items: FeedbackItem[];
@@ -18,7 +26,10 @@ interface FeedbackStore {
 
   // Live streaming state for the active cycle
   streamEntries: StreamEntry[];
-  pendingApprovals: Map<string, { toolName: string; toolInput: Record<string, unknown> }>;
+  pendingApprovals: Map<
+    string,
+    { toolName: string; toolInput: Record<string, unknown> }
+  >;
 
   loadFeedback: (sessionId: string) => Promise<void>;
   addFeedback: (payload: {
@@ -30,13 +41,24 @@ interface FeedbackStore {
     messageId?: string;
     artifactId?: string;
   }) => Promise<FeedbackItem | null>;
-  updateFeedback: (sessionId: string, itemId: string, updates: { text?: string; category?: FeedbackCategory }) => Promise<void>;
+  updateFeedback: (
+    sessionId: string,
+    itemId: string,
+    updates: { text?: string; category?: FeedbackCategory },
+  ) => Promise<void>;
   deleteFeedback: (sessionId: string, itemId: string) => Promise<void>;
   previewPrompt: (sessionId: string) => Promise<string | null>;
-  applyImprovements: (sessionId: string, customPrompt?: string, skipPermissions?: boolean) => Promise<ImprovementCycle | null>;
+  applyImprovements: (
+    sessionId: string,
+    customPrompt?: string,
+    skipPermissions?: boolean,
+  ) => Promise<ImprovementCycle | null>;
   stopImprovements: (sessionId: string, cycleId: string) => Promise<void>;
   setModel: (model: ClaudeCliModel) => void;
-  rewindCycle: (sessionId: string, cycleId: string) => Promise<{ ok: boolean; error?: string }>;
+  rewindCycle: (
+    sessionId: string,
+    cycleId: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   deleteCycle: (sessionId: string, cycleId: string) => Promise<void>;
   clearRewoundCycles: (sessionId: string) => Promise<void>;
   loadCycles: (sessionId: string) => Promise<void>;
@@ -80,14 +102,17 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
 
   addFeedback: async (payload) => {
     try {
-      const res = await fetch(`/api/v2/sessions/${payload.sessionId}/feedback`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const res = await fetch(
+        `/api/v2/sessions/${payload.sessionId}/feedback`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
       if (!res.ok) throw new Error(await res.text());
       const created: FeedbackItem = await res.json();
-      set(s => ({ items: [...s.items, created] }));
+      set((s) => ({ items: [...s.items, created] }));
       return created;
     } catch (e) {
       set({ lastError: String(e) });
@@ -97,18 +122,23 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
 
   updateFeedback: async (sessionId, itemId, updates) => {
     // Optimistic update
-    set(s => ({
-      items: s.items.map(i => i.id === itemId ? { ...i, ...updates } : i),
+    set((s) => ({
+      items: s.items.map((i) => (i.id === itemId ? { ...i, ...updates } : i)),
     }));
     try {
-      const res = await fetch(`/api/v2/sessions/${sessionId}/feedback?itemId=${itemId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
+      const res = await fetch(
+        `/api/v2/sessions/${sessionId}/feedback?itemId=${itemId}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updates),
+        },
+      );
       if (!res.ok) throw new Error(await res.text());
       const updated: FeedbackItem = await res.json();
-      set(s => ({ items: s.items.map(i => i.id === itemId ? updated : i) }));
+      set((s) => ({
+        items: s.items.map((i) => (i.id === itemId ? updated : i)),
+      }));
     } catch (e) {
       set({ lastError: String(e) });
       // Reload to restore true server state
@@ -117,11 +147,14 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
   },
 
   deleteFeedback: async (sessionId, itemId) => {
-    set(s => ({ items: s.items.filter(i => i.id !== itemId) }));
+    set((s) => ({ items: s.items.filter((i) => i.id !== itemId) }));
     try {
-      const res = await fetch(`/api/v2/sessions/${sessionId}/feedback?itemId=${itemId}`, {
-        method: 'DELETE',
-      });
+      const res = await fetch(
+        `/api/v2/sessions/${sessionId}/feedback?itemId=${itemId}`,
+        {
+          method: 'DELETE',
+        },
+      );
       if (!res.ok) throw new Error(await res.text());
     } catch (e) {
       set({ lastError: String(e) });
@@ -131,7 +164,9 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
 
   previewPrompt: async (sessionId) => {
     try {
-      const res = await fetch(`/api/v2/sessions/${sessionId}/improvements/preview`);
+      const res = await fetch(
+        `/api/v2/sessions/${sessionId}/improvements/preview`,
+      );
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       return data.prompt as string;
@@ -158,7 +193,7 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
         throw new Error(err?.error ?? res.statusText);
       }
       const cycle: ImprovementCycle = await res.json();
-      set(s => ({ cycles: [cycle, ...s.cycles], lastCycle: cycle }));
+      set((s) => ({ cycles: [cycle, ...s.cycles], lastCycle: cycle }));
       return cycle;
     } catch (e) {
       set({ lastError: String(e) });
@@ -188,9 +223,12 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
   },
 
   deleteCycle: async (sessionId, cycleId) => {
-    set(s => ({ cycles: s.cycles.filter(c => c.id !== cycleId) }));
+    set((s) => ({ cycles: s.cycles.filter((c) => c.id !== cycleId) }));
     try {
-      const res = await fetch(`/api/v2/sessions/${sessionId}/improvements?cycleId=${cycleId}`, { method: 'DELETE' });
+      const res = await fetch(
+        `/api/v2/sessions/${sessionId}/improvements?cycleId=${cycleId}`,
+        { method: 'DELETE' },
+      );
       if (!res.ok) throw new Error(await res.text());
     } catch (e) {
       set({ lastError: String(e) });
@@ -199,9 +237,12 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
   },
 
   clearRewoundCycles: async (sessionId) => {
-    set(s => ({ cycles: s.cycles.filter(c => c.status !== 'rewound') }));
+    set((s) => ({ cycles: s.cycles.filter((c) => c.status !== 'rewound') }));
     try {
-      const res = await fetch(`/api/v2/sessions/${sessionId}/improvements?clearRewound=true`, { method: 'DELETE' });
+      const res = await fetch(
+        `/api/v2/sessions/${sessionId}/improvements?clearRewound=true`,
+        { method: 'DELETE' },
+      );
       if (!res.ok) throw new Error(await res.text());
     } catch (e) {
       set({ lastError: String(e) });
@@ -222,11 +263,14 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
 
   rewindCycle: async (sessionId, cycleId) => {
     try {
-      const res = await fetch(`/api/v2/sessions/${sessionId}/improvements?rewind=${cycleId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
+      const res = await fetch(
+        `/api/v2/sessions/${sessionId}/improvements?rewind=${cycleId}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        },
+      );
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: res.statusText }));
         return { ok: false, error: err.error ?? res.statusText };
@@ -251,29 +295,59 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
 
       if (se.type === 'system') {
         if (se.subtype === 'init') {
-          entries.push({ id: `s-${++streamIdCounter}`, kind: 'system', timestamp: Date.now(), text: `Session initialized (model: ${se.model ?? 'unknown'})` });
+          entries.push({
+            id: `s-${++streamIdCounter}`,
+            kind: 'system',
+            timestamp: Date.now(),
+            text: `Session initialized (model: ${se.model ?? 'unknown'})`,
+          });
         }
       } else if (se.type === 'assistant') {
         const content = se.message?.content ?? [];
         for (const block of content as ContentBlock[]) {
           if (block.type === 'text') {
-            entries.push({ id: `s-${++streamIdCounter}`, kind: 'text', timestamp: Date.now(), text: block.text });
+            entries.push({
+              id: `s-${++streamIdCounter}`,
+              kind: 'text',
+              timestamp: Date.now(),
+              text: block.text,
+            });
           } else if (block.type === 'thinking') {
-            entries.push({ id: `s-${++streamIdCounter}`, kind: 'thinking', timestamp: Date.now(), text: block.thinking ?? '' });
+            entries.push({
+              id: `s-${++streamIdCounter}`,
+              kind: 'thinking',
+              timestamp: Date.now(),
+              text: block.thinking ?? '',
+            });
           } else if (block.type === 'tool_use') {
             entries.push({
-              id: `s-${++streamIdCounter}`, kind: 'tool_use', timestamp: Date.now(),
-              toolName: block.name, toolInput: block.input, toolUseId: block.id,
+              id: `s-${++streamIdCounter}`,
+              kind: 'tool_use',
+              timestamp: Date.now(),
+              toolName: block.name,
+              toolInput: block.input,
+              toolUseId: block.id,
             });
           }
         }
       } else if (se.type === 'user') {
         const content = se.message?.content ?? [];
-        for (const block of content as Array<{ type: string; tool_use_id?: string; content?: string; is_error?: boolean }>) {
+        for (const block of content as Array<{
+          type: string;
+          tool_use_id?: string;
+          content?: string;
+          is_error?: boolean;
+        }>) {
           if (block.type === 'tool_result') {
             entries.push({
-              id: `s-${++streamIdCounter}`, kind: 'tool_result', timestamp: Date.now(),
-              toolUseId: block.tool_use_id, content: typeof block.content === 'string' ? block.content : JSON.stringify(block.content),
+              id: `s-${++streamIdCounter}`,
+              kind: 'tool_result',
+              timestamp: Date.now(),
+              toolUseId: block.tool_use_id,
+              content:
+                typeof block.content === 'string'
+                  ? block.content
+                  : JSON.stringify(block.content),
               isError: block.is_error ?? false,
             });
           }
@@ -281,38 +355,56 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
       }
 
       if (entries.length > 0) {
-        set(s => ({ streamEntries: [...s.streamEntries, ...entries] }));
+        set((s) => ({ streamEntries: [...s.streamEntries, ...entries] }));
       }
       return;
     }
 
     if (event.type === 'improvement_permission_request') {
-      const { requestId, toolName, toolInput } = event as { requestId: string; toolName: string; toolInput: Record<string, unknown> };
-      set(s => {
+      const { requestId, toolName, toolInput } = event as {
+        requestId: string;
+        toolName: string;
+        toolInput: Record<string, unknown>;
+      };
+      set((s) => {
         // Idempotent by requestId — a duplicate delivery of the same request
         // (e.g. a stale WebSocket connection left over from a hot reload)
         // must not render a second approval card for it.
-        if (s.pendingApprovals.has(requestId) || s.streamEntries.some(e => e.requestId === requestId)) {
+        if (
+          s.pendingApprovals.has(requestId) ||
+          s.streamEntries.some((e) => e.requestId === requestId)
+        ) {
           return s;
         }
         const next = new Map(s.pendingApprovals);
         next.set(requestId, { toolName, toolInput });
         const entry: StreamEntry = {
-          id: `s-${++streamIdCounter}`, kind: 'permission_request', timestamp: Date.now(),
-          requestId, toolName, toolInput, approved: null,
+          id: `s-${++streamIdCounter}`,
+          kind: 'permission_request',
+          timestamp: Date.now(),
+          requestId,
+          toolName,
+          toolInput,
+          approved: null,
         };
-        return { pendingApprovals: next, streamEntries: [...s.streamEntries, entry] };
+        return {
+          pendingApprovals: next,
+          streamEntries: [...s.streamEntries, entry],
+        };
       });
       return;
     }
 
     if (event.type === 'improvement_permission_resolved') {
-      const { requestId, approved } = event as { requestId: string; approved: boolean };
-      set(s => {
+      const { requestId, approved } = event as {
+        requestId: string;
+        approved: boolean;
+      };
+      set((s) => {
         const next = new Map(s.pendingApprovals);
         next.delete(requestId);
-        const entries = s.streamEntries.map(e =>
-          e.requestId === requestId ? { ...e, approved } : e
+        const entries = s.streamEntries.map((e) =>
+          e.requestId === requestId ? { ...e, approved } : e,
         );
         return { pendingApprovals: next, streamEntries: entries };
       });
@@ -329,9 +421,17 @@ export const useFeedbackStore = create<FeedbackStore>((set, get) => ({
   setPanelOpen: (open) => set({ isPanelOpen: open }),
   clearError: () => set({ lastError: null }),
   clearStream: () => set({ streamEntries: [], pendingApprovals: new Map() }),
-  reset: () => set({
-    items: [], cycles: [], isLoading: false, isApplying: false, isStopping: false,
-    isPanelOpen: false, lastError: null, lastCycle: null,
-    streamEntries: [], pendingApprovals: new Map(),
-  }),
+  reset: () =>
+    set({
+      items: [],
+      cycles: [],
+      isLoading: false,
+      isApplying: false,
+      isStopping: false,
+      isPanelOpen: false,
+      lastError: null,
+      lastCycle: null,
+      streamEntries: [],
+      pendingApprovals: new Map(),
+    }),
 }));

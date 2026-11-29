@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listSessionHistory, searchSessions } from '@/features/sessions/server/session-history';
+import {
+  listSessionHistory,
+  searchSessions,
+} from '@/features/sessions/server/session-history';
 
 export async function GET(req: NextRequest) {
   try {
@@ -17,12 +20,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ sessions: results, total: results.length });
     }
 
-    const sessions = listSessionHistory({
-      limit,
-      offset,
-      pinned: pinned === 'true' ? true : pinned === 'false' ? false : undefined,
-      favorite: favorite === 'true' ? true : favorite === 'false' ? false : undefined,
-    }, sourceId);
+    const sessions = listSessionHistory(
+      {
+        limit,
+        offset,
+        pinned:
+          pinned === 'true' ? true : pinned === 'false' ? false : undefined,
+        favorite:
+          favorite === 'true' ? true : favorite === 'false' ? false : undefined,
+      },
+      sourceId,
+    );
 
     return NextResponse.json({ sessions, total: sessions.length });
   } catch (err) {

@@ -45,7 +45,11 @@ describe('useAgentMessages', () => {
   });
 
   it('stops offering more after a failed load', async () => {
-    server.use(http.get('*/api/v2/sessions/:id/agent-messages', () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
+    server.use(
+      http.get('*/api/v2/sessions/:id/agent-messages', () =>
+        HttpResponse.json({ error: 'boom' }, { status: 500 }),
+      ),
+    );
     const { result } = renderMessages();
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));

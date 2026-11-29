@@ -3,11 +3,19 @@ import { api } from '@/lib/api-client';
 import type { QueryConfig } from '@/lib/react-query';
 import type { ExecutionFacts } from '@/types/analytics';
 
-export const getSessionAnalytics = ({ sessionId }: { sessionId: string }): Promise<ExecutionFacts> => {
+export const getSessionAnalytics = ({
+  sessionId,
+}: {
+  sessionId: string;
+}): Promise<ExecutionFacts> => {
   return api.get(`/api/v2/sessions/${sessionId}/analytics`);
 };
 
-export const getSessionAnalyticsQueryOptions = ({ sessionId }: { sessionId: string }) => {
+export const getSessionAnalyticsQueryOptions = ({
+  sessionId,
+}: {
+  sessionId: string;
+}) => {
   return queryOptions({
     queryKey: ['session-analytics', sessionId],
     queryFn: () => getSessionAnalytics({ sessionId }),
@@ -19,7 +27,10 @@ type UseSessionAnalyticsOptions = {
   queryConfig?: QueryConfig<typeof getSessionAnalyticsQueryOptions>;
 };
 
-export const useSessionAnalytics = ({ sessionId, queryConfig }: UseSessionAnalyticsOptions) => {
+export const useSessionAnalytics = ({
+  sessionId,
+  queryConfig,
+}: UseSessionAnalyticsOptions) => {
   return useQuery({
     ...getSessionAnalyticsQueryOptions({ sessionId }),
     ...queryConfig,

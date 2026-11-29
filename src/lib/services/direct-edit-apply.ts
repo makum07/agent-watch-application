@@ -13,7 +13,10 @@ import path from 'path';
 export function isNativePermissionBlock(content: string): boolean {
   if (!content) return false;
   if (content.includes('via AgentWatch')) return false; // our own hook already resolved this
-  return content.includes('is a sensitive file') || content.includes('requested permissions');
+  return (
+    content.includes('is a sensitive file') ||
+    content.includes('requested permissions')
+  );
 }
 
 export function applyEditLocally(
@@ -45,20 +48,26 @@ export function applyEditLocally(
       const current = fs.readFileSync(filePath, 'utf8');
 
       const firstIdx = current.indexOf(oldStr);
-      if (firstIdx === -1) return { ok: false, error: 'old_string not found in file' };
+      if (firstIdx === -1)
+        return { ok: false, error: 'old_string not found in file' };
       if (!replaceAll && current.indexOf(oldStr, firstIdx + 1) !== -1) {
         return { ok: false, error: 'old_string is not unique in file' };
       }
 
       const updated = replaceAll
         ? current.split(oldStr).join(newStr)
-        : current.slice(0, firstIdx) + newStr + current.slice(firstIdx + oldStr.length);
+        : current.slice(0, firstIdx) +
+          newStr +
+          current.slice(firstIdx + oldStr.length);
 
       fs.writeFileSync(filePath, updated, 'utf8');
       return { ok: true };
     }
 
-    return { ok: false, error: `Unsupported tool for direct apply: ${toolName}` };
+    return {
+      ok: false,
+      error: `Unsupported tool for direct apply: ${toolName}`,
+    };
   } catch (err) {
     return { ok: false, error: String(err) };
   }

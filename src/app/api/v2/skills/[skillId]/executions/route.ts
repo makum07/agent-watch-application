@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> }
+  { params }: { params: Promise<{ skillId: string }> },
 ) {
   try {
     const { skillId } = await params;
@@ -18,11 +18,15 @@ export async function GET(
 
     const db = getDatabase(sourceId);
 
-    const totalRow = db.prepare(
-      'SELECT COUNT(*) as count FROM skill_executions WHERE skill_id = ?'
-    ).get(skillId) as { count: number };
+    const totalRow = db
+      .prepare(
+        'SELECT COUNT(*) as count FROM skill_executions WHERE skill_id = ?',
+      )
+      .get(skillId) as { count: number };
 
-    const rows = db.prepare(`
+    const rows = db
+      .prepare(
+        `
       SELECT se.*,
         COALESCE(a.description, NULL) as agent_name,
         (SELECT COUNT(*) FROM feedback_items fi
@@ -32,9 +36,11 @@ export async function GET(
       WHERE se.skill_id = ?
       ORDER BY se.timestamp DESC
       LIMIT ? OFFSET ?
-    `).all(skillId, limit, offset) as Array<Record<string, unknown>>;
+    `,
+      )
+      .all(skillId, limit, offset) as Array<Record<string, unknown>>;
 
-    const executions: SkillExecution[] = rows.map(row => ({
+    const executions: SkillExecution[] = rows.map((row) => ({
       id: row.id as string,
       skillId: row.skill_id as string,
       sessionId: row.session_id as string,

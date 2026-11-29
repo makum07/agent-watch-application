@@ -15,7 +15,9 @@ function median(values: number[]): number {
 
 function detectBottlenecks(session: Session): DebugAlert[] {
   const alerts: DebugAlert[] = [];
-  const durations = session.agents.filter(a => a.durationMs > 0).map(a => a.durationMs);
+  const durations = session.agents
+    .filter((a) => a.durationMs > 0)
+    .map((a) => a.durationMs);
   if (durations.length < 3) return alerts;
 
   const med = median(durations);
@@ -206,17 +208,17 @@ function detectContextBloat(session: Session): DebugAlert[] {
 
 function detectLongChains(session: Session): DebugAlert[] {
   const alerts: DebugAlert[] = [];
-  const maxDepth = Math.max(...session.agents.map(a => a.depth), 0);
+  const maxDepth = Math.max(...session.agents.map((a) => a.depth), 0);
 
   if (maxDepth > 5) {
-    const deepest = session.agents.filter(a => a.depth >= 5);
+    const deepest = session.agents.filter((a) => a.depth >= 5);
     alerts.push({
       id: nextId(),
       category: 'long-chain',
       severity: 'warning',
       title: `Agent hierarchy reaches depth ${maxDepth}`,
       description: `${deepest.length} agent${deepest.length !== 1 ? 's' : ''} at depth 5+. Deep chains increase latency and context overhead.`,
-      agentIds: deepest.map(a => a.id),
+      agentIds: deepest.map((a) => a.id),
       metric: maxDepth,
       threshold: 5,
     });
@@ -227,7 +229,9 @@ function detectLongChains(session: Session): DebugAlert[] {
       severity: 'info',
       title: `Agent hierarchy reaches depth ${maxDepth}`,
       description: `Moderately deep agent chain. Consider whether the delegation is necessary.`,
-      agentIds: session.agents.filter(a => a.depth === maxDepth).map(a => a.id),
+      agentIds: session.agents
+        .filter((a) => a.depth === maxDepth)
+        .map((a) => a.id),
       metric: maxDepth,
       threshold: 3,
     });
@@ -239,8 +243,8 @@ function detectLongChains(session: Session): DebugAlert[] {
 // ── Critical path ───────────────────────────────────────────────────────
 
 export function findCriticalPath(session: Session): Agent[] {
-  const agentMap = new Map(session.agents.map(a => [a.id, a]));
-  const root = session.agents.find(a => a.parentId === null);
+  const agentMap = new Map(session.agents.map((a) => [a.id, a]));
+  const root = session.agents.find((a) => a.parentId === null);
   if (!root) return [];
 
   function longestPath(agent: Agent): Agent[] {
@@ -293,10 +297,10 @@ function agentName(agent: Agent): string {
 }
 
 function toolCallOverlap(a: Agent, b: Agent): number {
-  const setA = new Set(a.toolCalls.map(t => t.name));
-  const setB = new Set(b.toolCalls.map(t => t.name));
+  const setA = new Set(a.toolCalls.map((t) => t.name));
+  const setB = new Set(b.toolCalls.map((t) => t.name));
   if (setA.size === 0 && setB.size === 0) return 0;
-  const intersection = [...setA].filter(t => setB.has(t)).length;
+  const intersection = [...setA].filter((t) => setB.has(t)).length;
   const union = new Set([...setA, ...setB]).size;
   return union > 0 ? intersection / union : 0;
 }

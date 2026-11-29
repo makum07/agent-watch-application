@@ -5,13 +5,15 @@ import { listSessionWorkflows } from '@/features/session-analytics/server/workfl
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
 
   try {
     const sourceId = await resolveSessionSource(req, id);
-    return NextResponse.json({ workflows: listSessionWorkflows(getDatabase(sourceId), id) });
+    return NextResponse.json({
+      workflows: listSessionWorkflows(getDatabase(sourceId), id),
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

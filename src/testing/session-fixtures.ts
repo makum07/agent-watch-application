@@ -11,10 +11,15 @@ export function resetSessions() {
   db.prepare('DELETE FROM conversations').run();
 }
 
-export function insertSession(id: string, filePath = path.join(os.tmpdir(), `${id}.jsonl`)) {
-  getDatabase().prepare(
-    'INSERT INTO conversations (id, project, file_path) VALUES (?, ?, ?)',
-  ).run(id, 'proj', filePath);
+export function insertSession(
+  id: string,
+  filePath = path.join(os.tmpdir(), `${id}.jsonl`),
+) {
+  getDatabase()
+    .prepare(
+      'INSERT INTO conversations (id, project, file_path) VALUES (?, ?, ?)',
+    )
+    .run(id, 'proj', filePath);
 }
 
 export interface AgentFixture {
@@ -33,19 +38,32 @@ export interface AgentFixture {
 }
 
 export function insertAgent(a: AgentFixture) {
-  getDatabase().prepare(
-    `INSERT INTO agents (id, session_id, conversation_id, type, subagent_type, description, depth, prompt, response, start_time, end_time, duration_ms, jsonl_path)
+  getDatabase()
+    .prepare(
+      `INSERT INTO agents (id, session_id, conversation_id, type, subagent_type, description, depth, prompt, response, start_time, end_time, duration_ms, jsonl_path)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    a.id, a.sessionId, a.id, a.type ?? 'subagent', a.subagentType ?? null, a.description ?? null, a.depth ?? 1,
-    a.prompt ?? null, a.response ?? null, a.startTime ?? null, a.endTime ?? null, a.durationMs ?? null, a.jsonlPath ?? null,
-  );
+    )
+    .run(
+      a.id,
+      a.sessionId,
+      a.id,
+      a.type ?? 'subagent',
+      a.subagentType ?? null,
+      a.description ?? null,
+      a.depth ?? 1,
+      a.prompt ?? null,
+      a.response ?? null,
+      a.startTime ?? null,
+      a.endTime ?? null,
+      a.durationMs ?? null,
+      a.jsonlPath ?? null,
+    );
 }
 
 /** Writes JSONL lines to a fresh temp file and returns its path. */
 export function writeJsonl(lines: unknown[]): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentwatch-jsonl-'));
   const file = path.join(dir, 'conversation.jsonl');
-  fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n'));
+  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n'));
   return file;
 }

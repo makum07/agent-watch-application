@@ -4,18 +4,22 @@ import { resolveSessionSource } from '@/lib/api/resolve-source';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const { id: sessionId } = await params;
   try {
     const sourceId = await resolveSessionSource(req, sessionId);
     const db = getDatabase(sourceId);
-    const rows = db.prepare(`
+    const rows = db
+      .prepare(
+        `
       SELECT id, file_path, tool_name, type, timestamp, content_size, agent_id, content_preview
       FROM artifacts
       WHERE session_id = ?
       ORDER BY timestamp ASC
-    `).all(sessionId) as {
+    `,
+      )
+      .all(sessionId) as {
       id: string;
       file_path: string;
       tool_name: string;

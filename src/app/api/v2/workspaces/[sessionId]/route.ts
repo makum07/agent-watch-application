@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listNamedSnapshots, saveSnapshot } from '@/lib/services/workspace-snapshots';
+import {
+  listNamedSnapshots,
+  saveSnapshot,
+} from '@/lib/services/workspace-snapshots';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 import type { WorkspaceSnapshot } from '@/types/workspace';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> }
+  { params }: { params: Promise<{ sessionId: string }> },
 ) {
   const { sessionId } = await params;
   const sourceId = await resolveSessionSource(req, sessionId);
@@ -15,7 +18,7 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> }
+  { params }: { params: Promise<{ sessionId: string }> },
 ) {
   try {
     const { sessionId } = await params;

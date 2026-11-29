@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSkillDetail, updateSkillConfig } from '@/lib/services/skill-registry';
+import {
+  getSkillDetail,
+  updateSkillConfig,
+} from '@/lib/services/skill-registry';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> }
+  { params }: { params: Promise<{ skillId: string }> },
 ) {
   try {
     const { skillId } = await params;
@@ -23,10 +26,12 @@ export async function GET(
         void extractedText;
         return summary;
       }),
-      projectContextFiles: detail.projectContextFiles.map(({ extractedText, ...summary }) => {
-        void extractedText;
-        return summary;
-      }),
+      projectContextFiles: detail.projectContextFiles.map(
+        ({ extractedText, ...summary }) => {
+          void extractedText;
+          return summary;
+        },
+      ),
     });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -35,7 +40,7 @@ export async function GET(
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> }
+  { params }: { params: Promise<{ skillId: string }> },
 ) {
   try {
     const { skillId } = await params;
@@ -43,9 +48,12 @@ export async function PATCH(
     const body = await req.json();
 
     const updates: Record<string, unknown> = {};
-    if (body.selfHealingEnabled !== undefined) updates.selfHealingEnabled = body.selfHealingEnabled;
-    if (body.selfHealingMode !== undefined) updates.selfHealingMode = body.selfHealingMode;
-    if (body.selfHealingThreshold !== undefined) updates.selfHealingThreshold = body.selfHealingThreshold;
+    if (body.selfHealingEnabled !== undefined)
+      updates.selfHealingEnabled = body.selfHealingEnabled;
+    if (body.selfHealingMode !== undefined)
+      updates.selfHealingMode = body.selfHealingMode;
+    if (body.selfHealingThreshold !== undefined)
+      updates.selfHealingThreshold = body.selfHealingThreshold;
     if (body.description !== undefined) updates.description = body.description;
 
     const skill = updateSkillConfig(skillId, updates, sourceId);

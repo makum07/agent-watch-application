@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string; cycleId: string }> }
+  { params }: { params: Promise<{ id: string; cycleId: string }> },
 ) {
   try {
     const { id: sessionId, cycleId } = await params;
@@ -18,24 +18,41 @@ export async function PATCH(
     try {
       const body = await req.json();
       action = body.action;
-    } catch { /* no body */ }
-
-    if (action !== 'cancel') {
-      return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
+    } catch {
+      /* no body */
     }
 
-    const cycle = db.prepare(
-      'SELECT status FROM execution_analysis_cycles WHERE id = ? AND session_id = ?'
-    ).get(cycleId, sessionId) as { status: string } | undefined;
-    if (!cycle) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+    if (action !== 'cancel') {
+      return NextResponse.json(
+        { error: 'Unsupported action' },
+        { status: 400 },
+      );
+    }
+
+    const cycle = db
+      .prepare(
+        'SELECT status FROM execution_analysis_cycles WHERE id = ? AND session_id = ?',
+      )
+      .get(cycleId, sessionId) as { status: string } | undefined;
+    if (!cycle)
+      return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
     if (cycle.status !== 'analyzing') {
-      return NextResponse.json({ error: 'Cycle is not running' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Cycle is not running' },
+        { status: 400 },
+      );
     }
 
     const killed = cancelJob(cycleId);
     if (!killed) {
-      return NextResponse.json({ error: 'No running process found for this cycle — it may have just finished' }, { status: 409 });
+      return NextResponse.json(
+        {
+          error:
+            'No running process found for this cycle — it may have just finished',
+        },
+        { status: 409 },
+      );
     }
 
     return NextResponse.json({ ok: true, status: 'cancelling' });

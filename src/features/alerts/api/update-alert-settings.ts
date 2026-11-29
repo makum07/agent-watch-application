@@ -16,13 +16,25 @@ export const updateAlertSettingsInputSchema = z.object({
   webhookUrl: z.string().trim(),
 });
 
-export type UpdateAlertSettingsFormValues = z.input<typeof updateAlertSettingsInputSchema>;
-export type UpdateAlertSettingsInput = z.output<typeof updateAlertSettingsInputSchema>;
+export type UpdateAlertSettingsFormValues = z.input<
+  typeof updateAlertSettingsInputSchema
+>;
+export type UpdateAlertSettingsInput = z.output<
+  typeof updateAlertSettingsInputSchema
+>;
 
-export const updateAlertSettings = async ({ data }: { data: UpdateAlertSettingsInput }): Promise<void> => {
+export const updateAlertSettings = async ({
+  data,
+}: {
+  data: UpdateAlertSettingsInput;
+}): Promise<void> => {
   await Promise.all([
-    api.put('/api/v2/preferences/alertCostThreshold', { value: data.costThreshold }),
-    api.put('/api/v2/preferences/alertDurationThresholdHours', { value: data.durationHours }),
+    api.put('/api/v2/preferences/alertCostThreshold', {
+      value: data.costThreshold,
+    }),
+    api.put('/api/v2/preferences/alertDurationThresholdHours', {
+      value: data.durationHours,
+    }),
     api.put('/api/v2/preferences/teamsWebhookUrl', { value: data.webhookUrl }),
   ]);
 };
@@ -31,13 +43,17 @@ type UseUpdateAlertSettingsOptions = {
   mutationConfig?: MutationConfig<typeof updateAlertSettings>;
 };
 
-export const useUpdateAlertSettings = ({ mutationConfig }: UseUpdateAlertSettingsOptions = {}) => {
+export const useUpdateAlertSettings = ({
+  mutationConfig,
+}: UseUpdateAlertSettingsOptions = {}) => {
   const queryClient = useQueryClient();
   const { onSuccess, ...restConfig } = mutationConfig || {};
 
   return useMutation({
     onSuccess: (...args) => {
-      queryClient.invalidateQueries({ queryKey: getAlertSettingsQueryOptions().queryKey });
+      queryClient.invalidateQueries({
+        queryKey: getAlertSettingsQueryOptions().queryKey,
+      });
       onSuccess?.(...args);
     },
     ...restConfig,

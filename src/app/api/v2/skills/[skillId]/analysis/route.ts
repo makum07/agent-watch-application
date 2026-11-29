@@ -6,14 +6,18 @@ import {
   getNextCycleNumber,
   createAnalysisCycle,
 } from '@/lib/services/skill-registry';
-import { generateAnalysisPrompt, generatePromptPreview, runSkillAnalysis } from '@/lib/services/self-healing-controller';
+import {
+  generateAnalysisPrompt,
+  generatePromptPreview,
+  runSkillAnalysis,
+} from '@/lib/services/self-healing-controller';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> }
+  { params }: { params: Promise<{ skillId: string }> },
 ) {
   try {
     const { skillId } = await params;
@@ -22,7 +26,8 @@ export async function GET(
     const preview = req.nextUrl.searchParams.get('preview');
     if (preview === '1') {
       const prompt = generatePromptPreview(skillId, sourceId);
-      if (!prompt) return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
+      if (!prompt)
+        return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
       return NextResponse.json({ prompt });
     }
 
@@ -35,7 +40,7 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> }
+  { params }: { params: Promise<{ skillId: string }> },
 ) {
   try {
     const { skillId } = await params;
@@ -57,23 +62,42 @@ export async function POST(
     }
 
     const cycleNumber = getNextCycleNumber(skillId, sourceId);
-    const prompt = customPrompt || generatePromptPreview(skillId, sourceId) || generateAnalysisPrompt(detail.skill, detail);
+    const prompt =
+      customPrompt ||
+      generatePromptPreview(skillId, sourceId) ||
+      generateAnalysisPrompt(detail.skill, detail);
 
-    const sessionIds = [...new Set(detail.recentExecutions.map(e => e.sessionId))];
+    const sessionIds = [
+      ...new Set(detail.recentExecutions.map((e) => e.sessionId)),
+    ];
     const db = getDatabase(sourceId);
-    const fbRows = db.prepare(`
+    const fbRows = db
+      .prepare(
+        `
       SELECT fi.id FROM feedback_items fi
       INNER JOIN skill_executions se ON fi.session_id = se.session_id AND fi.agent_id = se.agent_id
       WHERE se.skill_id = ?
-    `).all(skillId) as Array<{ id: string }>;
-    const feedbackIds = fbRows.map(r => r.id);
+    `,
+      )
+      .all(skillId) as Array<{ id: string }>;
+    const feedbackIds = fbRows.map((r) => r.id);
 
-    const cycle = createAnalysisCycle(skillId, cycleNumber, 'manual', prompt, sessionIds, feedbackIds, sourceId);
+    const cycle = createAnalysisCycle(
+      skillId,
+      cycleNumber,
+      'manual',
+      prompt,
+      sessionIds,
+      feedbackIds,
+      sourceId,
+    );
 
     setImmediate(() => {
-      runSkillAnalysis(cycle.id, skillId, customPrompt, sourceId, model).catch(err => {
-        console.error('Skill analysis failed:', err);
-      });
+      runSkillAnalysis(cycle.id, skillId, customPrompt, sourceId, model).catch(
+        (err) => {
+          console.error('Skill analysis failed:', err);
+        },
+      );
     });
 
     return NextResponse.json(cycle, { status: 201 });

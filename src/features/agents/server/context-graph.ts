@@ -10,10 +10,15 @@ const GAP_MS = 5 * 60 * 1000; // same threshold as agent-sidebar.tsx
  * This matches exactly what the user sees in the sidebar groupings.
  */
 export function assignRounds(
-  agents: Array<{ id: string; start_time: number | null; end_time: number | null; duration_ms: number | null }>
+  agents: Array<{
+    id: string;
+    start_time: number | null;
+    end_time: number | null;
+    duration_ms: number | null;
+  }>,
 ): Map<string, number> {
   const sorted = [...agents]
-    .filter(a => a.start_time != null)
+    .filter((a) => a.start_time != null)
     .sort((a, b) => (a.start_time ?? 0) - (b.start_time ?? 0));
 
   const roundMap = new Map<string, number>();
@@ -26,7 +31,8 @@ export function assignRounds(
     const prev = sorted[i - 1];
     const curr = sorted[i];
 
-    const prevEnd = prev.end_time ?? ((prev.start_time ?? 0) + (prev.duration_ms ?? 0));
+    const prevEnd =
+      prev.end_time ?? (prev.start_time ?? 0) + (prev.duration_ms ?? 0);
     const currStart = curr.start_time ?? 0;
 
     if (currStart - prevEnd > GAP_MS) round++;
@@ -41,7 +47,12 @@ export function assignRounds(
  * `source` (sampled every `step` chars) appears literally in `target`.
  * Catches verbatim excerpts the orchestrator forwarded into a new agent's prompt.
  */
-export function containsExcerpt(source: string, target: string, windowSize = 60, step = 40): boolean {
+export function containsExcerpt(
+  source: string,
+  target: string,
+  windowSize = 60,
+  step = 40,
+): boolean {
   if (!source || !target || source.length < windowSize) return false;
   const src = source.toLowerCase();
   const tgt = target.toLowerCase();
@@ -52,14 +63,21 @@ export function containsExcerpt(source: string, target: string, windowSize = 60,
 }
 
 /** Which agents in a session delegated to, or used the output of, which others. */
-export function buildContextGraph(db: Database.Database, id: string): Record<string, AgentContextEntry> {
+export function buildContextGraph(
+  db: Database.Database,
+  id: string,
+): Record<string, AgentContextEntry> {
   // Load every non-root agent with timing + content fields
-  const rows = db.prepare(`
+  const rows = db
+    .prepare(
+      `
     SELECT id, prompt, response, start_time, end_time, duration_ms
     FROM agents
     WHERE session_id = ? AND depth > 0
     ORDER BY start_time ASC NULLS LAST
-  `).all(id) as Array<{
+  `,
+    )
+    .all(id) as Array<{
     id: string;
     prompt: string | null;
     response: string | null;
@@ -77,7 +95,11 @@ export function buildContextGraph(db: Database.Database, id: string): Record<str
   const graph: Record<string, AgentContextEntry> = {};
   const ensure = (agentId: string) => {
     if (!graph[agentId]) {
-      graph[agentId] = { round: roundMap.get(agentId) ?? null, delegatedBy: [], consumedBy: [] };
+      graph[agentId] = {
+        round: roundMap.get(agentId) ?? null,
+        delegatedBy: [],
+        consumedBy: [],
+      };
     }
   };
 

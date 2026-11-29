@@ -43,7 +43,9 @@ export function discoverSessions(sourceId?: string): DiscoveredSession[] {
     const files = listJsonlFiles(projectDir);
     const realCwd = resolveProjectCwd(files);
     const projectPath = realCwd || decodeProjectPath(dirName);
-    const projectDisplayName = realCwd ? relativeToHome(realCwd) : getProjectDisplayName(dirName);
+    const projectDisplayName = realCwd
+      ? relativeToHome(realCwd)
+      : getProjectDisplayName(dirName);
 
     for (const filePath of files) {
       try {
@@ -64,7 +66,10 @@ export function discoverSessions(sourceId?: string): DiscoveredSession[] {
     }
   }
 
-  return sessions.sort((a, b) => new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime());
+  return sessions.sort(
+    (a, b) =>
+      new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime(),
+  );
 }
 
 /**
@@ -77,22 +82,35 @@ export function backfillContentIndex(sourceId?: string, limit = 8): number {
   const db = getDatabase(sourceId);
   const discovered = discoverSessions(sourceId);
   const indexedIds = new Set(
-    (db.prepare('SELECT id FROM conversations').all() as { id: string }[]).map(r => r.id)
+    (db.prepare('SELECT id FROM conversations').all() as { id: string }[]).map(
+      (r) => r.id,
+    ),
   );
-  const missing = discovered.filter(s => !indexedIds.has(s.id)).slice(0, limit);
+  const missing = discovered
+    .filter((s) => !indexedIds.has(s.id))
+    .slice(0, limit);
   for (const s of missing) {
-    try { ingestSession(s.id, sourceId); } catch { /* best-effort */ }
+    try {
+      ingestSession(s.id, sourceId);
+    } catch {
+      /* best-effort */
+    }
   }
   return missing.length;
 }
 
-export function ingestSession(sessionId: string, sourceId?: string): Session | null {
+export function ingestSession(
+  sessionId: string,
+  sourceId?: string,
+): Session | null {
   const db = getDatabase(sourceId);
 
-  const cached = db.prepare('SELECT * FROM conversations WHERE id = ?').get(sessionId) as Record<string, unknown> | undefined;
+  const cached = db
+    .prepare('SELECT * FROM conversations WHERE id = ?')
+    .get(sessionId) as Record<string, unknown> | undefined;
 
   const sessions = discoverSessions(sourceId);
-  const found = sessions.find(s => s.id === sessionId);
+  const found = sessions.find((s) => s.id === sessionId);
 
   if (!found) {
     if (cached) {
@@ -107,46 +125,62 @@ export function ingestSession(sessionId: string, sourceId?: string): Session | n
   if (cached) {
     const freshProject = found.projectDisplayName || found.projectPath;
     if (freshProject && freshProject !== cached.project) {
-      db.prepare('UPDATE conversations SET project = ? WHERE id = ?').run(freshProject, sessionId);
+      db.prepare('UPDATE conversations SET project = ? WHERE id = ?').run(
+        freshProject,
+        sessionId,
+      );
     }
   }
 
   // Also re-index if any non-root agent is missing its prompt (old schema gap)
   const missingPrompt = cached
-    ? (db.prepare(
-        "SELECT 1 FROM agents WHERE session_id = ? AND depth > 0 AND prompt IS NULL LIMIT 1"
-      ).get(sessionId) != null)
+    ? db
+        .prepare(
+          'SELECT 1 FROM agents WHERE session_id = ? AND depth > 0 AND prompt IS NULL LIMIT 1',
+        )
+        .get(sessionId) != null
     : false;
 
   // Re-index if no agents have skill data but the JSONL file contains Skill calls or invoked_skills (pre-v5 gap)
   let missingSkills = false;
   if (cached) {
-    const hasSkillData = db.prepare(
-      "SELECT 1 FROM agents WHERE session_id = ? AND skill_invocations IS NOT NULL AND skill_invocations != '[]' LIMIT 1"
-    ).get(sessionId);
+    const hasSkillData = db
+      .prepare(
+        "SELECT 1 FROM agents WHERE session_id = ? AND skill_invocations IS NOT NULL AND skill_invocations != '[]' LIMIT 1",
+      )
+      .get(sessionId);
     if (!hasSkillData) {
       try {
         const content = fs.readFileSync(found.filePath, 'utf8');
-        missingSkills = content.includes('"name":"Skill"') || content.includes('"name": "Skill"') || content.includes('"invoked_skills"') || content.includes('"attributionSkill"');
-      } catch { /* non-fatal */ }
+        missingSkills =
+          content.includes('"name":"Skill"') ||
+          content.includes('"name": "Skill"') ||
+          content.includes('"invoked_skills"') ||
+          content.includes('"attributionSkill"');
+      } catch {
+        /* non-fatal */
+      }
     }
   }
 
   // Re-index once if error/denial accounting hasn't been computed yet (v10 gap)
   const missingErrorCounts = cached
-    ? (db.prepare(
-        "SELECT 1 FROM agents WHERE session_id = ? AND denied_tool_count IS NULL LIMIT 1"
-      ).get(sessionId) != null)
+    ? db
+        .prepare(
+          'SELECT 1 FROM agents WHERE session_id = ? AND denied_tool_count IS NULL LIMIT 1',
+        )
+        .get(sessionId) != null
     : false;
 
   // Re-index once if this session predates the full-text message index (v14 gap)
   const missingMessageIndex = cached
-    ? (db.prepare(
-        "SELECT 1 FROM message_fts WHERE session_id = ? LIMIT 1"
-      ).get(sessionId) == null)
+    ? db
+        .prepare('SELECT 1 FROM message_fts WHERE session_id = ? LIMIT 1')
+        .get(sessionId) == null
     : false;
 
-  const shouldReindex = !cached ||
+  const shouldReindex =
+    !cached ||
     new Date(found.lastModified).getTime() > (cached.last_modified as number) ||
     missingPrompt ||
     missingSkills ||
@@ -164,19 +198,25 @@ export function ingestSession(sessionId: string, sourceId?: string): Session | n
   return buildSessionFromDb(sessionId, db);
 }
 
-function indexSession(discovered: DiscoveredSession, db: Database.Database, sourceId?: string) {
+function indexSession(
+  discovered: DiscoveredSession,
+  db: Database.Database,
+  sourceId?: string,
+) {
   const agents = correlateAgents(discovered.filePath, discovered.projectDir);
 
-  db.prepare(`
+  db.prepare(
+    `
     INSERT OR REPLACE INTO conversations (id, project, created, last_modified, file_path, status)
     VALUES (?, ?, ?, ?, ?, ?)
-  `).run(
+  `,
+  ).run(
     discovered.id,
     discovered.projectDisplayName || discovered.projectPath,
     new Date(discovered.created).getTime(),
     new Date(discovered.lastModified).getTime(),
     discovered.filePath,
-    'completed'
+    'completed',
   );
 
   if (agents.length === 0) return;
@@ -185,7 +225,9 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
 
   db.prepare('DELETE FROM agents WHERE session_id = ?').run(discovered.id);
   db.prepare('DELETE FROM artifacts WHERE session_id = ?').run(discovered.id);
-  db.prepare('DELETE FROM timeline_events WHERE session_id = ?').run(discovered.id);
+  db.prepare('DELETE FROM timeline_events WHERE session_id = ?').run(
+    discovered.id,
+  );
   db.prepare('DELETE FROM message_fts WHERE session_id = ?').run(discovered.id);
 
   const insertAgent = db.prepare(`
@@ -216,9 +258,13 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
   `);
 
   const agentIdMap = new Map<string, string>();
-  const agentSkillMap: Array<{ id: string; skillInvocations: SkillInvocation[] }> = [];
+  const agentSkillMap: Array<{
+    id: string;
+    skillInvocations: SkillInvocation[];
+  }> = [];
   for (const correlated of agents) {
-    const agentId = crypto.createHash('sha256')
+    const agentId = crypto
+      .createHash('sha256')
       .update(`${discovered.id}:${correlated.conversationId}`)
       .digest('hex')
       .slice(0, 16);
@@ -226,13 +272,15 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
   }
 
   // Build a map of conversationId → parsed messages for prompt lookup
-  const parsedByConvId = new Map(agents.map(a => [a.conversationId, a.parsed.messages]));
+  const parsedByConvId = new Map(
+    agents.map((a) => [a.conversationId, a.parsed.messages]),
+  );
 
   const insertAll = db.transaction(() => {
     for (const correlated of agents) {
       const agentId = agentIdMap.get(correlated.conversationId)!;
       const parentId = correlated.parentConversationId
-        ? agentIdMap.get(correlated.parentConversationId) ?? null
+        ? (agentIdMap.get(correlated.parentConversationId) ?? null)
         : null;
 
       const msgs = correlated.parsed.messages;
@@ -245,24 +293,36 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
         if (msg.role === 'tool') continue;
         const text = msg.content
           .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
-          .map(b => b.text)
+          .map((b) => b.text)
           // Some transcripts embed non-printable control chars (e.g. word-level
           // diff/emphasis markers from workflow scripts) — strip so they never
           // leak into a search snippet shown to the user.
-          .map(t => t.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ''))
+          .map((t) => t.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, ''))
           .join('\n')
           .trim()
           .slice(0, 8000);
         if (!text) continue;
-        insertMessage.run(text, discovered.id, msg.role, new Date(msg.timestamp).getTime());
+        insertMessage.run(
+          text,
+          discovered.id,
+          msg.role,
+          new Date(msg.timestamp).getTime(),
+        );
       }
 
-      let totalInput = 0, totalOutput = 0, totalCacheCreate = 0, totalCacheRead = 0;
-      let errorToolCount = 0, deniedToolCount = 0;
+      let totalInput = 0,
+        totalOutput = 0,
+        totalCacheCreate = 0,
+        totalCacheRead = 0;
+      let errorToolCount = 0,
+        deniedToolCount = 0;
       let model = correlated.agentToolCall?.model || 'claude-sonnet-4-6';
       const toolCounts = new Map<string, number>();
       const skillInvocations: SkillInvocation[] = [];
-      const pendingSkills = new Map<string, { skill: string; args: string | null; startTime: string }>();
+      const pendingSkills = new Map<
+        string,
+        { skill: string; args: string | null; startTime: string }
+      >();
 
       for (const msg of msgs) {
         if (msg.tokenUsage) {
@@ -287,8 +347,8 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
             if (block.is_error) {
               errorToolCount++;
               const resultText = block.content
-                .filter(b => b.type === 'text')
-                .map(b => (b as { type: 'text'; text: string }).text)
+                .filter((b) => b.type === 'text')
+                .map((b) => (b as { type: 'text'; text: string }).text)
                 .join('\n');
               if (isPermissionDenial(resultText)) deniedToolCount++;
             }
@@ -311,18 +371,34 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
       }
       // Capture skills that completed without a matching tool_result
       for (const [id, pending] of pendingSkills) {
-        skillInvocations.push({ id, ...pending, endTime: null, durationMs: null });
+        skillInvocations.push({
+          id,
+          ...pending,
+          endTime: null,
+          durationMs: null,
+        });
       }
 
       // Capture directly invoked skills (via /skill-name, appear as invoked_skills attachments)
       for (const invoked of correlated.parsed.invokedSkills) {
-        const alreadyTracked = skillInvocations.some(s => s.skill === invoked.name);
+        const alreadyTracked = skillInvocations.some(
+          (s) => s.skill === invoked.name,
+        );
         if (!alreadyTracked) {
           skillInvocations.push({
-            id: crypto.createHash('sha256').update(`invoked:${discovered.id}:${invoked.name}:${invoked.timestamp || ''}`).digest('hex').slice(0, 16),
+            id: crypto
+              .createHash('sha256')
+              .update(
+                `invoked:${discovered.id}:${invoked.name}:${invoked.timestamp || ''}`,
+              )
+              .digest('hex')
+              .slice(0, 16),
             skill: invoked.name,
             args: null,
-            startTime: invoked.timestamp || correlated.parsed.firstTimestamp || new Date().toISOString(),
+            startTime:
+              invoked.timestamp ||
+              correlated.parsed.firstTimestamp ||
+              new Date().toISOString(),
             endTime: null,
             durationMs: null,
           });
@@ -334,24 +410,34 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
       }
 
       const children = agents
-        .filter(a => a.parentConversationId === correlated.conversationId)
+        .filter((a) => a.parentConversationId === correlated.conversationId)
         .sort((a, b) => {
-          const aTime = a.parsed.firstTimestamp ? new Date(a.parsed.firstTimestamp).getTime() : 0;
-          const bTime = b.parsed.firstTimestamp ? new Date(b.parsed.firstTimestamp).getTime() : 0;
+          const aTime = a.parsed.firstTimestamp
+            ? new Date(a.parsed.firstTimestamp).getTime()
+            : 0;
+          const bTime = b.parsed.firstTimestamp
+            ? new Date(b.parsed.firstTimestamp).getTime()
+            : 0;
           return aTime - bTime;
         })
-        .map(a => agentIdMap.get(a.conversationId)!)
+        .map((a) => agentIdMap.get(a.conversationId)!)
         .filter(Boolean);
 
       const lastMsg = msgs[msgs.length - 1];
-      const response = lastMsg?.role === 'assistant'
-        ? extractText(lastMsg.content).slice(0, 2000)
-        : null;
+      const response =
+        lastMsg?.role === 'assistant'
+          ? extractText(lastMsg.content).slice(0, 2000)
+          : null;
 
       // Resolve prompt: prefer meta.json field, then look up from parent's tool_use block
       let prompt: string | null = correlated.agentToolCall?.prompt ?? null;
-      if (!prompt && correlated.parentToolUseId && correlated.parentConversationId) {
-        const parentMsgs = parsedByConvId.get(correlated.parentConversationId) ?? [];
+      if (
+        !prompt &&
+        correlated.parentToolUseId &&
+        correlated.parentConversationId
+      ) {
+        const parentMsgs =
+          parsedByConvId.get(correlated.parentConversationId) ?? [];
         outer: for (const pmsg of parentMsgs) {
           for (const block of pmsg.content) {
             if (
@@ -359,7 +445,8 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
               block.id === correlated.parentToolUseId
             ) {
               const inp = block.input as Record<string, unknown>;
-              prompt = (inp.prompt as string) || (inp.description as string) || null;
+              prompt =
+                (inp.prompt as string) || (inp.description as string) || null;
               break outer;
             }
           }
@@ -373,14 +460,23 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
         parentId,
         correlated.parentConversationId,
         correlated.parentToolUseId,
-        correlated.depth === 0 ? 'orchestrator' : (correlated.workflowRunId ? 'workflow' : 'subagent'),
-        correlated.agentToolCall?.agentType ?? correlated.agentToolCall?.subagentType ?? null,
+        correlated.depth === 0
+          ? 'orchestrator'
+          : correlated.workflowRunId
+            ? 'workflow'
+            : 'subagent',
+        correlated.agentToolCall?.agentType ??
+          correlated.agentToolCall?.subagentType ??
+          null,
         model,
-        (deniedToolCount > 0 || errorToolCount > 0) ? 'completed_with_errors' : 'completed',
+        deniedToolCount > 0 || errorToolCount > 0
+          ? 'completed_with_errors'
+          : 'completed',
         firstTimestamp ? new Date(firstTimestamp).getTime() : null,
         lastTimestamp ? new Date(lastTimestamp).getTime() : null,
         firstTimestamp && lastTimestamp
-          ? new Date(lastTimestamp).getTime() - new Date(firstTimestamp).getTime()
+          ? new Date(lastTimestamp).getTime() -
+              new Date(firstTimestamp).getTime()
           : 0,
         prompt,
         correlated.agentLabel ?? correlated.agentToolCall?.description ?? null,
@@ -393,20 +489,37 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
         totalCacheCreate,
         totalCacheRead,
         totalInput + totalOutput + totalCacheCreate + totalCacheRead,
-        JSON.stringify(Array.from(toolCounts.entries()).map(([name, count]) => ({ name, count }))),
+        JSON.stringify(
+          Array.from(toolCounts.entries()).map(([name, count]) => ({
+            name,
+            count,
+          })),
+        ),
         JSON.stringify(children),
         correlated.depth,
         correlated.filePath,
         JSON.stringify(skillInvocations),
         errorToolCount,
-        deniedToolCount
+        deniedToolCount,
       );
 
       if (firstTimestamp) {
-        insertTimeline.run(discovered.id, agentId, 'agent_start', new Date(firstTimestamp).getTime(), '{}');
+        insertTimeline.run(
+          discovered.id,
+          agentId,
+          'agent_start',
+          new Date(firstTimestamp).getTime(),
+          '{}',
+        );
       }
       if (lastTimestamp) {
-        insertTimeline.run(discovered.id, agentId, 'agent_end', new Date(lastTimestamp).getTime(), '{}');
+        insertTimeline.run(
+          discovered.id,
+          agentId,
+          'agent_end',
+          new Date(lastTimestamp).getTime(),
+          '{}',
+        );
       }
 
       const artifacts = extractArtifacts(msgs, agentId, discovered.id);
@@ -423,7 +536,7 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
           artifact.contentSize,
           artifact.agentId,
           '[]',
-          '[]'
+          '[]',
         );
       }
     }
@@ -442,13 +555,20 @@ function indexSession(discovered: DiscoveredSession, db: Database.Database, sour
   }
 }
 
-function buildSessionFromDb(sessionId: string, db: Database.Database): Session | null {
-  const conv = db.prepare('SELECT * FROM conversations WHERE id = ?').get(sessionId) as Record<string, unknown> | undefined;
+function buildSessionFromDb(
+  sessionId: string,
+  db: Database.Database,
+): Session | null {
+  const conv = db
+    .prepare('SELECT * FROM conversations WHERE id = ?')
+    .get(sessionId) as Record<string, unknown> | undefined;
   if (!conv) return null;
 
-  const agentRows = db.prepare('SELECT * FROM agents WHERE session_id = ?').all(sessionId) as Record<string, unknown>[];
+  const agentRows = db
+    .prepare('SELECT * FROM agents WHERE session_id = ?')
+    .all(sessionId) as Record<string, unknown>[];
 
-  const agents: Agent[] = agentRows.map(row => ({
+  const agents: Agent[] = agentRows.map((row) => ({
     id: row.id as string,
     sessionId: row.session_id as string,
     conversationId: row.conversation_id as string,
@@ -457,46 +577,61 @@ function buildSessionFromDb(sessionId: string, db: Database.Database): Session |
     toolUseId: row.tool_use_id as string | null,
     type: row.type as 'orchestrator' | 'subagent' | 'workflow',
     subagentType: row.subagent_type as string | null,
-    model: row.model as string || 'claude-sonnet-4-6',
+    model: (row.model as string) || 'claude-sonnet-4-6',
     status: (row.status as Agent['status']) || 'completed',
     errorToolCount: (row.error_tool_count as number) || 0,
     deniedToolCount: (row.denied_tool_count as number) || 0,
-    startTime: row.start_time ? new Date(row.start_time as number).toISOString() : new Date().toISOString(),
-    endTime: row.end_time ? new Date(row.end_time as number).toISOString() : null,
-    durationMs: row.duration_ms as number || 0,
+    startTime: row.start_time
+      ? new Date(row.start_time as number).toISOString()
+      : new Date().toISOString(),
+    endTime: row.end_time
+      ? new Date(row.end_time as number).toISOString()
+      : null,
+    durationMs: (row.duration_ms as number) || 0,
     prompt: row.prompt as string | null,
     description: row.description as string | null,
     response: row.response as string | null,
     schema: row.schema_json ? JSON.parse(row.schema_json as string) : null,
     isolation: row.isolation as 'worktree' | null,
-    messageCount: row.message_count as number || 0,
+    messageCount: (row.message_count as number) || 0,
     tokenUsage: {
-      input: row.tokens_input as number || 0,
-      output: row.tokens_output as number || 0,
-      cacheCreation: row.tokens_cache_creation as number || 0,
-      cacheRead: row.tokens_cache_read as number || 0,
-      total: row.tokens_total as number || 0,
+      input: (row.tokens_input as number) || 0,
+      output: (row.tokens_output as number) || 0,
+      cacheCreation: (row.tokens_cache_creation as number) || 0,
+      cacheRead: (row.tokens_cache_read as number) || 0,
+      total: (row.tokens_total as number) || 0,
     },
-    toolCalls: JSON.parse(row.tool_call_summary as string || '[]'),
-    skillInvocations: JSON.parse(row.skill_invocations as string || '[]'),
-    children: JSON.parse(row.children as string || '[]'),
-    depth: row.depth as number || 0,
+    toolCalls: JSON.parse((row.tool_call_summary as string) || '[]'),
+    skillInvocations: JSON.parse((row.skill_invocations as string) || '[]'),
+    children: JSON.parse((row.children as string) || '[]'),
+    depth: (row.depth as number) || 0,
   }));
 
-  const rootAgent = agents.find(a => a.parentId === null) || agents[0];
+  const rootAgent = agents.find((a) => a.parentId === null) || agents[0];
 
   const totalTokens = agents.reduce((sum, a) => sum + a.tokenUsage.total, 0);
-  const totalToolCalls = agents.reduce((sum, a) =>
-    sum + a.toolCalls.reduce((s, t) => s + t.count, 0), 0);
+  const totalToolCalls = agents.reduce(
+    (sum, a) => sum + a.toolCalls.reduce((s, t) => s + t.count, 0),
+    0,
+  );
 
   const modelCounts = new Map<string, number>();
   for (const a of agents) {
-    modelCounts.set(a.model, (modelCounts.get(a.model) || 0) + a.tokenUsage.total);
+    modelCounts.set(
+      a.model,
+      (modelCounts.get(a.model) || 0) + a.tokenUsage.total,
+    );
   }
-  const primaryModel = [...modelCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || 'claude-sonnet-4-6';
+  const primaryModel =
+    [...modelCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ||
+    'claude-sonnet-4-6';
 
-  const startTime = rootAgent?.startTime ? new Date(rootAgent.startTime).getTime() : Date.now();
-  const endTimes = agents.filter(a => a.endTime).map(a => new Date(a.endTime!).getTime());
+  const startTime = rootAgent?.startTime
+    ? new Date(rootAgent.startTime).getTime()
+    : Date.now();
+  const endTimes = agents
+    .filter((a) => a.endTime)
+    .map((a) => new Date(a.endTime!).getTime());
   const endTime = endTimes.length ? Math.max(...endTimes) : startTime;
   const wallClock = endTime - startTime;
   const agentTime = agents.reduce((sum, a) => sum + a.durationMs, 0);
@@ -511,8 +646,12 @@ function buildSessionFromDb(sessionId: string, db: Database.Database): Session |
   return {
     id: sessionId,
     project: conv.project as string,
-    created: conv.created ? new Date(conv.created as number).toISOString() : new Date().toISOString(),
-    lastModified: conv.last_modified ? new Date(conv.last_modified as number).toISOString() : new Date().toISOString(),
+    created: conv.created
+      ? new Date(conv.created as number).toISOString()
+      : new Date().toISOString(),
+    lastModified: conv.last_modified
+      ? new Date(conv.last_modified as number).toISOString()
+      : new Date().toISOString(),
     status: 'completed',
     totalMessages: agents.reduce((s, a) => s + a.messageCount, 0),
     totalTokens,
@@ -530,17 +669,22 @@ function buildSessionFromDb(sessionId: string, db: Database.Database): Session |
   };
 }
 
-function extractText(content: import('@/types/session').ContentBlock[]): string {
+function extractText(
+  content: import('@/types/session').ContentBlock[],
+): string {
   return content
-    .filter(b => b.type === 'text')
-    .map(b => (b as { type: 'text'; text: string }).text)
+    .filter((b) => b.type === 'text')
+    .map((b) => (b as { type: 'text'; text: string }).text)
     .join('\n');
 }
 
-export function forceReindex(sessionId: string, sourceId?: string): Session | null {
+export function forceReindex(
+  sessionId: string,
+  sourceId?: string,
+): Session | null {
   const db = getDatabase(sourceId);
   const sessions = discoverSessions(sourceId);
-  const found = sessions.find(s => s.id === sessionId);
+  const found = sessions.find((s) => s.id === sessionId);
   if (!found) return null;
 
   db.prepare('DELETE FROM agents WHERE session_id = ?').run(sessionId);
@@ -552,10 +696,20 @@ export function forceReindex(sessionId: string, sourceId?: string): Session | nu
   return buildSessionFromDb(sessionId, db);
 }
 
-export function getAgentMessages(sessionId: string, agentId: string, page = 0, limit = 50, sourceId?: string) {
+export function getAgentMessages(
+  sessionId: string,
+  agentId: string,
+  page = 0,
+  limit = 50,
+  sourceId?: string,
+) {
   const db = getDatabase(sourceId);
 
-  const agent = db.prepare('SELECT conversation_id, session_id, jsonl_path FROM agents WHERE id = ?').get(agentId) as
+  const agent = db
+    .prepare(
+      'SELECT conversation_id, session_id, jsonl_path FROM agents WHERE id = ?',
+    )
+    .get(agentId) as
     | { conversation_id: string; session_id: string; jsonl_path?: string }
     | undefined;
 
@@ -567,9 +721,9 @@ export function getAgentMessages(sessionId: string, agentId: string, page = 0, l
     convPath = agent.jsonl_path;
   } else {
     // Fallback: derive from conversations table (works for root orchestrator only)
-    const conv = db.prepare('SELECT file_path FROM conversations WHERE id = ?').get(sessionId) as
-      | { file_path: string }
-      | undefined;
+    const conv = db
+      .prepare('SELECT file_path FROM conversations WHERE id = ?')
+      .get(sessionId) as { file_path: string } | undefined;
     if (!conv) return null;
     const projectDir = path.dirname(conv.file_path);
     convPath = path.join(projectDir, `${agent.conversation_id}.jsonl`);

@@ -6,7 +6,7 @@ import { resolveSessionSource } from '@/lib/api/resolve-source';
 // Avoids double dynamic segments which Turbopack doesn't handle well
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await params;
@@ -16,11 +16,20 @@ export async function GET(
     const limit = parseInt(url.searchParams.get('limit') || '50', 10);
 
     if (!agentId) {
-      return NextResponse.json({ error: 'agentId is required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'agentId is required' },
+        { status: 400 },
+      );
     }
 
     const sourceId = await resolveSessionSource(req, id);
-    const result = getAgentMessages(id, agentId, page, Math.min(limit, 100), sourceId);
+    const result = getAgentMessages(
+      id,
+      agentId,
+      page,
+      Math.min(limit, 100),
+      sourceId,
+    );
 
     if (!result) {
       return NextResponse.json({ error: 'Agent not found' }, { status: 404 });

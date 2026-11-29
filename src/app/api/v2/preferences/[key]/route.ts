@@ -3,7 +3,7 @@ import { setPreference } from '@/lib/services/preferences';
 
 export async function PUT(
   req: NextRequest,
-  { params }: { params: Promise<{ key: string }> }
+  { params }: { params: Promise<{ key: string }> },
 ) {
   try {
     const { key } = await params;

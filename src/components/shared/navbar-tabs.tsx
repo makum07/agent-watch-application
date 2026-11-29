@@ -24,15 +24,25 @@ export function NavBarTabs({ activePage, search, rightSlot }: NavBarTabsProps) {
 
   useEffect(() => {
     fetch('/api/v2/alerts?status=active&limit=1')
-      .then(r => r.json())
-      .then(d => setUnreadAlerts(d.activeCount ?? 0))
+      .then((r) => r.json())
+      .then((d) => setUnreadAlerts(d.activeCount ?? 0))
       .catch(() => {});
   }, []);
 
   const navItems = [
-    { href: '/',        label: 'Home',   icon: Home,  page: 'home'   as ActivePage },
-    { href: '/skills',  label: 'Skills', icon: Wand2, page: 'skills' as ActivePage },
-    { href: '/alerts',  label: 'Alerts', icon: Bell,  page: 'alerts' as ActivePage },
+    { href: '/', label: 'Home', icon: Home, page: 'home' as ActivePage },
+    {
+      href: '/skills',
+      label: 'Skills',
+      icon: Wand2,
+      page: 'skills' as ActivePage,
+    },
+    {
+      href: '/alerts',
+      label: 'Alerts',
+      icon: Bell,
+      page: 'alerts' as ActivePage,
+    },
   ];
 
   return (
@@ -65,9 +75,7 @@ export function NavBarTabs({ activePage, search, rightSlot }: NavBarTabsProps) {
 
       {/* Search — flexes to fill remaining space, never overlaps neighbors */}
       <div className="flex-1 min-w-0 flex justify-center">
-        <div className="w-full min-w-0 max-w-md">
-          {search}
-        </div>
+        <div className="w-full min-w-0 max-w-md">{search}</div>
       </div>
 
       {/* Right: slot + theme toggle */}

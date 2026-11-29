@@ -5,7 +5,10 @@ import type { Agent } from '@/types/session';
 // it can truncate or paraphrase it. Fall back to a prefix match against the
 // real ids before giving up, so a mangled id still resolves to the right
 // agent instead of rendering as a raw hex fragment.
-export function resolveAgentById(agentMap: Map<string, Agent>, id: string | null | undefined): Agent | undefined {
+export function resolveAgentById(
+  agentMap: Map<string, Agent>,
+  id: string | null | undefined,
+): Agent | undefined {
   if (!id) return undefined;
   const exact = agentMap.get(id);
   if (exact) return exact;
@@ -17,32 +20,91 @@ export function resolveAgentById(agentMap: Map<string, Agent>, id: string | null
 }
 
 // Named agent types with fixed colors
-const NAMED_TYPE_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  Orchestrator: { bg: 'var(--aw-phase-blue)',       text: 'var(--aw-blue)',              border: 'var(--aw-blue-bg)' },
-  Explore:      { bg: 'var(--aw-green-bg)',          text: 'var(--aw-green)',             border: 'var(--aw-green-bg-2)' },
-  Plan:         { bg: 'var(--aw-phase-orange)',      text: 'var(--aw-orange)',            border: 'var(--aw-orange-bg)' },
-  'general-purpose': { bg: 'var(--aw-purple-bg-deep2)', text: 'var(--aw-purple)',        border: 'var(--aw-purple-border)' },
-  'code-reviewer':   { bg: 'var(--aw-code-reviewer-bg)', text: 'var(--aw-red)',          border: 'var(--aw-code-reviewer-border)' },
-  Workflow:     { bg: 'var(--aw-green-bg)',          text: 'var(--aw-green-bright)',      border: 'var(--aw-green-bg-2)' },
+const NAMED_TYPE_COLORS: Record<
+  string,
+  { bg: string; text: string; border: string }
+> = {
+  Orchestrator: {
+    bg: 'var(--aw-phase-blue)',
+    text: 'var(--aw-blue)',
+    border: 'var(--aw-blue-bg)',
+  },
+  Explore: {
+    bg: 'var(--aw-green-bg)',
+    text: 'var(--aw-green)',
+    border: 'var(--aw-green-bg-2)',
+  },
+  Plan: {
+    bg: 'var(--aw-phase-orange)',
+    text: 'var(--aw-orange)',
+    border: 'var(--aw-orange-bg)',
+  },
+  'general-purpose': {
+    bg: 'var(--aw-purple-bg-deep2)',
+    text: 'var(--aw-purple)',
+    border: 'var(--aw-purple-border)',
+  },
+  'code-reviewer': {
+    bg: 'var(--aw-code-reviewer-bg)',
+    text: 'var(--aw-red)',
+    border: 'var(--aw-code-reviewer-border)',
+  },
+  Workflow: {
+    bg: 'var(--aw-green-bg)',
+    text: 'var(--aw-green-bright)',
+    border: 'var(--aw-green-bg-2)',
+  },
 };
 
 // Palette for dynamically-labeled agents (workflow subagents with free-form labels)
 const PALETTE = [
-  { bg: 'var(--aw-phase-blue)',      text: 'var(--aw-blue)',         border: 'var(--aw-blue-bg)' },       // blue
-  { bg: 'var(--aw-green-bg)',        text: 'var(--aw-green-bright)', border: 'var(--aw-green-bg-2)' },    // teal-green
-  { bg: 'var(--aw-phase-orange)',    text: 'var(--aw-orange)',       border: 'var(--aw-orange-bg)' },      // orange
-  { bg: 'var(--aw-purple-bg-deep2)', text: 'var(--aw-purple)',       border: 'var(--aw-purple-border)' }, // purple
-  { bg: 'var(--aw-salmon-bg)',       text: 'var(--aw-red-light)',    border: 'var(--aw-salmon-border)' }, // salmon
-  { bg: 'var(--aw-teal-bg)',         text: 'var(--aw-cyan)',         border: 'var(--aw-teal-border)' },   // cyan
-  { bg: 'var(--aw-amber-bg)',        text: 'var(--aw-amber)',        border: 'var(--aw-amber-border)' },  // amber
-  { bg: 'var(--aw-lime-bg)',         text: 'var(--aw-lime)',         border: 'var(--aw-lime-border)' },   // lime
+  {
+    bg: 'var(--aw-phase-blue)',
+    text: 'var(--aw-blue)',
+    border: 'var(--aw-blue-bg)',
+  }, // blue
+  {
+    bg: 'var(--aw-green-bg)',
+    text: 'var(--aw-green-bright)',
+    border: 'var(--aw-green-bg-2)',
+  }, // teal-green
+  {
+    bg: 'var(--aw-phase-orange)',
+    text: 'var(--aw-orange)',
+    border: 'var(--aw-orange-bg)',
+  }, // orange
+  {
+    bg: 'var(--aw-purple-bg-deep2)',
+    text: 'var(--aw-purple)',
+    border: 'var(--aw-purple-border)',
+  }, // purple
+  {
+    bg: 'var(--aw-salmon-bg)',
+    text: 'var(--aw-red-light)',
+    border: 'var(--aw-salmon-border)',
+  }, // salmon
+  {
+    bg: 'var(--aw-teal-bg)',
+    text: 'var(--aw-cyan)',
+    border: 'var(--aw-teal-border)',
+  }, // cyan
+  {
+    bg: 'var(--aw-amber-bg)',
+    text: 'var(--aw-amber)',
+    border: 'var(--aw-amber-border)',
+  }, // amber
+  {
+    bg: 'var(--aw-lime-bg)',
+    text: 'var(--aw-lime)',
+    border: 'var(--aw-lime-border)',
+  }, // lime
 ];
 
 /** Simple stable hash to pick a palette color for a given label */
 function hashLabel(label: string): number {
   let h = 0;
   for (let i = 0; i < label.length; i++) {
-    h = ((h << 5) - h) + label.charCodeAt(i);
+    h = (h << 5) - h + label.charCodeAt(i);
     h |= 0;
   }
   return Math.abs(h) % PALETTE.length;
@@ -60,8 +122,12 @@ export function formatAgentLabel(raw: string): string {
   // Kebab/snake case → Title Case (e.g. "session-format-researcher" → "Session Format Researcher")
   return raw
     .split(/[-_]+/)
-    .map(word => {
-      if (['api', 'ui', 'db', 'aws', 'llm', 'ai', 'ac'].includes(word.toLowerCase())) {
+    .map((word) => {
+      if (
+        ['api', 'ui', 'db', 'aws', 'llm', 'ai', 'ac'].includes(
+          word.toLowerCase(),
+        )
+      ) {
         return word.toUpperCase();
       }
       return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
@@ -75,22 +141,33 @@ export function formatAgentLabel(raw: string): string {
  * own name IS its identity (e.g. "gtc-application-context").
  */
 const BUILTIN_TYPES = new Set([
-  'Explore', 'Plan', 'general-purpose', 'code-reviewer',
-  'claude', 'claude-code-guide', 'statusline-setup',
+  'Explore',
+  'Plan',
+  'general-purpose',
+  'code-reviewer',
+  'claude',
+  'claude-code-guide',
+  'statusline-setup',
 ]);
 
 /** What class of agent this is — drives badge styling so a gtc-* agent never
  *  reads as a generic "Workflow Subagent". */
-export type AgentKind = 'orchestrator' | 'builtin' | 'general-purpose' | 'project' | 'workflow' | 'unknown';
+export type AgentKind =
+  | 'orchestrator'
+  | 'builtin'
+  | 'general-purpose'
+  | 'project'
+  | 'workflow'
+  | 'unknown';
 
 export interface AgentDisplay {
-  name: string;            // Primary display name
-  shortName: string;       // Abbreviated (max ~16 chars)
-  typeLabel: string;       // Secondary type hint ("Project agent", "Orchestrator", etc.)
-  kind: AgentKind;         // Resolved class — distinguishes project/custom vs workflow vs built-in
-  agentName: string | null;// Resolved agent identity (subagent_type) when known
+  name: string; // Primary display name
+  shortName: string; // Abbreviated (max ~16 chars)
+  typeLabel: string; // Secondary type hint ("Project agent", "Orchestrator", etc.)
+  kind: AgentKind; // Resolved class — distinguishes project/custom vs workflow vs built-in
+  agentName: string | null; // Resolved agent identity (subagent_type) when known
   color: { bg: string; text: string; border: string };
-  initials: string;        // 1–2 letter initials for avatars/compact views
+  initials: string; // 1–2 letter initials for avatars/compact views
 }
 
 // ─── Status display ──────────────────────────────────────────────────────
@@ -100,11 +177,11 @@ export interface AgentDisplay {
 export type StatusTone = 'ok' | 'warn' | 'danger' | 'running' | 'idle';
 
 export const STATUS_TONE_HEX: Record<StatusTone, string> = {
-  ok:      '#3fb950',
-  warn:    '#d29922',
-  danger:  '#f85149',
+  ok: '#3fb950',
+  warn: '#d29922',
+  danger: '#f85149',
   running: '#58a6ff',
-  idle:    '#8b949e',
+  idle: '#8b949e',
 };
 
 export interface StatusDisplay {
@@ -115,20 +192,34 @@ export interface StatusDisplay {
 }
 
 export function getStatusDisplay(
-  agent: Pick<Agent, 'status' | 'errorToolCount' | 'deniedToolCount'>
+  agent: Pick<Agent, 'status' | 'errorToolCount' | 'deniedToolCount'>,
 ): StatusDisplay {
   const denied = agent.deniedToolCount ?? 0;
   const errors = agent.errorToolCount ?? 0;
   const detail = [
     denied > 0 ? `${denied} denied tool call${denied !== 1 ? 's' : ''}` : null,
-    errors - denied > 0 ? `${errors - denied} failed tool call${errors - denied !== 1 ? 's' : ''}` : null,
-  ].filter(Boolean).join(' · ');
+    errors - denied > 0
+      ? `${errors - denied} failed tool call${errors - denied !== 1 ? 's' : ''}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   switch (agent.status) {
     case 'running':
-      return { label: 'running', tone: 'running', hex: STATUS_TONE_HEX.running, title: 'Still running' };
+      return {
+        label: 'running',
+        tone: 'running',
+        hex: STATUS_TONE_HEX.running,
+        title: 'Still running',
+      };
     case 'errored':
-      return { label: 'errored', tone: 'danger', hex: STATUS_TONE_HEX.danger, title: 'Agent errored' };
+      return {
+        label: 'errored',
+        tone: 'danger',
+        hex: STATUS_TONE_HEX.danger,
+        title: 'Agent errored',
+      };
     case 'completed_with_errors': {
       // Denials are the most serious signal (deliverable may not have been produced).
       if (denied > 0) {
@@ -147,9 +238,19 @@ export function getStatusDisplay(
       };
     }
     case 'completed':
-      return { label: 'completed', tone: 'ok', hex: STATUS_TONE_HEX.ok, title: 'Completed cleanly' };
+      return {
+        label: 'completed',
+        tone: 'ok',
+        hex: STATUS_TONE_HEX.ok,
+        title: 'Completed cleanly',
+      };
     default:
-      return { label: agent.status || 'unknown', tone: 'idle', hex: STATUS_TONE_HEX.idle, title: 'Unknown status' };
+      return {
+        label: agent.status || 'unknown',
+        tone: 'idle',
+        hex: STATUS_TONE_HEX.idle,
+        title: 'Unknown status',
+      };
   }
 }
 
@@ -178,7 +279,8 @@ export function getAgentDisplay(agent: Agent): AgentDisplay {
     const colorIdx = hashLabel(desc || 'workflow');
     const color = PALETTE[colorIdx];
     const words = formatted.split(' ');
-    const initials = words.length >= 2 ? words[0][0] + words[1][0] : formatted.slice(0, 2);
+    const initials =
+      words.length >= 2 ? words[0][0] + words[1][0] : formatted.slice(0, 2);
     return {
       name: formatted,
       shortName: formatted.slice(0, 18),
@@ -195,8 +297,10 @@ export function getAgentDisplay(agent: Agent): AgentDisplay {
     const color = NAMED_TYPE_COLORS[subType] ?? PALETTE[hashLabel(subType)];
     const shortDesc = desc ? formatAgentLabel(desc) : '';
     const name = shortDesc ? `${subType}: ${shortDesc}` : subType;
-    const shortName = subType + (shortDesc ? `: ${shortDesc.slice(0, 20)}` : '');
-    const initials = subType === 'general-purpose' ? 'GP' : subType.slice(0, 2).toUpperCase();
+    const shortName =
+      subType + (shortDesc ? `: ${shortDesc.slice(0, 20)}` : '');
+    const initials =
+      subType === 'general-purpose' ? 'GP' : subType.slice(0, 2).toUpperCase();
     return {
       name,
       shortName: shortName.slice(0, 28),
@@ -214,7 +318,8 @@ export function getAgentDisplay(agent: Agent): AgentDisplay {
   if (subType) {
     const color = PALETTE[hashLabel(subType)];
     const words = formatAgentLabel(subType).split(' ');
-    const initials = words.length >= 2 ? words[0][0] + words[1][0] : subType.slice(0, 2);
+    const initials =
+      words.length >= 2 ? words[0][0] + words[1][0] : subType.slice(0, 2);
     return {
       name: subType,
       shortName: subType.length > 24 ? subType.slice(0, 23) + '…' : subType,
@@ -232,7 +337,8 @@ export function getAgentDisplay(agent: Agent): AgentDisplay {
     const colorIdx = hashLabel(desc);
     const color = PALETTE[colorIdx];
     const words = formatted.split(' ');
-    const initials = words.length >= 2 ? words[0][0] + words[1][0] : formatted.slice(0, 2);
+    const initials =
+      words.length >= 2 ? words[0][0] + words[1][0] : formatted.slice(0, 2);
     return {
       name: formatted,
       shortName: formatted.slice(0, 18),

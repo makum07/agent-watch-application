@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string; cycleId: string }> }
+  { params }: { params: Promise<{ skillId: string; cycleId: string }> },
 ) {
   try {
     const { cycleId } = await params;
@@ -29,7 +29,7 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string; cycleId: string }> }
+  { params }: { params: Promise<{ skillId: string; cycleId: string }> },
 ) {
   try {
     const { skillId, cycleId } = await params;
@@ -41,7 +41,10 @@ export async function POST(
     }
 
     if (cycle.status !== 'awaiting_review') {
-      return NextResponse.json({ error: 'Cycle is not awaiting review' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Cycle is not awaiting review' },
+        { status: 400 },
+      );
     }
 
     let fixPrompt = cycle.fixPrompt;
@@ -55,15 +58,20 @@ export async function POST(
     }
 
     if (!fixPrompt) {
-      return NextResponse.json({ error: 'No fix prompt available' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'No fix prompt available' },
+        { status: 400 },
+      );
     }
 
     updateAnalysisCycle(cycleId, { fixPrompt, status: 'applying' }, sourceId);
 
     setImmediate(() => {
-      applySkillFix(cycleId, skillId, fixPrompt!, sourceId, model).catch(err => {
-        console.error('Fix application failed:', err);
-      });
+      applySkillFix(cycleId, skillId, fixPrompt!, sourceId, model).catch(
+        (err) => {
+          console.error('Fix application failed:', err);
+        },
+      );
     });
 
     return NextResponse.json({ status: 'applying' });
@@ -74,7 +82,7 @@ export async function POST(
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string; cycleId: string }> }
+  { params }: { params: Promise<{ skillId: string; cycleId: string }> },
 ) {
   try {
     const { cycleId } = await params;
@@ -84,22 +92,37 @@ export async function PATCH(
     try {
       const body = await req.json();
       action = body.action;
-    } catch { /* no body */ }
+    } catch {
+      /* no body */
+    }
 
     if (action !== 'cancel') {
-      return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Unsupported action' },
+        { status: 400 },
+      );
     }
 
     const cycle = getAnalysisCycle(cycleId, sourceId);
-    if (!cycle) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+    if (!cycle)
+      return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
     if (cycle.status !== 'analyzing' && cycle.status !== 'applying') {
-      return NextResponse.json({ error: 'Cycle is not running' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Cycle is not running' },
+        { status: 400 },
+      );
     }
 
     const killed = cancelJob(cycleId);
     if (!killed) {
-      return NextResponse.json({ error: 'No running process found for this cycle — it may have just finished' }, { status: 409 });
+      return NextResponse.json(
+        {
+          error:
+            'No running process found for this cycle — it may have just finished',
+        },
+        { status: 409 },
+      );
     }
 
     return NextResponse.json({ ok: true, status: 'cancelling' });
@@ -110,7 +133,7 @@ export async function PATCH(
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string; cycleId: string }> }
+  { params }: { params: Promise<{ skillId: string; cycleId: string }> },
 ) {
   try {
     const { cycleId } = await params;

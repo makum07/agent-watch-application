@@ -5,10 +5,18 @@ import { randomUUID } from 'crypto';
 import { execSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
-import { registerActiveCycle, unregisterActiveCycle, resolveApproval, waitForApproval } from '@/lib/hooks/permission-state';
+import {
+  registerActiveCycle,
+  unregisterActiveCycle,
+  resolveApproval,
+  waitForApproval,
+} from '@/lib/hooks/permission-state';
 import { generateImprovementPrompt } from '@/lib/services/improvement-prompt';
 import { findExternalSkillDirsFromSession } from '@/lib/services/external-dirs';
-import { applyEditLocally, isNativePermissionBlock } from '@/lib/services/direct-edit-apply';
+import {
+  applyEditLocally,
+  isNativePermissionBlock,
+} from '@/lib/services/direct-edit-apply';
 import { readCwdFromJsonl } from '@/lib/parser/session-cwd';
 import {
   spawnClaudeCli,
@@ -17,9 +25,18 @@ import {
   waitForClaudeExit,
   writePermissionHookSettings,
 } from '@/lib/services/claude-cli';
-import { translateStreamEvent, createStreamLogger, createCycleBroadcaster } from '@/lib/services/cli-stream-log';
+import {
+  translateStreamEvent,
+  createStreamLogger,
+  createCycleBroadcaster,
+} from '@/lib/services/cli-stream-log';
 import { sanitizeClaudeCliModel } from '@/lib/claude-models';
-import { registerJob, unregisterJob, isJobCancelled, cancelJob } from '@/lib/services/job-control';
+import {
+  registerJob,
+  unregisterJob,
+  isJobCancelled,
+  cancelJob,
+} from '@/lib/services/job-control';
 import { env } from '@/config/env';
 
 interface DbFeedbackItem {
@@ -60,7 +77,9 @@ function mapCycle(row: DbCycle) {
     claudeResponse: row.claude_response,
     status: row.status,
     createdAt: new Date(row.created_at).toISOString(),
-    completedAt: row.completed_at ? new Date(row.completed_at).toISOString() : null,
+    completedAt: row.completed_at
+      ? new Date(row.completed_at).toISOString()
+      : null,
     snapshotSize: row.jsonl_snapshot_size ?? null,
     fileChanges: row.file_changes ? JSON.parse(row.file_changes) : null,
     streamEntries: row.stream_entries ? JSON.parse(row.stream_entries) : null,
@@ -100,7 +119,10 @@ function parseUnifiedDiff(diffText: string): ParsedFileDiff[] {
 
     // Extract hunk content only (from @@ onwards) — cap at 20k chars
     const hunkStart = section.indexOf('\n@@');
-    const diff = hunkStart >= 0 ? section.slice(hunkStart + 1, hunkStart + 1 + 20_000) : '';
+    const diff =
+      hunkStart >= 0
+        ? section.slice(hunkStart + 1, hunkStart + 1 + 20_000)
+        : '';
 
     files.push({ filePath, isNew, isDeleted, additions, deletions, diff });
   }
@@ -108,13 +130,17 @@ function parseUnifiedDiff(diffText: string): ParsedFileDiff[] {
   return files;
 }
 
-function captureFileChanges(projectCwd: string): import('@/types/feedback').FileChange[] {
+function captureFileChanges(
+  projectCwd: string,
+): import('@/types/feedback').FileChange[] {
   const changes: import('@/types/feedback').FileChange[] = [];
 
   try {
     // Unstaged changes to tracked files
     const diffOutput = execSync('git diff -U3', {
-      cwd: projectCwd, shell: 'cmd.exe', timeout: 10_000,
+      cwd: projectCwd,
+      shell: 'cmd.exe',
+      timeout: 10_000,
     }).toString('utf8');
     for (const f of parseUnifiedDiff(diffOutput)) {
       changes.push({
@@ -128,9 +154,11 @@ function captureFileChanges(projectCwd: string): import('@/types/feedback').File
 
     // Staged changes (index vs HEAD)
     const stagedDiff = execSync('git diff --cached -U3', {
-      cwd: projectCwd, shell: 'cmd.exe', timeout: 10_000,
+      cwd: projectCwd,
+      shell: 'cmd.exe',
+      timeout: 10_000,
     }).toString('utf8');
-    const seen = new Set(changes.map(c => c.filePath));
+    const seen = new Set(changes.map((c) => c.filePath));
     for (const f of parseUnifiedDiff(stagedDiff)) {
       if (seen.has(f.filePath)) continue;
       changes.push({
@@ -144,14 +172,21 @@ function captureFileChanges(projectCwd: string): import('@/types/feedback').File
 
     // New untracked files not in git yet
     const untrackedRaw = execSync('git ls-files --others --exclude-standard', {
-      cwd: projectCwd, shell: 'cmd.exe', timeout: 5_000,
+      cwd: projectCwd,
+      shell: 'cmd.exe',
+      timeout: 5_000,
     }).toString('utf8');
-    for (const rel of untrackedRaw.split('\n').map(l => l.trim()).filter(Boolean)) {
+    for (const rel of untrackedRaw
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)) {
       try {
         const abs = path.join(projectCwd, rel);
         const content = fs.readFileSync(abs, 'utf8');
         const lines = content.split('\n');
-        const diff = `@@ -0,0 +1,${lines.length} @@\n` + lines.map(l => `+${l}`).join('\n');
+        const diff =
+          `@@ -0,0 +1,${lines.length} @@\n` +
+          lines.map((l) => `+${l}`).join('\n');
         changes.push({
           filePath: rel,
           type: 'create',
@@ -159,9 +194,13 @@ function captureFileChanges(projectCwd: string): import('@/types/feedback').File
           deletions: 0,
           diff: diff.slice(0, 20_000),
         });
-      } catch { /* skip unreadable */ }
+      } catch {
+        /* skip unreadable */
+      }
     }
-  } catch { /* not a git repo or git not available — non-fatal */ }
+  } catch {
+    /* not a git repo or git not available — non-fatal */
+  }
 
   return changes;
 }
@@ -172,14 +211,21 @@ function captureFileChanges(projectCwd: string): import('@/types/feedback').File
 // Claude Code was run from (the "cwd" field on its first line) — read that
 // directly rather than guessing the project's location from its Claude
 // Code slug, which breaks for any project outside the user's home directory.
-function resolveProjectCwd(db: ReturnType<typeof getDatabase>, sessionId: string): string {
+function resolveProjectCwd(
+  db: ReturnType<typeof getDatabase>,
+  sessionId: string,
+): string {
   try {
-    const conv = db.prepare('SELECT file_path FROM conversations WHERE id = ?').get(sessionId) as { file_path: string } | undefined;
+    const conv = db
+      .prepare('SELECT file_path FROM conversations WHERE id = ?')
+      .get(sessionId) as { file_path: string } | undefined;
     if (conv?.file_path && fs.existsSync(conv.file_path)) {
       const cwd = readCwdFromJsonl(conv.file_path);
       if (cwd) return cwd;
     }
-  } catch { /* fall back to server cwd */ }
+  } catch {
+    /* fall back to server cwd */
+  }
   return process.cwd();
 }
 
@@ -210,7 +256,10 @@ async function runClaudeResumeAsync(
       if (ci < 0) continue;
       const label = entry.slice(0, ci).trim();
       const srcPath = entry.slice(ci + 1).trim();
-      const srcId = label.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+      const srcId = label
+        .toLowerCase()
+        .replace(/\s+/g, '-')
+        .replace(/[^a-z0-9-]/g, '');
       const distroMatch = srcPath.match(/^\/\/wsl[^/]*\/([^/]+)/i);
       if (!distroMatch) continue; // not a WSL source
       // Step 1: check if this session exists in the WSL DB (separate try-catch)
@@ -218,13 +267,17 @@ async function runClaudeResumeAsync(
       let jsonlFilePath: string | undefined;
       try {
         const wslDb = getDatabase(srcId);
-        const row = wslDb.prepare('SELECT file_path FROM conversations WHERE id = ?').get(sessionId) as { file_path: string } | undefined;
+        const row = wslDb
+          .prepare('SELECT file_path FROM conversations WHERE id = ?')
+          .get(sessionId) as { file_path: string } | undefined;
         if (row?.file_path) {
           sessionDb = wslDb;
           wslDistro = distroMatch[1];
           jsonlFilePath = row.file_path;
         }
-      } catch { /* DB not accessible */ }
+      } catch {
+        /* DB not accessible */
+      }
       if (!wslDistro) continue;
 
       // Step 2: read cwd from JSONL — optional, fallback to home dir
@@ -236,7 +289,8 @@ async function runClaudeResumeAsync(
     }
   }
 
-  const projectCwd = resolvedProjectCwd ?? resolveProjectCwd(sessionDb, sessionId);
+  const projectCwd =
+    resolvedProjectCwd ?? resolveProjectCwd(sessionDb, sessionId);
 
   // Snapshot the working tree before Claude runs so rewind can restore it.
   // Skip for WSL sessions (cmd.exe can't run git in WSL cwd) and when the
@@ -244,10 +298,17 @@ async function runClaudeResumeAsync(
   const appCwd = process.cwd();
   if (!wslCtx && path.resolve(projectCwd) !== path.resolve(appCwd)) {
     try {
-      execSync(`git stash push --include-untracked -m "agentwatch-pre-${cycleId}"`, {
-        cwd: projectCwd, shell: 'cmd.exe', stdio: 'pipe',
-      });
-    } catch { /* not a git repo, or nothing to stash — non-fatal */ }
+      execSync(
+        `git stash push --include-untracked -m "agentwatch-pre-${cycleId}"`,
+        {
+          cwd: projectCwd,
+          shell: 'cmd.exe',
+          stdio: 'pipe',
+        },
+      );
+    } catch {
+      /* not a git repo, or nothing to stash — non-fatal */
+    }
   }
 
   const responseChunks: string[] = [];
@@ -258,7 +319,10 @@ async function runClaudeResumeAsync(
   let cleanupSettings: () => void = () => {};
   let settingsPath: string | undefined;
   if (!skipPermissions) {
-    const hookSettings = writePermissionHookSettings('agentwatch-hook', cycleId);
+    const hookSettings = writePermissionHookSettings(
+      'agentwatch-hook',
+      cycleId,
+    );
     settingsPath = hookSettings.settingsPath;
     cleanupSettings = hookSettings.cleanup;
     // Register this cycle so the hook endpoint knows which session is active
@@ -278,7 +342,9 @@ async function runClaudeResumeAsync(
       cwd: wslCtx ? wslCtx.wslCwd : projectCwd,
       wslDistro: wslCtx?.distro ?? null,
       model: resolvedModel,
-      permission: skipPermissions ? { mode: 'skipPermissions' } : { mode: 'hook', settingsPath: settingsPath! },
+      permission: skipPermissions
+        ? { mode: 'skipPermissions' }
+        : { mode: 'hook', settingsPath: settingsPath! },
       // Grant Read access to external skill/agent directories.
       externalDirs: externalSkillDirs,
     });
@@ -299,15 +365,25 @@ async function runClaudeResumeAsync(
     // tool_use here so that if its tool_result comes back as this kind of
     // native denial, we can offer the same browser approval card and, if
     // approved, write the change to disk ourselves.
-    const pendingToolCalls = new Map<string, { name: string; input: Record<string, unknown> }>();
-    const directApplyOutcomes: Array<{ file: string; applied: boolean; reason?: string }> = [];
+    const pendingToolCalls = new Map<
+      string,
+      { name: string; input: Record<string, unknown> }
+    >();
+    const directApplyOutcomes: Array<{
+      file: string;
+      applied: boolean;
+      reason?: string;
+    }> = [];
     // Claude sometimes emits more than one tool_use for what is content-wise
     // the same edit (e.g. a duplicated parallel tool call) — each gets its
     // own toolUseId, so without this they'd each independently trigger
     // handleBlockedEdit and show the user two approval cards for one change.
     // Keyed by the edit's actual content, not toolUseId, so duplicates reuse
     // the first request's outcome instead of prompting again.
-    const blockedEditResults = new Map<string, Promise<{ applied: boolean; reason?: string }>>();
+    const blockedEditResults = new Map<
+      string,
+      Promise<{ applied: boolean; reason?: string }>
+    >();
     let directApplyInFlight = 0;
     let turnEnded = false;
 
@@ -325,17 +401,17 @@ async function runClaudeResumeAsync(
       // message doesn't repeat the same line per duplicate call.
       const outcomes = directApplyOutcomes.splice(0);
       const seenOutcomes = new Set<string>();
-      const dedupedOutcomes = outcomes.filter(o => {
+      const dedupedOutcomes = outcomes.filter((o) => {
         const key = `${o.file}::${o.applied}::${o.reason ?? ''}`;
         if (seenOutcomes.has(key)) return false;
         seenOutcomes.add(key);
         return true;
       });
 
-      const lines = dedupedOutcomes.map(o =>
+      const lines = dedupedOutcomes.map((o) =>
         o.applied
           ? `- Applied directly to ${o.file} — Claude Code's Edit tool can't write this file, so AgentWatch wrote your approved change to disk outside the tool.`
-          : `- NOT applied to ${o.file}${o.reason ? ` (${o.reason})` : ''}`
+          : `- NOT applied to ${o.file}${o.reason ? ` (${o.reason})` : ''}`,
       );
       const continuation = [
         "The following Edit/Write attempts were blocked by Claude Code's own tool restrictions and were resolved outside the Edit tool after user review in AgentWatch:",
@@ -347,18 +423,32 @@ async function runClaudeResumeAsync(
 
       const msg = JSON.stringify({
         type: 'user',
-        message: { role: 'user', content: [{ type: 'text', text: continuation }] },
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text: continuation }],
+        },
       });
       child.stdin.write(msg + '\n', 'utf8');
     }
 
-    async function handleBlockedEdit(name: string, input: Record<string, unknown>) {
+    async function handleBlockedEdit(
+      name: string,
+      input: Record<string, unknown>,
+    ) {
       const filePath = String(input.file_path ?? 'unknown file');
-      const dedupeKey = JSON.stringify([name, filePath, input.old_string ?? input.content ?? '', input.new_string ?? '']);
+      const dedupeKey = JSON.stringify([
+        name,
+        filePath,
+        input.old_string ?? input.content ?? '',
+        input.new_string ?? '',
+      ]);
 
       let resultPromise = blockedEditResults.get(dedupeKey);
       if (!resultPromise) {
-        resultPromise = (async (): Promise<{ applied: boolean; reason?: string }> => {
+        resultPromise = (async (): Promise<{
+          applied: boolean;
+          reason?: string;
+        }> => {
           let approved: boolean;
 
           if (skipPermissions) {
@@ -368,10 +458,18 @@ async function runClaudeResumeAsync(
             approved = true;
           } else {
             const requestId = randomUUID();
-            broadcast('improvement_permission_request', { requestId, toolName: name, toolInput: input });
+            broadcast('improvement_permission_request', {
+              requestId,
+              toolName: name,
+              toolInput: input,
+            });
             const result = await waitForApproval(requestId);
             approved = result.approved;
-            broadcast('improvement_permission_resolved', { requestId, approved: result.approved, expired: result.expired });
+            broadcast('improvement_permission_resolved', {
+              requestId,
+              approved: result.approved,
+              expired: result.expired,
+            });
           }
 
           if (!approved) return { applied: false, reason: 'denied by user' };
@@ -397,8 +495,15 @@ async function runClaudeResumeAsync(
           responseChunks.push(entry.text);
         }
 
-        if (entry.kind === 'tool_use' && entry.toolUseId && (entry.toolName === 'Edit' || entry.toolName === 'Write')) {
-          pendingToolCalls.set(entry.toolUseId, { name: entry.toolName, input: entry.toolInput ?? {} });
+        if (
+          entry.kind === 'tool_use' &&
+          entry.toolUseId &&
+          (entry.toolName === 'Edit' || entry.toolName === 'Write')
+        ) {
+          pendingToolCalls.set(entry.toolUseId, {
+            name: entry.toolName,
+            input: entry.toolInput ?? {},
+          });
         }
 
         if (entry.kind === 'tool_result' && entry.toolUseId) {
@@ -422,7 +527,10 @@ async function runClaudeResumeAsync(
       }
     }
 
-    const { flushRemaining, getStderr } = attachStreamJsonParser(child, handleStreamEvent);
+    const { flushRemaining, getStderr } = attachStreamJsonParser(
+      child,
+      handleStreamEvent,
+    );
 
     const { exitCode, spawnError } = await waitForClaudeExit(child);
 
@@ -446,30 +554,48 @@ async function runClaudeResumeAsync(
       status = 'completed';
       response = fullResponse;
     } else {
-      status = (exitCode === 0 && !fullResponse) ? 'completed' : 'failed';
+      status = exitCode === 0 && !fullResponse ? 'completed' : 'failed';
       const parts: string[] = [];
-      if (spawnError) parts.push(`Spawn error: ${(spawnError as Error).message}`);
+      if (spawnError)
+        parts.push(`Spawn error: ${(spawnError as Error).message}`);
       if (stderr) parts.push(`Stderr:\n${stderr}`);
       if (fullResponse) parts.push(fullResponse);
-      response = parts.length > 0 ? parts.join('\n\n') : `Process exited with code ${exitCode}`;
+      response =
+        parts.length > 0
+          ? parts.join('\n\n')
+          : `Process exited with code ${exitCode}`;
     }
 
-    db.prepare(`
+    db.prepare(
+      `
       UPDATE improvement_cycles
       SET claude_response = ?, status = ?, completed_at = ?, file_changes = ?, stream_entries = ?
       WHERE id = ?
-    `).run(response, status, now, fileChanges.length ? JSON.stringify(fileChanges) : null, log.entries.length ? JSON.stringify(log.entries) : null, cycleId);
+    `,
+    ).run(
+      response,
+      status,
+      now,
+      fileChanges.length ? JSON.stringify(fileChanges) : null,
+      log.entries.length ? JSON.stringify(log.entries) : null,
+      cycleId,
+    );
 
     if (cancelled) {
-      broadcast('improvement_failed', { error: 'Stopped by user', cancelled: true });
+      broadcast('improvement_failed', {
+        error: 'Stopped by user',
+        cancelled: true,
+      });
     } else {
       broadcast('improvement_complete', { status, response, fileChanges });
     }
   } catch (err) {
     const errMsg = String(err);
-    db.prepare(`
+    db.prepare(
+      `
       UPDATE improvement_cycles SET claude_response = ?, status = 'failed', completed_at = ? WHERE id = ?
-    `).run(errMsg, Date.now(), cycleId);
+    `,
+    ).run(errMsg, Date.now(), cycleId);
     broadcast('improvement_failed', { error: errMsg });
   } finally {
     unregisterJob(cycleId);
@@ -480,14 +606,16 @@ async function runClaudeResumeAsync(
 
 export async function GET(
   _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id: sessionId } = await params;
     const db = getDatabase();
-    const cycles = db.prepare(
-      `SELECT * FROM improvement_cycles WHERE session_id = ? ORDER BY created_at DESC`
-    ).all(sessionId) as DbCycle[];
+    const cycles = db
+      .prepare(
+        `SELECT * FROM improvement_cycles WHERE session_id = ? ORDER BY created_at DESC`,
+      )
+      .all(sessionId) as DbCycle[];
     return NextResponse.json({ cycles: cycles.map(mapCycle) });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -496,18 +624,23 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id: sessionId } = await params;
     const db = getDatabase();
 
-    const items = db.prepare(
-      `SELECT * FROM feedback_items WHERE session_id = ? ORDER BY created_at ASC`
-    ).all(sessionId) as DbFeedbackItem[];
+    const items = db
+      .prepare(
+        `SELECT * FROM feedback_items WHERE session_id = ? ORDER BY created_at ASC`,
+      )
+      .all(sessionId) as DbFeedbackItem[];
 
     if (items.length === 0) {
-      return NextResponse.json({ error: 'No feedback items to apply' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'No feedback items to apply' },
+        { status: 400 },
+      );
     }
 
     // The improvement loop streams progress and delivers edit-approval prompts
@@ -517,7 +650,10 @@ export async function POST(
     // the app is started with `npm run dev` rather than `npm run dev:server`.)
     if (!getWsServer()) {
       return NextResponse.json(
-        { error: 'WebSocket server is not running, so live streaming and edit approvals cannot be delivered. Start the app with "npm run dev:server" (not "npm run dev"), then try again.' },
+        {
+          error:
+            'WebSocket server is not running, so live streaming and edit approvals cannot be delivered. Start the app with "npm run dev:server" (not "npm run dev"), then try again.',
+        },
         { status: 503 },
       );
     }
@@ -526,34 +662,49 @@ export async function POST(
     // one is still applying — the pre-run `git stash` snapshots the whole
     // working tree, so an overlapping cycle would stash away (and appear to
     // silently discard) the first cycle's not-yet-committed edits.
-    const activeCycle = db.prepare(
-      `SELECT id FROM improvement_cycles WHERE session_id = ? AND status = 'applying'`
-    ).get(sessionId) as { id: string } | undefined;
+    const activeCycle = db
+      .prepare(
+        `SELECT id FROM improvement_cycles WHERE session_id = ? AND status = 'applying'`,
+      )
+      .get(sessionId) as { id: string } | undefined;
     if (activeCycle) {
       return NextResponse.json(
-        { error: 'An improvement cycle is already running for this session. Wait for it to finish before starting another.' },
+        {
+          error:
+            'An improvement cycle is already running for this session. Wait for it to finish before starting another.',
+        },
         { status: 409 },
       );
     }
 
     const rewindCycleId = req.nextUrl.searchParams.get('rewind');
     if (rewindCycleId) {
-      const targetCycle = db.prepare(
-        `SELECT * FROM improvement_cycles WHERE id = ? AND session_id = ?`
-      ).get(rewindCycleId, sessionId) as DbCycle | undefined;
+      const targetCycle = db
+        .prepare(
+          `SELECT * FROM improvement_cycles WHERE id = ? AND session_id = ?`,
+        )
+        .get(rewindCycleId, sessionId) as DbCycle | undefined;
 
-      if (!targetCycle) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+      if (!targetCycle)
+        return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
       // Count non-rewound cycles from the target cycle onward (inclusive).
       // Each improvement cycle adds exactly one conversation turn, so this is
       // also how many times we need to call /rewind.
-      const { n: cyclesToRewind } = db.prepare(`
+      const { n: cyclesToRewind } = db
+        .prepare(
+          `
         SELECT COUNT(*) as n FROM improvement_cycles
         WHERE session_id = ? AND cycle_number >= ? AND status != 'rewound'
-      `).get(sessionId, targetCycle.cycle_number) as { n: number };
+      `,
+        )
+        .get(sessionId, targetCycle.cycle_number) as { n: number };
 
       if (cyclesToRewind === 0) {
-        return NextResponse.json({ error: 'All cycles from this point are already rewound' }, { status: 400 });
+        return NextResponse.json(
+          { error: 'All cycles from this point are already rewound' },
+          { status: 400 },
+        );
       }
 
       // Resolve the project working directory (same logic as apply)
@@ -566,12 +717,14 @@ export async function POST(
         try {
           execSync(
             `claude --resume ${sessionId} -p "/rewind" --dangerously-skip-permissions`,
-            { cwd: projectCwd, shell: 'cmd.exe', stdio: 'pipe' }
+            { cwd: projectCwd, shell: 'cmd.exe', stdio: 'pipe' },
           );
         } catch (e) {
           return NextResponse.json(
-            { error: `Claude Code /rewind failed on turn ${i + 1}/${cyclesToRewind}: ${String(e)}` },
-            { status: 500 }
+            {
+              error: `Claude Code /rewind failed on turn ${i + 1}/${cyclesToRewind}: ${String(e)}`,
+            },
+            { status: 500 },
           );
         }
       }
@@ -580,35 +733,60 @@ export async function POST(
       // the cycle ran. Claude Code's /rewind handles reverting its own file edits;
       // this stash pop restores whatever was already in the working tree beforehand.
       try {
-        const stashList = execSync('git stash list', { cwd: projectCwd, shell: 'cmd.exe' }).toString('utf8');
-        const line = stashList.split('\n').find(l => l.includes(`agentwatch-pre-${rewindCycleId}`));
+        const stashList = execSync('git stash list', {
+          cwd: projectCwd,
+          shell: 'cmd.exe',
+        }).toString('utf8');
+        const line = stashList
+          .split('\n')
+          .find((l) => l.includes(`agentwatch-pre-${rewindCycleId}`));
         if (line) {
           const ref = line.split(':')[0].trim(); // e.g. "stash@{2}"
-          execSync(`git stash pop ${ref}`, { cwd: projectCwd, shell: 'cmd.exe', stdio: 'pipe' });
+          execSync(`git stash pop ${ref}`, {
+            cwd: projectCwd,
+            shell: 'cmd.exe',
+            stdio: 'pipe',
+          });
         }
-      } catch { /* non-fatal — stash may not exist if working tree was clean before the cycle */ }
+      } catch {
+        /* non-fatal — stash may not exist if working tree was clean before the cycle */
+      }
 
       // Mark this cycle and all later ones as rewound
-      db.prepare(`
+      db.prepare(
+        `
         UPDATE improvement_cycles SET status = 'rewound'
         WHERE session_id = ? AND cycle_number >= ?
-      `).run(sessionId, targetCycle.cycle_number);
+      `,
+      ).run(sessionId, targetCycle.cycle_number);
 
       return NextResponse.json({ ok: true, rewoundCycles: cyclesToRewind });
     }
 
     // Allow an optional custom prompt and permission mode from the client
-    let body: { customPrompt?: string; skipPermissions?: boolean; model?: string } = {};
-    try { body = await req.json(); } catch { /* no body is fine */ }
+    let body: {
+      customPrompt?: string;
+      skipPermissions?: boolean;
+      model?: string;
+    } = {};
+    try {
+      body = await req.json();
+    } catch {
+      /* no body is fine */
+    }
     const skipPermissions = body.skipPermissions === true;
 
-    const row = db.prepare(
-      `SELECT MAX(cycle_number) as n FROM improvement_cycles WHERE session_id = ?`
-    ).get(sessionId) as { n: number | null };
+    const row = db
+      .prepare(
+        `SELECT MAX(cycle_number) as n FROM improvement_cycles WHERE session_id = ?`,
+      )
+      .get(sessionId) as { n: number | null };
     const cycleNumber = (row?.n ?? 0) + 1;
 
     // Query the JSONL path once — used for snapshot size, projectCwd, and external skill detection
-    const conv = db.prepare('SELECT file_path FROM conversations WHERE id = ?').get(sessionId) as { file_path: string } | undefined;
+    const conv = db
+      .prepare('SELECT file_path FROM conversations WHERE id = ?')
+      .get(sessionId) as { file_path: string } | undefined;
     const jsonlPath = conv?.file_path ?? null;
 
     let snapshotSize = 0;
@@ -616,24 +794,52 @@ export async function POST(
       if (jsonlPath && fs.existsSync(jsonlPath)) {
         snapshotSize = fs.statSync(jsonlPath).size;
       }
-    } catch { /* non-fatal */ }
+    } catch {
+      /* non-fatal */
+    }
 
     const projectCwd = resolveProjectCwd(db, sessionId);
-    const externalSkillDirs = jsonlPath ? findExternalSkillDirsFromSession(jsonlPath, projectCwd) : [];
-    const prompt = body.customPrompt?.trim() || generateImprovementPrompt(sessionId, items);
+    const externalSkillDirs = jsonlPath
+      ? findExternalSkillDirsFromSession(jsonlPath, projectCwd)
+      : [];
+    const prompt =
+      body.customPrompt?.trim() || generateImprovementPrompt(sessionId, items);
     const cycleId = randomUUID();
     const now = Date.now();
 
-    db.prepare(`
+    db.prepare(
+      `
       INSERT INTO improvement_cycles
         (id, session_id, cycle_number, feedback_ids, generated_prompt, status, jsonl_snapshot_size, permission_mode, created_at)
       VALUES (?, ?, ?, ?, ?, 'applying', ?, ?, ?)
-    `).run(cycleId, sessionId, cycleNumber, JSON.stringify(items.map(i => i.id)), prompt, snapshotSize || null, skipPermissions ? 'skip' : 'approve', now);
+    `,
+    ).run(
+      cycleId,
+      sessionId,
+      cycleNumber,
+      JSON.stringify(items.map((i) => i.id)),
+      prompt,
+      snapshotSize || null,
+      skipPermissions ? 'skip' : 'approve',
+      now,
+    );
 
     // Fire-and-forget — client polls GET or listens via WebSocket
-    setImmediate(() => runClaudeResumeAsync(cycleId, sessionId, prompt, projectCwd, externalSkillDirs, skipPermissions, body.model));
+    setImmediate(() =>
+      runClaudeResumeAsync(
+        cycleId,
+        sessionId,
+        prompt,
+        projectCwd,
+        externalSkillDirs,
+        skipPermissions,
+        body.model,
+      ),
+    );
 
-    const cycle = db.prepare(`SELECT * FROM improvement_cycles WHERE id = ?`).get(cycleId) as DbCycle;
+    const cycle = db
+      .prepare(`SELECT * FROM improvement_cycles WHERE id = ?`)
+      .get(cycleId) as DbCycle;
     return NextResponse.json(mapCycle(cycle), { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -642,31 +848,50 @@ export async function POST(
 
 export async function PATCH(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id: sessionId } = await params;
     const db = getDatabase();
 
     let body: { cycleId?: string; action?: string } = {};
-    try { body = await req.json(); } catch { /* no body */ }
-
-    if (body.action !== 'cancel' || !body.cycleId) {
-      return NextResponse.json({ error: 'Expected { action: "cancel", cycleId }' }, { status: 400 });
+    try {
+      body = await req.json();
+    } catch {
+      /* no body */
     }
 
-    const cycle = db.prepare(
-      `SELECT status FROM improvement_cycles WHERE id = ? AND session_id = ?`
-    ).get(body.cycleId, sessionId) as { status: string } | undefined;
-    if (!cycle) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+    if (body.action !== 'cancel' || !body.cycleId) {
+      return NextResponse.json(
+        { error: 'Expected { action: "cancel", cycleId }' },
+        { status: 400 },
+      );
+    }
+
+    const cycle = db
+      .prepare(
+        `SELECT status FROM improvement_cycles WHERE id = ? AND session_id = ?`,
+      )
+      .get(body.cycleId, sessionId) as { status: string } | undefined;
+    if (!cycle)
+      return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
     if (cycle.status !== 'applying') {
-      return NextResponse.json({ error: 'Cycle is not running' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Cycle is not running' },
+        { status: 400 },
+      );
     }
 
     const killed = cancelJob(body.cycleId);
     if (!killed) {
-      return NextResponse.json({ error: 'No running process found for this cycle — it may have just finished' }, { status: 409 });
+      return NextResponse.json(
+        {
+          error:
+            'No running process found for this cycle — it may have just finished',
+        },
+        { status: 409 },
+      );
     }
 
     return NextResponse.json({ ok: true, status: 'cancelling' });
@@ -677,22 +902,28 @@ export async function PATCH(
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id: sessionId } = await params;
     const db = getDatabase();
 
     if (req.nextUrl.searchParams.get('clearRewound') === 'true') {
-      db.prepare(`DELETE FROM improvement_cycles WHERE session_id = ? AND status = 'rewound'`).run(sessionId);
+      db.prepare(
+        `DELETE FROM improvement_cycles WHERE session_id = ? AND status = 'rewound'`,
+      ).run(sessionId);
       return NextResponse.json({ ok: true });
     }
 
     const cycleId = req.nextUrl.searchParams.get('cycleId');
-    if (!cycleId) return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
+    if (!cycleId)
+      return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
 
-    const result = db.prepare(`DELETE FROM improvement_cycles WHERE id = ? AND session_id = ?`).run(cycleId, sessionId);
-    if (result.changes === 0) return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+    const result = db
+      .prepare(`DELETE FROM improvement_cycles WHERE id = ? AND session_id = ?`)
+      .run(cycleId, sessionId);
+    if (result.changes === 0)
+      return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
     return NextResponse.json({ ok: true });
   } catch (err) {

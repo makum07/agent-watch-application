@@ -6,7 +6,9 @@ import { db } from '../db';
 export const alertsHandlers = [
   http.get('*/api/v2/alerts', ({ request }) => {
     const limit = Number(new URL(request.url).searchParams.get('limit') ?? 50);
-    const alerts = [...db.alerts].sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+    const alerts = [...db.alerts]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, limit);
     return HttpResponse.json({
       alerts,
       total: db.alerts.length,
@@ -15,16 +17,23 @@ export const alertsHandlers = [
   }),
 
   http.patch('*/api/v2/alerts/:id', async ({ params, request }) => {
-    const { status } = (await request.json()) as { status: 'dismissed' | 'resolved' };
+    const { status } = (await request.json()) as {
+      status: 'dismissed' | 'resolved';
+    };
     const target = db.alerts.find((a) => a.id === params.id);
-    if (!target) return HttpResponse.json({ error: 'Alert not found' }, { status: 404 });
+    if (!target)
+      return HttpResponse.json({ error: 'Alert not found' }, { status: 404 });
     const now = Date.now();
     db.alerts = db.alerts.map((a) =>
-      a.sessionId === target.sessionId && a.thresholdType === target.thresholdType && a.status === 'active'
+      a.sessionId === target.sessionId &&
+      a.thresholdType === target.thresholdType &&
+      a.status === 'active'
         ? { ...a, status, resolvedAt: now, updatedAt: now }
         : a,
     );
-    return HttpResponse.json({ alert: db.alerts.find((a) => a.id === params.id) });
+    return HttpResponse.json({
+      alert: db.alerts.find((a) => a.id === params.id),
+    });
   }),
 
   http.get('*/api/v2/preferences', () => HttpResponse.json(db.preferences)),

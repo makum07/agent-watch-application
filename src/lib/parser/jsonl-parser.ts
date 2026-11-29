@@ -36,8 +36,18 @@ interface RawMessage {
 export type RawContentBlock =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string }
-  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; tool_use_id: string; content: RawContentBlock[] | string; is_error?: boolean };
+  | {
+      type: 'tool_use';
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+    }
+  | {
+      type: 'tool_result';
+      tool_use_id: string;
+      content: RawContentBlock[] | string;
+      is_error?: boolean;
+    };
 
 export interface ParsedMessage {
   index: number;
@@ -70,14 +80,24 @@ export interface ParsedConversation {
 
 export function parseJsonlFile(filePath: string): ParsedConversation {
   if (!fs.existsSync(filePath)) {
-    return { messages: [], invokedSkills: [], firstTimestamp: null, lastTimestamp: null };
+    return {
+      messages: [],
+      invokedSkills: [],
+      firstTimestamp: null,
+      lastTimestamp: null,
+    };
   }
 
   let content: string;
   try {
     content = fs.readFileSync(filePath, 'utf8');
   } catch {
-    return { messages: [], invokedSkills: [], firstTimestamp: null, lastTimestamp: null };
+    return {
+      messages: [],
+      invokedSkills: [],
+      firstTimestamp: null,
+      lastTimestamp: null,
+    };
   }
 
   const lines = content.split('\n');
@@ -92,7 +112,10 @@ export function parseJsonlFile(filePath: string): ParsedConversation {
     try {
       const line: RawLine = JSON.parse(trimmed);
 
-      if (line.attachment?.type === 'invoked_skills' && Array.isArray(line.attachment.skills)) {
+      if (
+        line.attachment?.type === 'invoked_skills' &&
+        Array.isArray(line.attachment.skills)
+      ) {
         for (const skill of line.attachment.skills) {
           if (skill.name) {
             invokedSkills.push({
@@ -112,15 +135,27 @@ export function parseJsonlFile(filePath: string): ParsedConversation {
       if (line.type === 'user' && line.message.content) {
         const rawContent = line.message.content;
         const firstText = Array.isArray(rawContent)
-          ? (rawContent.find(b => b.type === 'text') as { type: 'text'; text: string } | undefined)?.text
-          : typeof rawContent === 'string' ? rawContent : undefined;
+          ? (
+              rawContent.find((b) => b.type === 'text') as
+                { type: 'text'; text: string } | undefined
+            )?.text
+          : typeof rawContent === 'string'
+            ? rawContent
+            : undefined;
         if (firstText) {
-          const bdMatch = firstText.match(/^Base directory for this skill:\s*(.+)/);
+          const bdMatch = firstText.match(
+            /^Base directory for this skill:\s*(.+)/,
+          );
           if (bdMatch) {
             const skillDir = bdMatch[1].trim();
-            const skillName = skillDir.replace(/\\/g, '/').split('/').pop() || '';
-            if (skillName && !invokedSkills.some(s => s.name === skillName)) {
-              invokedSkills.push({ name: skillName, path: skillDir, timestamp: line.timestamp || null });
+            const skillName =
+              skillDir.replace(/\\/g, '/').split('/').pop() || '';
+            if (skillName && !invokedSkills.some((s) => s.name === skillName)) {
+              invokedSkills.push({
+                name: skillName,
+                path: skillDir,
+                timestamp: line.timestamp || null,
+              });
             }
           }
         }
@@ -129,13 +164,18 @@ export function parseJsonlFile(filePath: string): ParsedConversation {
       // Detect skill attribution on assistant messages
       if (line.type === 'assistant' && line.attributionSkill) {
         const name = line.attributionSkill;
-        if (!invokedSkills.some(s => s.name === name)) {
-          invokedSkills.push({ name, path: '', timestamp: line.timestamp || null });
+        if (!invokedSkills.some((s) => s.name === name)) {
+          invokedSkills.push({
+            name,
+            path: '',
+            timestamp: line.timestamp || null,
+          });
         }
       }
 
       const msg = line.message;
-      const role = line.type === 'assistant' ? 'assistant' : determineUserRole(msg);
+      const role =
+        line.type === 'assistant' ? 'assistant' : determineUserRole(msg);
       const timestamp = line.timestamp || new Date().toISOString();
       const id = line.uuid || `msg-${msgIndex}`;
 
@@ -177,7 +217,12 @@ export function parseJsonlFile(filePath: string): ParsedConversation {
 function determineUserRole(msg: RawMessage): 'user' | 'tool' {
   if (!msg.content) return 'user';
   const blocks = Array.isArray(msg.content) ? msg.content : [];
-  const hasToolResult = blocks.some(b => typeof b === 'object' && b !== null && (b as {type?: string}).type === 'tool_result');
+  const hasToolResult = blocks.some(
+    (b) =>
+      typeof b === 'object' &&
+      b !== null &&
+      (b as { type?: string }).type === 'tool_result',
+  );
   return hasToolResult ? 'tool' : 'user';
 }
 
@@ -196,11 +241,17 @@ function normalizeContent(content: RawMessage['content']): ContentBlock[] {
     } else if (b.type === 'thinking') {
       // Skip thinking blocks in content (internal reasoning)
     } else if (b.type === 'tool_use') {
-      blocks.push({ type: 'tool_use', id: b.id, name: b.name, input: b.input || {} });
+      blocks.push({
+        type: 'tool_use',
+        id: b.id,
+        name: b.name,
+        input: b.input || {},
+      });
     } else if (b.type === 'tool_result') {
-      const innerContent = typeof b.content === 'string'
-        ? [{ type: 'text' as const, text: b.content }]
-        : normalizeContent(b.content);
+      const innerContent =
+        typeof b.content === 'string'
+          ? [{ type: 'text' as const, text: b.content }]
+          : normalizeContent(b.content);
       blocks.push({
         type: 'tool_result',
         tool_use_id: b.tool_use_id,
@@ -212,19 +263,28 @@ function normalizeContent(content: RawMessage['content']): ContentBlock[] {
   return blocks;
 }
 
-export function resolveToolCalls(messages: ParsedMessage[]): ResolvedToolCall[] {
-  const toolUseMap = new Map<string, {
-    name: string;
-    input: Record<string, unknown>;
-    timestamp: string;
-  }>();
+export function resolveToolCalls(
+  messages: ParsedMessage[],
+): ResolvedToolCall[] {
+  const toolUseMap = new Map<
+    string,
+    {
+      name: string;
+      input: Record<string, unknown>;
+      timestamp: string;
+    }
+  >();
   const resolved: ResolvedToolCall[] = [];
 
   for (const msg of messages) {
     if (msg.role === 'assistant') {
       for (const block of msg.content) {
         if (block.type === 'tool_use') {
-          toolUseMap.set(block.id, { name: block.name, input: block.input, timestamp: msg.timestamp });
+          toolUseMap.set(block.id, {
+            name: block.name,
+            input: block.input,
+            timestamp: msg.timestamp,
+          });
         }
       }
     }
@@ -236,10 +296,14 @@ export function resolveToolCalls(messages: ParsedMessage[]): ResolvedToolCall[] 
           if (!use) continue;
 
           const durationMs = use.timestamp
-            ? new Date(msg.timestamp).getTime() - new Date(use.timestamp).getTime()
+            ? new Date(msg.timestamp).getTime() -
+              new Date(use.timestamp).getTime()
             : null;
 
-          const isAgentSpawn = use.name === 'Agent' || use.name === 'Task' || use.name === 'Workflow';
+          const isAgentSpawn =
+            use.name === 'Agent' ||
+            use.name === 'Task' ||
+            use.name === 'Workflow';
 
           resolved.push({
             id: block.tool_use_id,
@@ -259,17 +323,27 @@ export function resolveToolCalls(messages: ParsedMessage[]): ResolvedToolCall[] 
   return resolved;
 }
 
-export function extractAgentToolCalls(messages: ParsedMessage[]): AgentToolCall[] {
+export function extractAgentToolCalls(
+  messages: ParsedMessage[],
+): AgentToolCall[] {
   const calls: AgentToolCall[] = [];
 
   for (const msg of messages) {
     if (msg.role !== 'assistant') continue;
     for (const block of msg.content) {
-      if (block.type === 'tool_use' && (block.name === 'Agent' || block.name === 'Task' || block.name === 'Workflow')) {
+      if (
+        block.type === 'tool_use' &&
+        (block.name === 'Agent' ||
+          block.name === 'Task' ||
+          block.name === 'Workflow')
+      ) {
         calls.push({
           toolUseId: block.id,
           toolName: block.name,
-          prompt: (block.input.prompt as string) || (block.input.description as string) || '',
+          prompt:
+            (block.input.prompt as string) ||
+            (block.input.description as string) ||
+            '',
           description: block.input.description as string | undefined,
           subagentType: block.input.subagent_type as string | undefined,
           model: block.input.model as string | undefined,
@@ -306,12 +380,13 @@ export function listProjectDirs(sourceId?: string): string[] {
   if (!fs.existsSync(projectsDir)) return [];
 
   try {
-    return fs.readdirSync(projectsDir)
-      .filter(name => {
-        try {
-          return fs.statSync(path.join(projectsDir, name)).isDirectory();
-        } catch { return false; }
-      });
+    return fs.readdirSync(projectsDir).filter((name) => {
+      try {
+        return fs.statSync(path.join(projectsDir, name)).isDirectory();
+      } catch {
+        return false;
+      }
+    });
   } catch {
     return [];
   }
@@ -320,9 +395,10 @@ export function listProjectDirs(sourceId?: string): string[] {
 export function listJsonlFiles(projectDir: string): string[] {
   if (!fs.existsSync(projectDir)) return [];
   try {
-    return fs.readdirSync(projectDir)
-      .filter(f => f.endsWith('.jsonl'))
-      .map(f => path.join(projectDir, f));
+    return fs
+      .readdirSync(projectDir)
+      .filter((f) => f.endsWith('.jsonl'))
+      .map((f) => path.join(projectDir, f));
   } catch {
     return [];
   }
@@ -343,7 +419,11 @@ export function decodeProjectPath(encoded: string): string {
   try {
     const b64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
     const decoded = Buffer.from(b64, 'base64').toString('utf8');
-    if (decoded.startsWith('/') || decoded.startsWith('\\') || decoded.includes(':\\')) {
+    if (
+      decoded.startsWith('/') ||
+      decoded.startsWith('\\') ||
+      decoded.includes(':\\')
+    ) {
       return decoded;
     }
   } catch {
@@ -355,7 +435,9 @@ export function decodeProjectPath(encoded: string): string {
 
 export function getProjectDisplayName(encodedDirName: string): string {
   // Strip leading dash for Unix paths
-  const s = encodedDirName.startsWith('-') ? encodedDirName.slice(1) : encodedDirName;
+  const s = encodedDirName.startsWith('-')
+    ? encodedDirName.slice(1)
+    : encodedDirName;
 
   // Windows: C--Users-{user}-{rest} → rest
   if (/^[A-Za-z]--/.test(encodedDirName)) {

@@ -37,8 +37,22 @@ app.prepare().then(async () => {
   });
 
   // Let Next.js register its own upgrade handler for HMR
-  if ((app as unknown as { getUpgradeHandler?: () => Promise<(req: unknown, socket: unknown, head: unknown) => void> }).getUpgradeHandler) {
-    const upgradeHandler = await (app as unknown as { getUpgradeHandler: () => Promise<(req: unknown, socket: unknown, head: unknown) => void> }).getUpgradeHandler();
+  if (
+    (
+      app as unknown as {
+        getUpgradeHandler?: () => Promise<
+          (req: unknown, socket: unknown, head: unknown) => void
+        >;
+      }
+    ).getUpgradeHandler
+  ) {
+    const upgradeHandler = await (
+      app as unknown as {
+        getUpgradeHandler: () => Promise<
+          (req: unknown, socket: unknown, head: unknown) => void
+        >;
+      }
+    ).getUpgradeHandler();
     server.on('upgrade', (req, socket, head) => {
       const pathname = req.url?.split('?')[0] ?? '';
       if (pathname !== '/ws') {

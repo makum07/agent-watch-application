@@ -1,7 +1,23 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, ChevronDown, Users, Search, GripVertical, Clock, Zap, Files, Activity, GitFork, Network, List, CornerDownRight, BarChart3 } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Users,
+  Search,
+  GripVertical,
+  Clock,
+  Zap,
+  Files,
+  Activity,
+  GitFork,
+  Network,
+  List,
+  CornerDownRight,
+  BarChart3,
+} from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
@@ -21,22 +37,47 @@ interface AgentSidebarProps {
 }
 
 const TAB_LABELS: Record<QuickLinkType, string> = {
-  timeline: 'Timeline', artifacts: 'Session Files',
-  'context-flow': 'Context Flow', analytics: 'Analytics',
+  timeline: 'Timeline',
+  artifacts: 'Session Files',
+  'context-flow': 'Context Flow',
+  analytics: 'Analytics',
 };
 
-const QUICK_LINKS: { type: QuickLinkType; label: string; icon: React.ReactNode }[] = [
-  { type: 'timeline', label: 'Timeline', icon: <Activity className="h-3.5 w-3.5 text-[var(--aw-blue)]" /> },
-  { type: 'artifacts', label: 'Files', icon: <Files className="h-3.5 w-3.5 text-[var(--aw-orange)]" /> },
-  { type: 'context-flow', label: 'Flow', icon: <GitFork className="h-3.5 w-3.5 text-[var(--aw-green-bright)]" /> },
-  { type: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-3.5 w-3.5 text-[var(--aw-pink)]" /> },
+const QUICK_LINKS: {
+  type: QuickLinkType;
+  label: string;
+  icon: React.ReactNode;
+}[] = [
+  {
+    type: 'timeline',
+    label: 'Timeline',
+    icon: <Activity className="h-3.5 w-3.5 text-[var(--aw-blue)]" />,
+  },
+  {
+    type: 'artifacts',
+    label: 'Files',
+    icon: <Files className="h-3.5 w-3.5 text-[var(--aw-orange)]" />,
+  },
+  {
+    type: 'context-flow',
+    label: 'Flow',
+    icon: <GitFork className="h-3.5 w-3.5 text-[var(--aw-green-bright)]" />,
+  },
+  {
+    type: 'analytics',
+    label: 'Analytics',
+    icon: <BarChart3 className="h-3.5 w-3.5 text-[var(--aw-pink)]" />,
+  },
 ];
 
 /** Flat chronological list of subagents (no artificial bucketing — just start order). */
 function timelineAgents(agents: Agent[]): Agent[] {
   return agents
-    .filter(a => a.type !== 'orchestrator')
-    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+    .filter((a) => a.type !== 'orchestrator')
+    .sort(
+      (a, b) =>
+        new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+    );
 }
 
 function getSubtreeTokens(agent: Agent, agentMap: Map<string, Agent>): number {
@@ -48,7 +89,10 @@ function getSubtreeTokens(agent: Agent, agentMap: Map<string, Agent>): number {
   return total;
 }
 
-function getSubtreeAgentCount(agent: Agent, agentMap: Map<string, Agent>): number {
+function getSubtreeAgentCount(
+  agent: Agent,
+  agentMap: Map<string, Agent>,
+): number {
   let count = 0;
   for (const childId of agent.children) {
     const child = agentMap.get(childId);
@@ -77,22 +121,29 @@ function getParentLabel(parent: Agent): string {
 }
 
 export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
-  const { sidebarCollapsed, setSidebarCollapsed, addTabToPane, setLayout, focusedPaneId, layout } = useWorkspaceStore();
+  const {
+    sidebarCollapsed,
+    setSidebarCollapsed,
+    addTabToPane,
+    setLayout,
+    focusedPaneId,
+    layout,
+  } = useWorkspaceStore();
   const { session, agentMap } = useSessionStore();
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('tree');
   const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(new Set());
 
-  const orchestrator = session?.agents.find(a => a.type === 'orchestrator');
+  const orchestrator = session?.agents.find((a) => a.type === 'orchestrator');
   const timeline = session ? timelineAgents(session.agents) : [];
 
   const maxDepth = useMemo(() => {
     if (!session) return 0;
-    return Math.max(...session.agents.map(a => a.depth));
+    return Math.max(...session.agents.map((a) => a.depth));
   }, [session]);
 
   const toggleNode = (agentId: string) => {
-    setCollapsedNodes(prev => {
+    setCollapsedNodes((prev) => {
       const next = new Set(prev);
       if (next.has(agentId)) next.delete(agentId);
       else next.add(agentId);
@@ -111,8 +162,10 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
   const matchSearch = (agent: Agent) => {
     if (!search) return true;
     const { name } = getAgentDisplay(agent);
-    return name.toLowerCase().includes(search.toLowerCase()) ||
-      (agent.description || '').toLowerCase().includes(search.toLowerCase());
+    return (
+      name.toLowerCase().includes(search.toLowerCase()) ||
+      (agent.description || '').toLowerCase().includes(search.toLowerCase())
+    );
   };
 
   const hasSearch = !!search.trim();
@@ -120,16 +173,22 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
   const openQuickTab = (type: QuickLinkType, label: string) => {
     const store = useWorkspaceStore.getState();
     const tab: PaneTab = { type, label } as PaneTab;
-    if (store.focusedPaneId && store.layout) store.addTabToPane(store.focusedPaneId, tab);
-    else if (store.layout) store.addTabToPane(getFirstPaneId(store.layout)!, tab);
-    else store.setLayout({ type: 'pane', id: 'main', tabs: [tab], activeTab: 0 });
+    if (store.focusedPaneId && store.layout)
+      store.addTabToPane(store.focusedPaneId, tab);
+    else if (store.layout)
+      store.addTabToPane(getFirstPaneId(store.layout)!, tab);
+    else
+      store.setLayout({ type: 'pane', id: 'main', tabs: [tab], activeTab: 0 });
   };
 
   if (sidebarCollapsed) {
     return (
       <div className="flex flex-col items-center w-full h-full border-r border-sidebar-border bg-sidebar">
         <button
-          onClick={() => { panelRef?.current?.expand(); setSidebarCollapsed(false); }}
+          onClick={() => {
+            panelRef?.current?.expand();
+            setSidebarCollapsed(false);
+          }}
           className="mt-3 p-1.5 text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent rounded-md transition-colors"
           title="Expand sidebar"
         >
@@ -141,7 +200,9 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
           title={`${session?.totalAgents ?? 0} agents`}
         >
           <Users className="h-4 w-4" />
-          <span className="text-[10px] font-semibold leading-none">{session?.totalAgents ?? 0}</span>
+          <span className="text-[10px] font-semibold leading-none">
+            {session?.totalAgents ?? 0}
+          </span>
         </div>
 
         <div className="mt-4 w-6 border-t border-sidebar-border shrink-0" />
@@ -171,16 +232,32 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
         <div className="px-3 pt-3 pb-2 border-b border-sidebar-border">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-semibold text-sidebar-foreground truncate">
-              {session.project.split(/[/\\]/).filter(Boolean).slice(-2).join('/')}
+              {session.project
+                .split(/[/\\]/)
+                .filter(Boolean)
+                .slice(-2)
+                .join('/')}
             </span>
-            <button onClick={() => panelRef?.current?.collapse()} className="text-sidebar-foreground/80 hover:text-sidebar-foreground p-0.5 rounded shrink-0">
+            <button
+              onClick={() => panelRef?.current?.collapse()}
+              className="text-sidebar-foreground/80 hover:text-sidebar-foreground p-0.5 rounded shrink-0"
+            >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
           </div>
           <div className="flex items-center gap-3 text-[11px] text-sidebar-foreground/80">
-            <span className="flex items-center gap-1"><Users className="h-3 w-3" />{session.totalAgents}</span>
-            <span className="flex items-center gap-1"><Zap className="h-3 w-3" />{formatTokens(session.totalTokens)}</span>
-            <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{formatDuration(session.duration.wallClock)}</span>
+            <span className="flex items-center gap-1">
+              <Users className="h-3 w-3" />
+              {session.totalAgents}
+            </span>
+            <span className="flex items-center gap-1">
+              <Zap className="h-3 w-3" />
+              {formatTokens(session.totalTokens)}
+            </span>
+            <span className="flex items-center gap-1">
+              <Clock className="h-3 w-3" />
+              {formatDuration(session.duration.wallClock)}
+            </span>
           </div>
           {maxDepth > 1 && (
             <div className="flex items-center gap-1 mt-1.5 text-[10px] text-sidebar-foreground/40">
@@ -201,7 +278,7 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
                 'flex-1 flex items-center justify-center gap-1 py-1 rounded text-[10px] font-medium transition-colors',
                 viewMode === 'tree'
                   ? 'bg-sidebar-accent text-sidebar-foreground shadow-sm'
-                  : 'text-sidebar-foreground/40 hover:text-sidebar-foreground/80'
+                  : 'text-sidebar-foreground/40 hover:text-sidebar-foreground/80',
               )}
             >
               <Network className="h-3 w-3" />
@@ -213,7 +290,7 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
                 'flex-1 flex items-center justify-center gap-1 py-1 rounded text-[10px] font-medium transition-colors',
                 viewMode === 'timeline'
                   ? 'bg-sidebar-accent text-sidebar-foreground shadow-sm'
-                  : 'text-sidebar-foreground/40 hover:text-sidebar-foreground/80'
+                  : 'text-sidebar-foreground/40 hover:text-sidebar-foreground/80',
               )}
               title="Subagents in start-time order"
             >
@@ -225,7 +302,10 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
             rootAgent={orchestrator ?? session?.agents[0]}
             agentMap={agentMap}
             collapsedNodes={collapsedNodes}
-            title={session?.project.split(/[/\\]/).filter(Boolean).slice(-1)[0] || 'Session'}
+            title={
+              session?.project.split(/[/\\]/).filter(Boolean).slice(-1)[0] ||
+              'Session'
+            }
           />
         </div>
       </div>
@@ -236,17 +316,19 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
         <div className="py-1">
           {/* When searching, show flat filtered list with parent attribution */}
           {hasSearch ? (
-            session?.agents.filter(a => matchSearch(a)).map(agent => (
-              <AgentRow
-                key={agent.id}
-                agent={agent}
-                onOpen={openAgent}
-                isOrchestrator={agent.type === 'orchestrator'}
-                depth={0}
-                agentMap={agentMap}
-                showParentLabel
-              />
-            ))
+            session?.agents
+              .filter((a) => matchSearch(a))
+              .map((agent) => (
+                <AgentRow
+                  key={agent.id}
+                  agent={agent}
+                  onOpen={openAgent}
+                  isOrchestrator={agent.type === 'orchestrator'}
+                  depth={0}
+                  agentMap={agentMap}
+                  showParentLabel
+                />
+              ))
           ) : viewMode === 'tree' ? (
             /* Tree view: recursive hierarchy */
             orchestrator && (
@@ -265,9 +347,14 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
             /* Sequence view: orchestrator + subagents in start-time order, with parent attribution */
             <>
               {orchestrator && (
-                <AgentRow agent={orchestrator} onOpen={openAgent} isOrchestrator agentMap={agentMap} />
+                <AgentRow
+                  agent={orchestrator}
+                  onOpen={openAgent}
+                  isOrchestrator
+                  agentMap={agentMap}
+                />
               )}
-              {timeline.map(agent => (
+              {timeline.map((agent) => (
                 <AgentRow
                   key={agent.id}
                   agent={agent}
@@ -281,7 +368,9 @@ export function AgentSidebar({ sessionId, panelRef }: AgentSidebarProps) {
           )}
 
           {session?.agents.length === 0 && (
-            <div className="px-3 py-4 text-xs text-sidebar-foreground/30 text-center">Loading agents…</div>
+            <div className="px-3 py-4 text-xs text-sidebar-foreground/30 text-center">
+              Loading agents…
+            </div>
           )}
         </div>
       </ScrollArea>
@@ -332,7 +421,7 @@ function TreeNode({
   parentLineDepths: number[];
 }) {
   const children = agent.children
-    .map(id => agentMap.get(id))
+    .map((id) => agentMap.get(id))
     .filter(Boolean) as Agent[];
   const hasChildren = children.length > 0;
   const isCollapsed = collapsedNodes.has(agent.id);
@@ -340,7 +429,7 @@ function TreeNode({
   const subtreeCount = hasChildren ? getSubtreeAgentCount(agent, agentMap) : 0;
 
   const sortedChildren = [...children].sort(
-    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime()
+    (a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
   );
 
   return (
@@ -348,7 +437,7 @@ function TreeNode({
       {/* The agent row itself */}
       <div className="relative">
         {/* Vertical continuation lines from ancestor levels */}
-        {parentLineDepths.map(d => (
+        {parentLineDepths.map((d) => (
           <div
             key={d}
             className="absolute top-0 bottom-0 w-px"
@@ -402,7 +491,7 @@ function TreeNode({
       {hasChildren && !isCollapsed && (
         <div className="relative">
           {/* Continuation lines from ancestor levels */}
-          {parentLineDepths.map(d => (
+          {parentLineDepths.map((d) => (
             <div
               key={d}
               className="absolute top-0 bottom-0 w-px"
@@ -418,7 +507,7 @@ function TreeNode({
             <div
               className="absolute top-0 bottom-0 w-px"
               style={{
-                left: 10 + (depth) * 16,
+                left: 10 + depth * 16,
                 backgroundColor: 'var(--aw-bg-3)',
               }}
             />
@@ -443,7 +532,9 @@ function TreeNode({
                 toggleNode={toggleNode}
                 depth={depth + 1}
                 isLast={childIsLast}
-                parentLineDepths={isLast ? parentLineDepths : [...parentLineDepths, depth]}
+                parentLineDepths={
+                  isLast ? parentLineDepths : [...parentLineDepths, depth]
+                }
               />
             );
           })}
@@ -492,12 +583,21 @@ function AgentRow({
 
   const paddingLeft = treeMode
     ? 6 + depth * 16 + (depth > 0 ? 14 : 0)
-    : isOrchestrator ? 8 : 8 + depth * 12;
+    : isOrchestrator
+      ? 8
+      : 8 + depth * 12;
 
   const depthColor = getDepthColor(agent.depth);
 
   return (
-    <div className={cn('border-b border-sidebar', isOrchestrator && !treeMode && 'border-b-2 border-b-sidebar-border mb-1')}>
+    <div
+      className={cn(
+        'border-b border-sidebar',
+        isOrchestrator &&
+          !treeMode &&
+          'border-b-2 border-b-sidebar-border mb-1',
+      )}
+    >
       <div
         className="group flex items-center gap-1.5 py-2 pr-2 hover:bg-sidebar-accent/80 cursor-grab active:cursor-grabbing select-none transition-colors"
         style={{ paddingLeft }}
@@ -509,10 +609,16 @@ function AgentRow({
         {treeMode && hasChildren && (
           <button
             className="shrink-0 p-0.5 rounded hover:bg-sidebar-accent transition-colors"
-            onClick={e => { e.stopPropagation(); onToggle?.(); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle?.();
+            }}
           >
             <ChevronDown
-              className={cn('h-3 w-3 transition-transform', isCollapsed && '-rotate-90')}
+              className={cn(
+                'h-3 w-3 transition-transform',
+                isCollapsed && '-rotate-90',
+              )}
               style={{ color: depthColor }}
             />
           </button>
@@ -523,7 +629,10 @@ function AgentRow({
 
         {/* Depth connector line (sequence mode) */}
         {!treeMode && depth > 0 && (
-          <div className="shrink-0 flex items-center self-stretch" style={{ width: 12, marginLeft: -8 }}>
+          <div
+            className="shrink-0 flex items-center self-stretch"
+            style={{ width: 12, marginLeft: -8 }}
+          >
             <div className="w-px h-full bg-sidebar-border" />
             <div className="w-2 h-px bg-sidebar-border" />
           </div>
@@ -533,7 +642,11 @@ function AgentRow({
         <div className="relative shrink-0">
           <div
             className="w-7 h-7 rounded-md flex items-center justify-center text-[10px] font-bold border"
-            style={{ backgroundColor: color.bg, color: color.text, borderColor: color.border }}
+            style={{
+              backgroundColor: color.bg,
+              color: color.text,
+              borderColor: color.border,
+            }}
           >
             {initials}
           </div>
@@ -550,11 +663,19 @@ function AgentRow({
         {/* Info */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-xs font-semibold text-sidebar-foreground leading-tight truncate min-w-0 flex-1" title={name}>{name}</span>
+            <span
+              className="text-xs font-semibold text-sidebar-foreground leading-tight truncate min-w-0 flex-1"
+              title={name}
+            >
+              {name}
+            </span>
             {hasChildren && treeMode && (
               <span
                 className="text-[9px] px-1 py-0 rounded font-mono shrink-0"
-                style={{ color: depthColor, backgroundColor: `${depthColor}15` }}
+                style={{
+                  color: depthColor,
+                  backgroundColor: `${depthColor}15`,
+                }}
                 title={`${subtreeCount} descendant${subtreeCount !== 1 ? 's' : ''} · ${formatTokens(subtreeTokens)} total`}
               >
                 {subtreeCount}
@@ -565,7 +686,10 @@ function AgentRow({
               const st = getStatusDisplay(agent);
               return (
                 <span
-                  className={cn('shrink-0 w-2 h-2 rounded-full', st.tone === 'running' && 'animate-pulse')}
+                  className={cn(
+                    'shrink-0 w-2 h-2 rounded-full',
+                    st.tone === 'running' && 'animate-pulse',
+                  )}
                   style={{ backgroundColor: st.hex }}
                   title={st.title}
                 />
@@ -576,7 +700,10 @@ function AgentRow({
           {/* Parent attribution — only in flat (Sequence/Search) views; the tree shows parentage structurally */}
           {showParentLabel && !treeMode && parentAgent && agent.depth > 0 && (
             <div className="flex items-center gap-1 mt-0.5">
-              <CornerDownRight className="h-2.5 w-2.5 shrink-0" style={{ color: getDepthColor(Math.max(0, depth - 1)) }} />
+              <CornerDownRight
+                className="h-2.5 w-2.5 shrink-0"
+                style={{ color: getDepthColor(Math.max(0, depth - 1)) }}
+              />
               <span
                 className="text-[9px] truncate"
                 style={{ color: getDepthColor(Math.max(0, depth - 1)) }}
@@ -587,8 +714,12 @@ function AgentRow({
           )}
 
           <div className="flex items-center gap-2 text-[10px] text-sidebar-foreground/80 mt-0.5 whitespace-nowrap overflow-hidden">
-            <span className="font-mono shrink-0">{agent.model?.replace('claude-', '').slice(0, 12) || '—'}</span>
-            <span className="shrink-0">{formatTokens(agent.tokenUsage.total)}</span>
+            <span className="font-mono shrink-0">
+              {agent.model?.replace('claude-', '').slice(0, 12) || '—'}
+            </span>
+            <span className="shrink-0">
+              {formatTokens(agent.tokenUsage.total)}
+            </span>
             <span className="shrink-0">{formatDuration(agent.durationMs)}</span>
           </div>
         </div>

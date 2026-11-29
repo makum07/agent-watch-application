@@ -13,7 +13,9 @@ type AppProviderProps = {
 };
 
 export function AppProvider({ children }: AppProviderProps) {
-  const [queryClient] = useState(() => new QueryClient({ defaultOptions: queryConfig }));
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: queryConfig }),
+  );
 
   return (
     <ErrorBoundary FallbackComponent={MainErrorFallback}>

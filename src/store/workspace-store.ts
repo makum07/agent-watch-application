@@ -1,12 +1,23 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
-import type { LayoutNode, PaneTab, PaneState, TabViewState, FilterState } from '@/types/workspace';
+import type {
+  LayoutNode,
+  PaneTab,
+  PaneState,
+  TabViewState,
+  FilterState,
+} from '@/types/workspace';
 
 function makeId() {
   return Math.random().toString(36).slice(2, 10);
 }
 
-function splitNodeInTree(node: LayoutNode, paneId: string, direction: 'horizontal' | 'vertical', content: PaneTab): LayoutNode {
+function splitNodeInTree(
+  node: LayoutNode,
+  paneId: string,
+  direction: 'horizontal' | 'vertical',
+  content: PaneTab,
+): LayoutNode {
   if (node.type === 'pane' && node.id === paneId) {
     const newPaneId = makeId();
     return {
@@ -32,7 +43,10 @@ function splitNodeInTree(node: LayoutNode, paneId: string, direction: 'horizonta
   return node;
 }
 
-function removeNodeFromTree(node: LayoutNode, paneId: string): LayoutNode | null {
+function removeNodeFromTree(
+  node: LayoutNode,
+  paneId: string,
+): LayoutNode | null {
   if (node.type === 'pane') {
     return node.id === paneId ? null : node;
   }
@@ -43,7 +57,11 @@ function removeNodeFromTree(node: LayoutNode, paneId: string): LayoutNode | null
   return { ...node, children: [left, right] };
 }
 
-function updateRatioInTree(node: LayoutNode, splitId: string, ratio: number): LayoutNode {
+function updateRatioInTree(
+  node: LayoutNode,
+  splitId: string,
+  ratio: number,
+): LayoutNode {
   if (node.type === 'pane') return node;
   if (node.id === splitId) return { ...node, ratio };
   return {
@@ -55,9 +73,13 @@ function updateRatioInTree(node: LayoutNode, splitId: string, ratio: number): La
   };
 }
 
-function addTabToPane(node: LayoutNode, paneId: string, tab: PaneTab): LayoutNode {
+function addTabToPane(
+  node: LayoutNode,
+  paneId: string,
+  tab: PaneTab,
+): LayoutNode {
   if (node.type === 'pane' && node.id === paneId) {
-    const exists = node.tabs.findIndex(t => tabKey(t) === tabKey(tab));
+    const exists = node.tabs.findIndex((t) => tabKey(t) === tabKey(tab));
     if (exists >= 0) return { ...node, activeTab: exists };
     return { ...node, tabs: [...node.tabs, tab], activeTab: node.tabs.length };
   }
@@ -73,7 +95,11 @@ function addTabToPane(node: LayoutNode, paneId: string, tab: PaneTab): LayoutNod
   return node;
 }
 
-function removeTabFromTree(node: LayoutNode, paneId: string, index: number): { node: LayoutNode; removed: PaneTab | null } {
+function removeTabFromTree(
+  node: LayoutNode,
+  paneId: string,
+  index: number,
+): { node: LayoutNode; removed: PaneTab | null } {
   if (node.type === 'pane' && node.id === paneId) {
     const removed = node.tabs[index] ?? null;
     if (!removed) return { node, removed: null };
@@ -83,14 +109,25 @@ function removeTabFromTree(node: LayoutNode, paneId: string, index: number): { n
   }
   if (node.type === 'split') {
     const left = removeTabFromTree(node.children[0], paneId, index);
-    if (left.removed) return { node: { ...node, children: [left.node, node.children[1]] }, removed: left.removed };
+    if (left.removed)
+      return {
+        node: { ...node, children: [left.node, node.children[1]] },
+        removed: left.removed,
+      };
     const right = removeTabFromTree(node.children[1], paneId, index);
-    return { node: { ...node, children: [node.children[0], right.node] }, removed: right.removed };
+    return {
+      node: { ...node, children: [node.children[0], right.node] },
+      removed: right.removed,
+    };
   }
   return { node, removed: null };
 }
 
-function setActiveTabInTree(node: LayoutNode, paneId: string, index: number): LayoutNode {
+function setActiveTabInTree(
+  node: LayoutNode,
+  paneId: string,
+  index: number,
+): LayoutNode {
   if (node.type === 'pane' && node.id === paneId) {
     return { ...node, activeTab: index };
   }
@@ -110,7 +147,8 @@ function tabKey(tab: PaneTab): string {
   if (tab.type === 'agent') return `agent:${tab.agentId}`;
   if (tab.type === 'context') return `context:${tab.agentId}`;
   if (tab.type === 'artifact-content') return `artifact:${tab.artifactId}`;
-  if (tab.type === 'comparison') return `comparison:${tab.agentAId}:${tab.agentBId}`;
+  if (tab.type === 'comparison')
+    return `comparison:${tab.agentAId}:${tab.agentBId}`;
   return tab.type;
 }
 
@@ -131,7 +169,11 @@ export interface WorkspaceStore {
   setSessionId: (id: string) => void;
   incrementRefreshToken: () => void;
   setLayout: (layout: LayoutNode | null) => void;
-  splitPane: (paneId: string, direction: 'horizontal' | 'vertical', content: PaneTab) => void;
+  splitPane: (
+    paneId: string,
+    direction: 'horizontal' | 'vertical',
+    content: PaneTab,
+  ) => void;
   closePane: (paneId: string) => void;
   setFocusedPane: (paneId: string) => void;
   maximizePane: (paneId: string) => void;
@@ -143,7 +185,11 @@ export interface WorkspaceStore {
   setActiveTab: (paneId: string, index: number) => void;
   closeTab: (paneId: string, index: number) => void;
   updatePaneState: (paneId: string, updates: Partial<PaneState>) => void;
-  updateTabState: (paneId: string, tabKey: string, updates: Partial<TabViewState>) => void;
+  updateTabState: (
+    paneId: string,
+    tabKey: string,
+    updates: Partial<TabViewState>,
+  ) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   setSidebarWidth: (width: number) => void;
   setGlobalSearchQuery: (query: string) => void;
@@ -163,13 +209,19 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
     sidebarCollapsed: false,
     sidebarWidth: 280,
     globalSearchQuery: '',
-    activeFilters: { agentTypes: [], tools: [], timeRange: null, messageRoles: [] },
+    activeFilters: {
+      agentTypes: [],
+      tools: [],
+      timeRange: null,
+      messageRoles: [],
+    },
     scrollSyncEnabled: false,
     scrollSyncTimestamp: null,
     refreshToken: 0,
 
     setSessionId: (id) => set({ sessionId: id }),
-    incrementRefreshToken: () => set(s => ({ refreshToken: s.refreshToken + 1 })),
+    incrementRefreshToken: () =>
+      set((s) => ({ refreshToken: s.refreshToken + 1 })),
 
     setLayout: (layout) => set({ layout }),
 
@@ -209,9 +261,16 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
     moveTab: (fromPaneId, tabIndex, toPaneId) => {
       const { layout } = get();
       if (!layout || fromPaneId === toPaneId) return;
-      const { node: withoutTab, removed } = removeTabFromTree(layout, fromPaneId, tabIndex);
+      const { node: withoutTab, removed } = removeTabFromTree(
+        layout,
+        fromPaneId,
+        tabIndex,
+      );
       if (!removed) return;
-      set({ layout: addTabToPane(withoutTab, toPaneId, removed), focusedPaneId: toPaneId });
+      set({
+        layout: addTabToPane(withoutTab, toPaneId, removed),
+        focusedPaneId: toPaneId,
+      });
     },
 
     setActiveTab: (paneId, index) => {
@@ -232,7 +291,13 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
           return { ...node, tabs: newTabs, activeTab };
         }
         if (node.type === 'split') {
-          return { ...node, children: [closeTabInTree(node.children[0]), closeTabInTree(node.children[1])] };
+          return {
+            ...node,
+            children: [
+              closeTabInTree(node.children[0]),
+              closeTabInTree(node.children[1]),
+            ],
+          };
         }
         return node;
       }
@@ -241,23 +306,39 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
     },
 
     updatePaneState: (paneId, updates) => {
-      set(state => ({
+      set((state) => ({
         paneStates: {
           ...state.paneStates,
-          [paneId]: { ...(state.paneStates[paneId] || { paneId, tabs: [], activeTabIndex: 0, tabStates: {} }), ...updates },
+          [paneId]: {
+            ...(state.paneStates[paneId] || {
+              paneId,
+              tabs: [],
+              activeTabIndex: 0,
+              tabStates: {},
+            }),
+            ...updates,
+          },
         },
       }));
     },
 
     updateTabState: (paneId, key, updates) => {
-      set(state => {
-        const pane = state.paneStates[paneId] || { paneId, tabs: [], activeTabIndex: 0, tabStates: {} };
+      set((state) => {
+        const pane = state.paneStates[paneId] || {
+          paneId,
+          tabs: [],
+          activeTabIndex: 0,
+          tabStates: {},
+        };
         return {
           paneStates: {
             ...state.paneStates,
             [paneId]: {
               ...pane,
-              tabStates: { ...pane.tabStates, [key]: { ...pane.tabStates[key], ...updates } },
+              tabStates: {
+                ...pane.tabStates,
+                [key]: { ...pane.tabStates[key], ...updates },
+              },
             },
           },
         };
@@ -268,14 +349,30 @@ export const useWorkspaceStore = create<WorkspaceStore>()(
     setSidebarWidth: (width) => set({ sidebarWidth: width }),
     setGlobalSearchQuery: (query) => set({ globalSearchQuery: query }),
     setActiveFilters: (filters) => set({ activeFilters: filters }),
-    toggleScrollSync: () => set(s => ({ scrollSyncEnabled: !s.scrollSyncEnabled, scrollSyncTimestamp: null })),
-    broadcastScrollTimestamp: (timestamp) => set({ scrollSyncTimestamp: timestamp }),
+    toggleScrollSync: () =>
+      set((s) => ({
+        scrollSyncEnabled: !s.scrollSyncEnabled,
+        scrollSyncTimestamp: null,
+      })),
+    broadcastScrollTimestamp: (timestamp) =>
+      set({ scrollSyncTimestamp: timestamp }),
 
-    reset: () => set({
-      sessionId: null, layout: null, focusedPaneId: null, maximizedPaneId: null,
-      paneStates: {}, globalSearchQuery: '',
-      activeFilters: { agentTypes: [], tools: [], timeRange: null, messageRoles: [] },
-      scrollSyncEnabled: false, scrollSyncTimestamp: null,
-    }),
-  }))
+    reset: () =>
+      set({
+        sessionId: null,
+        layout: null,
+        focusedPaneId: null,
+        maximizedPaneId: null,
+        paneStates: {},
+        globalSearchQuery: '',
+        activeFilters: {
+          agentTypes: [],
+          tools: [],
+          timeRange: null,
+          messageRoles: [],
+        },
+        scrollSyncEnabled: false,
+        scrollSyncTimestamp: null,
+      }),
+  })),
 );

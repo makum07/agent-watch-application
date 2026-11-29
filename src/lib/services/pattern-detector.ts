@@ -18,9 +18,9 @@ function detectCommonToolSequences(sessions: Session[]): CrossSessionPattern[] {
   // Build tool bigrams per session
   const sessionBigrams = new Map<string, Set<string>>();
   for (const session of sessions) {
-    const orchestrator = session.agents.find(a => a.parentId === null);
+    const orchestrator = session.agents.find((a) => a.parentId === null);
     if (!orchestrator) continue;
-    const tools = orchestrator.toolCalls.map(tc => tc.name);
+    const tools = orchestrator.toolCalls.map((tc) => tc.name);
     const bigrams = new Set<string>();
     for (let i = 0; i < tools.length - 1; i++) {
       bigrams.add(`${tools[i]}→${tools[i + 1]}`);
@@ -51,7 +51,7 @@ function detectCommonToolSequences(sessions: Session[]): CrossSessionPattern[] {
 
     patterns.push({
       patternType: 'common-tool-sequence',
-      description: `Common tool sequences found across ${sessions.length} sessions: ${topSequences.map(s => s.sequence).join(', ')}`,
+      description: `Common tool sequences found across ${sessions.length} sessions: ${topSequences.map((s) => s.sequence).join(', ')}`,
       sessionIds: [...new Set(common.flatMap(([, ids]) => ids))],
       confidence: common[0][1].length / sessions.length,
       details: { sequences: topSequences },
@@ -75,7 +75,9 @@ function detectRecurringTopologies(sessions: Session[]): CrossSessionPattern[] {
       depthTypes.set(a.depth, types);
     }
     const parts: string[] = [];
-    for (const [d, count] of [...depthCounts.entries()].sort((a, b) => a[0] - b[0])) {
+    for (const [d, count] of [...depthCounts.entries()].sort(
+      (a, b) => a[0] - b[0],
+    )) {
       const types = [...(depthTypes.get(d) || [])].sort().join(',');
       parts.push(`${d}:${count}[${types}]`);
     }
@@ -109,9 +111,10 @@ function detectCostOutliers(sessions: Session[]): CrossSessionPattern[] {
   const patterns: CrossSessionPattern[] = [];
   if (sessions.length < 3) return patterns;
 
-  const costs = sessions.map(s => s.estimatedCost.total);
+  const costs = sessions.map((s) => s.estimatedCost.total);
   const mean = costs.reduce((s, c) => s + c, 0) / costs.length;
-  const variance = costs.reduce((s, c) => s + (c - mean) ** 2, 0) / costs.length;
+  const variance =
+    costs.reduce((s, c) => s + (c - mean) ** 2, 0) / costs.length;
   const stdDev = Math.sqrt(variance);
 
   if (stdDev === 0) return patterns;
@@ -137,7 +140,9 @@ function detectCostOutliers(sessions: Session[]): CrossSessionPattern[] {
   return patterns;
 }
 
-function detectPerformanceRegressions(sessions: Session[]): CrossSessionPattern[] {
+function detectPerformanceRegressions(
+  sessions: Session[],
+): CrossSessionPattern[] {
   const patterns: CrossSessionPattern[] = [];
 
   // Group by project
@@ -152,19 +157,23 @@ function detectPerformanceRegressions(sessions: Session[]): CrossSessionPattern[
     if (projectSessions.length < 2) continue;
 
     const sorted = [...projectSessions].sort(
-      (a, b) => new Date(a.created).getTime() - new Date(b.created).getTime()
+      (a, b) => new Date(a.created).getTime() - new Date(b.created).getTime(),
     );
 
     for (let i = 1; i < sorted.length; i++) {
       const prev = sorted[i - 1];
       const curr = sorted[i];
 
-      const costIncrease = prev.estimatedCost.total > 0
-        ? (curr.estimatedCost.total - prev.estimatedCost.total) / prev.estimatedCost.total
-        : 0;
-      const durationIncrease = prev.duration.wallClock > 0
-        ? (curr.duration.wallClock - prev.duration.wallClock) / prev.duration.wallClock
-        : 0;
+      const costIncrease =
+        prev.estimatedCost.total > 0
+          ? (curr.estimatedCost.total - prev.estimatedCost.total) /
+            prev.estimatedCost.total
+          : 0;
+      const durationIncrease =
+        prev.duration.wallClock > 0
+          ? (curr.duration.wallClock - prev.duration.wallClock) /
+            prev.duration.wallClock
+          : 0;
 
       if (costIncrease > 0.5 || durationIncrease > 0.5) {
         patterns.push({

@@ -9,7 +9,11 @@ function agentDisplayName(agent: Agent): string {
   return agent.subagentType || agent.type;
 }
 
-export function generateMarkdown(session: Session, alerts: DebugAlert[], criticalPath: Agent[]): string {
+export function generateMarkdown(
+  session: Session,
+  alerts: DebugAlert[],
+  criticalPath: Agent[],
+): string {
   const lines: string[] = [];
 
   lines.push(`# Session Report: ${session.project}`);
@@ -27,7 +31,9 @@ export function generateMarkdown(session: Session, alerts: DebugAlert[], critica
   lines.push(`| Total Tool Calls | ${session.totalToolCalls} |`);
   lines.push(`| Wall Clock | ${formatDuration(session.duration.wallClock)} |`);
   lines.push(`| Agent Time | ${formatDuration(session.duration.agentTime)} |`);
-  lines.push(`| Parallelism | ${session.duration.parallelismFactor.toFixed(1)}× |`);
+  lines.push(
+    `| Parallelism | ${session.duration.parallelismFactor.toFixed(1)}× |`,
+  );
   lines.push(`| Estimated Cost | ${formatCost(session.estimatedCost.total)} |`);
   lines.push(`| Primary Model | ${session.primaryModel} |`);
   lines.push('');
@@ -36,7 +42,9 @@ export function generateMarkdown(session: Session, alerts: DebugAlert[], critica
   lines.push('');
   lines.push('| Model | Cost |');
   lines.push('|-------|------|');
-  for (const [model, cost] of Object.entries(session.estimatedCost.byModel).sort((a, b) => b[1] - a[1])) {
+  for (const [model, cost] of Object.entries(
+    session.estimatedCost.byModel,
+  ).sort((a, b) => b[1] - a[1])) {
     lines.push(`| ${model} | ${formatCost(cost)} |`);
   }
   lines.push('');
@@ -52,16 +60,24 @@ export function generateMarkdown(session: Session, alerts: DebugAlert[], critica
   });
   sorted.forEach((a, i) => {
     const cost = estimateAgentCost(a.tokenUsage, a.model);
-    lines.push(`| ${i + 1} | ${agentDisplayName(a)} | ${a.model.replace('claude-', '')} | ${formatTokens(a.tokenUsage.total)} | ${formatDuration(a.durationMs)} | ${formatCost(cost)} |`);
+    lines.push(
+      `| ${i + 1} | ${agentDisplayName(a)} | ${a.model.replace('claude-', '')} | ${formatTokens(a.tokenUsage.total)} | ${formatDuration(a.durationMs)} | ${formatCost(cost)} |`,
+    );
   });
   lines.push('');
 
   if (criticalPath.length > 1) {
     lines.push('## Critical Path');
     lines.push('');
-    lines.push(criticalPath.map(a => `${agentDisplayName(a)} (${formatDuration(a.durationMs)})`).join(' → '));
+    lines.push(
+      criticalPath
+        .map((a) => `${agentDisplayName(a)} (${formatDuration(a.durationMs)})`)
+        .join(' → '),
+    );
     lines.push('');
-    lines.push(`**Total:** ${formatDuration(criticalPath.reduce((s, a) => s + a.durationMs, 0))}`);
+    lines.push(
+      `**Total:** ${formatDuration(criticalPath.reduce((s, a) => s + a.durationMs, 0))}`,
+    );
     lines.push('');
   }
 
@@ -69,7 +85,12 @@ export function generateMarkdown(session: Session, alerts: DebugAlert[], critica
     lines.push('## Debug Alerts');
     lines.push('');
     for (const alert of alerts) {
-      const icon = alert.severity === 'critical' ? '🔴' : alert.severity === 'warning' ? '🟡' : '🔵';
+      const icon =
+        alert.severity === 'critical'
+          ? '🔴'
+          : alert.severity === 'warning'
+            ? '🟡'
+            : '🔵';
       lines.push(`- ${icon} **${alert.title}** — ${alert.description}`);
     }
     lines.push('');
@@ -81,7 +102,11 @@ export function generateMarkdown(session: Session, alerts: DebugAlert[], critica
   return lines.join('\n');
 }
 
-export function generateHtml(session: Session, alerts: DebugAlert[], criticalPath: Agent[]): string {
+export function generateHtml(
+  session: Session,
+  alerts: DebugAlert[],
+  criticalPath: Agent[],
+): string {
   const md = generateMarkdown(session, alerts, criticalPath);
   const escaped = md
     .replace(/&/g, '&amp;')

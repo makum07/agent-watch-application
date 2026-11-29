@@ -2,11 +2,20 @@
 // use `@/lib/pricing/pricing-core`'s `estimateAgentCost` there instead.
 import fs from 'fs';
 import path from 'path';
-import { calculateCost, DEFAULT_PRICEBANK, type Pricebank, type ModelPricing } from './pricing-core';
+import {
+  calculateCost,
+  DEFAULT_PRICEBANK,
+  type Pricebank,
+  type ModelPricing,
+} from './pricing-core';
 
 export type { ModelPricing, Pricebank };
 
-export const PRICEBANK_PATH = path.join(process.cwd(), 'data', 'model-pricing.json');
+export const PRICEBANK_PATH = path.join(
+  process.cwd(),
+  'data',
+  'model-pricing.json',
+);
 
 let cache: { mtimeMs: number; bank: Pricebank } | null = null;
 
@@ -29,18 +38,33 @@ export function loadPricebank(): Pricebank {
 
   if (cache && cache.mtimeMs === mtimeMs) return cache.bank;
 
-  const bank = (mtimeMs > 0 && readBankFile(PRICEBANK_PATH)) || DEFAULT_PRICEBANK;
+  const bank =
+    (mtimeMs > 0 && readBankFile(PRICEBANK_PATH)) || DEFAULT_PRICEBANK;
   cache = { mtimeMs, bank };
   return bank;
 }
 
-export function estimateAgentCost(usage: {
-  input: number; output: number; cacheCreation: number; cacheRead: number;
-}, model: string): number {
+export function estimateAgentCost(
+  usage: {
+    input: number;
+    output: number;
+    cacheCreation: number;
+    cacheRead: number;
+  },
+  model: string,
+): number {
   return calculateCost(loadPricebank(), usage, model);
 }
 
-export function getPricebankMeta(): { updatedAt: string; source: string; modelCount: number } {
+export function getPricebankMeta(): {
+  updatedAt: string;
+  source: string;
+  modelCount: number;
+} {
   const bank = loadPricebank();
-  return { updatedAt: bank.updatedAt, source: bank.source, modelCount: bank.auto.length };
+  return {
+    updatedAt: bank.updatedAt,
+    source: bank.source,
+    modelCount: bank.auto.length,
+  };
 }

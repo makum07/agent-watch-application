@@ -24,7 +24,8 @@ import type {
 } from '@/types/skills';
 
 export function computeSkillId(project: string, name: string): string {
-  return crypto.createHash('sha256')
+  return crypto
+    .createHash('sha256')
     .update(`${project}:${name}`)
     .digest('hex')
     .slice(0, 16);
@@ -46,7 +47,8 @@ function mapSkillRow(row: Record<string, unknown>): Skill {
     description: (row.description as string) ?? null,
     version: (row.version as number) ?? 1,
     selfHealingEnabled: !!(row.self_healing_enabled as number),
-    selfHealingMode: (row.self_healing_mode as SelfHealingMode) ?? 'analysis_only',
+    selfHealingMode:
+      (row.self_healing_mode as SelfHealingMode) ?? 'analysis_only',
     selfHealingThreshold: (row.self_healing_threshold as number) ?? 5,
     executionsSinceLastCycle: (row.executions_since_last_cycle as number) ?? 0,
     createdAt: new Date(row.created_at as number).toISOString(),
@@ -78,14 +80,24 @@ function mapAnalysisCycleRow(row: Record<string, unknown>): SkillAnalysisCycle {
     analysisPrompt: row.analysis_prompt as string,
     analysisResponse: (row.analysis_response as string) ?? null,
     fixPrompt: (row.fix_prompt as string) ?? null,
-    recommendations: row.recommendations ? JSON.parse(row.recommendations as string) : null,
+    recommendations: row.recommendations
+      ? JSON.parse(row.recommendations as string)
+      : null,
     currentStatus: (row.current_status as string) ?? null,
-    growthOpportunities: row.growth_opportunities ? JSON.parse(row.growth_opportunities as string) : null,
-    phaseGrowthOpportunities: row.phase_growth_opportunities ? JSON.parse(row.phase_growth_opportunities as string) : null,
+    growthOpportunities: row.growth_opportunities
+      ? JSON.parse(row.growth_opportunities as string)
+      : null,
+    phaseGrowthOpportunities: row.phase_growth_opportunities
+      ? JSON.parse(row.phase_growth_opportunities as string)
+      : null,
     status: (row.status as AnalysisStatus) ?? 'pending',
     createdAt: new Date(row.created_at as number).toISOString(),
-    completedAt: row.completed_at ? new Date(row.completed_at as number).toISOString() : null,
-    streamEntries: row.stream_entries ? JSON.parse(row.stream_entries as string) : null,
+    completedAt: row.completed_at
+      ? new Date(row.completed_at as number).toISOString()
+      : null,
+    streamEntries: row.stream_entries
+      ? JSON.parse(row.stream_entries as string)
+      : null,
     model: (row.model as string) ?? null,
     cliSessionId: (row.cli_session_id as string) ?? null,
   };
@@ -95,7 +107,7 @@ export function registerSkillExecutions(
   sessionId: string,
   project: string,
   agents: Array<{ id: string; skillInvocations: SkillInvocation[] }>,
-  sourceId?: string
+  sourceId?: string,
 ): void {
   const db = getDatabase(sourceId);
   const now = Date.now();
@@ -113,12 +125,14 @@ export function registerSkillExecutions(
 
   const register = db.transaction(() => {
     for (const agent of agents) {
-      if (!agent.skillInvocations || agent.skillInvocations.length === 0) continue;
+      if (!agent.skillInvocations || agent.skillInvocations.length === 0)
+        continue;
 
       for (const inv of agent.skillInvocations) {
         const skillName = normalizeSkillName(inv.skill);
         const skillId = computeSkillId(project, skillName);
-        const execId = crypto.createHash('sha256')
+        const execId = crypto
+          .createHash('sha256')
           .update(`${skillId}:${sessionId}:${inv.id}`)
           .digest('hex')
           .slice(0, 16);
@@ -133,7 +147,7 @@ export function registerSkillExecutions(
           inv.id,
           ts,
           inv.durationMs ?? null,
-          inv.args ?? null
+          inv.args ?? null,
         );
       }
     }
@@ -144,17 +158,24 @@ export function registerSkillExecutions(
 
 function resolveProjectCwd(projectDir: string): string | null {
   try {
-    const files = fs.readdirSync(projectDir).filter(f => f.endsWith('.jsonl') && !f.includes('subagent'));
+    const files = fs
+      .readdirSync(projectDir)
+      .filter((f) => f.endsWith('.jsonl') && !f.includes('subagent'));
     for (const file of files) {
       const fp = path.join(projectDir, file);
       const cwd = readCwdFromJsonl(fp);
       if (cwd) return cwd;
     }
-  } catch { /* non-fatal */ }
+  } catch {
+    /* non-fatal */
+  }
   return null;
 }
 
-function parseSkillFrontmatter(content: string): { name?: string; description?: string } {
+function parseSkillFrontmatter(content: string): {
+  name?: string;
+  description?: string;
+} {
   const fmMatch = content.match(/^---\s*\n([\s\S]*?)\n---/);
   if (!fmMatch) return {};
   const fm = fmMatch[1];
@@ -169,7 +190,7 @@ function enrichSkillDescriptions(sourceId?: string): void {
   const projectDirs = listProjectDirs(sourceId);
 
   const updateDesc = db.prepare(
-    'UPDATE skills SET description = ? WHERE id = ? AND description IS NULL'
+    'UPDATE skills SET description = ? WHERE id = ? AND description IS NULL',
   );
 
   for (const dirName of projectDirs) {
@@ -186,8 +207,8 @@ function enrichSkillDescriptions(sourceId?: string): void {
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         const skillFile = ['SKILL.md', 'skill.md']
-          .map(f => path.join(skillsDir, entry.name, f))
-          .find(f => fs.existsSync(f));
+          .map((f) => path.join(skillsDir, entry.name, f))
+          .find((f) => fs.existsSync(f));
         if (!skillFile) continue;
 
         const content = fs.readFileSync(skillFile, 'utf8');
@@ -198,7 +219,9 @@ function enrichSkillDescriptions(sourceId?: string): void {
         const skillId = computeSkillId(project, skillName);
         updateDesc.run(meta.description, skillId);
       }
-    } catch { /* non-fatal */ }
+    } catch {
+      /* non-fatal */
+    }
   }
 }
 
@@ -206,32 +229,49 @@ export function syncSkillRegistry(sourceId?: string): number {
   const db = getDatabase(sourceId);
 
   // Step 1: Force re-index sessions that may have skills but were indexed before v5.
-  const { discoverSessions, ingestSession } = require('@/lib/services/session-ingester');
-  const allDiscovered = discoverSessions(sourceId) as Array<{ id: string; filePath: string; projectDisplayName: string; projectPath: string }>;
+  const {
+    discoverSessions,
+    ingestSession,
+  } = require('@/lib/services/session-ingester');
+  const allDiscovered = discoverSessions(sourceId) as Array<{
+    id: string;
+    filePath: string;
+    projectDisplayName: string;
+    projectPath: string;
+  }>;
 
   const sessionsToIndex: string[] = [];
   for (const discovered of allDiscovered) {
     try {
       const content = fs.readFileSync(discovered.filePath, 'utf8');
-      const hasSkillToolUse = content.includes('"name":"Skill"') || content.includes('"name": "Skill"');
+      const hasSkillToolUse =
+        content.includes('"name":"Skill"') ||
+        content.includes('"name": "Skill"');
       const hasInvokedSkills = content.includes('"invoked_skills"');
       const hasAttributionSkill = content.includes('"attributionSkill"');
-      if (!hasSkillToolUse && !hasInvokedSkills && !hasAttributionSkill) continue;
+      if (!hasSkillToolUse && !hasInvokedSkills && !hasAttributionSkill)
+        continue;
 
-      const cached = db.prepare('SELECT id FROM conversations WHERE id = ?').get(discovered.id) as { id: string } | undefined;
+      const cached = db
+        .prepare('SELECT id FROM conversations WHERE id = ?')
+        .get(discovered.id) as { id: string } | undefined;
       if (!cached) {
         sessionsToIndex.push(discovered.id);
         continue;
       }
 
-      const hasSkillData = db.prepare(
-        "SELECT 1 FROM agents WHERE session_id = ? AND skill_invocations IS NOT NULL AND skill_invocations != '[]' LIMIT 1"
-      ).get(discovered.id);
+      const hasSkillData = db
+        .prepare(
+          "SELECT 1 FROM agents WHERE session_id = ? AND skill_invocations IS NOT NULL AND skill_invocations != '[]' LIMIT 1",
+        )
+        .get(discovered.id);
 
       if (!hasSkillData || hasInvokedSkills || hasAttributionSkill) {
         sessionsToIndex.push(discovered.id);
       }
-    } catch { /* file not readable — skip */ }
+    } catch {
+      /* file not readable — skip */
+    }
   }
 
   // Re-index each stale session atomically (its own savepoint) so a failure on one
@@ -239,11 +279,17 @@ export function syncSkillRegistry(sourceId?: string): number {
   // rolls back just that session's partial deletes instead of corrupting it, and
   // doesn't abort re-indexing the rest.
   const reindexSession = db.transaction((sessionId: string) => {
-    db.prepare('DELETE FROM skill_executions WHERE session_id = ?').run(sessionId);
-    db.prepare('DELETE FROM execution_analysis_cycles WHERE session_id = ?').run(sessionId);
+    db.prepare('DELETE FROM skill_executions WHERE session_id = ?').run(
+      sessionId,
+    );
+    db.prepare(
+      'DELETE FROM execution_analysis_cycles WHERE session_id = ?',
+    ).run(sessionId);
     db.prepare('DELETE FROM agents WHERE session_id = ?').run(sessionId);
     db.prepare('DELETE FROM artifacts WHERE session_id = ?').run(sessionId);
-    db.prepare('DELETE FROM timeline_events WHERE session_id = ?').run(sessionId);
+    db.prepare('DELETE FROM timeline_events WHERE session_id = ?').run(
+      sessionId,
+    );
     db.prepare('DELETE FROM conversations WHERE id = ?').run(sessionId);
     ingestSession(sessionId, sourceId);
   });
@@ -271,8 +317,11 @@ export function syncSkillRegistry(sourceId?: string): number {
     // "Zeroni Product/ZER-app"); without this, pruned sessions stay stuck under
     // whichever lossy decode was live when they were first ingested, forever splitting
     // one real project into several skill/project buckets.
-    const updateConvProject = db.prepare('UPDATE conversations SET project = ? WHERE id = ?');
-    const dirSlugOf = (filePath: string) => path.basename(path.dirname(filePath));
+    const updateConvProject = db.prepare(
+      'UPDATE conversations SET project = ? WHERE id = ?',
+    );
+    const dirSlugOf = (filePath: string) =>
+      path.basename(path.dirname(filePath));
 
     const canonicalByDirSlug = new Map<string, string>();
     for (const d of allDiscovered) {
@@ -282,13 +331,15 @@ export function syncSkillRegistry(sourceId?: string): number {
       }
     }
 
-    const allConvRows = db.prepare('SELECT id, project, file_path FROM conversations').all() as
-      Array<{ id: string; project: string; file_path: string }>;
+    const allConvRows = db
+      .prepare('SELECT id, project, file_path FROM conversations')
+      .all() as Array<{ id: string; project: string; file_path: string }>;
     for (const row of allConvRows) {
       const slug = dirSlugOf(row.file_path);
       // No currently-discoverable session shares this directory (it was fully pruned) —
       // best-effort decode of the directory slug itself, same as before this fix existed.
-      const canonical = canonicalByDirSlug.get(slug) ?? getProjectDisplayName(slug);
+      const canonical =
+        canonicalByDirSlug.get(slug) ?? getProjectDisplayName(slug);
       if (canonical && canonical !== row.project) {
         updateConvProject.run(canonical, row.id);
       }
@@ -298,13 +349,23 @@ export function syncSkillRegistry(sourceId?: string): number {
     db.exec('DELETE FROM skill_executions');
 
     // Step 3: Register execution data from ALL agents (fresh, consistent project names)
-    const agentRows = db.prepare(`
+    const agentRows = db
+      .prepare(
+        `
       SELECT id, session_id, skill_invocations FROM agents
       WHERE skill_invocations IS NOT NULL AND skill_invocations != '[]'
-    `).all() as Array<{ id: string; session_id: string; skill_invocations: string }>;
+    `,
+      )
+      .all() as Array<{
+      id: string;
+      session_id: string;
+      skill_invocations: string;
+    }>;
 
     const sessionProjects = new Map<string, string>();
-    const convRows = db.prepare('SELECT id, project FROM conversations').all() as Array<{ id: string; project: string }>;
+    const convRows = db
+      .prepare('SELECT id, project FROM conversations')
+      .all() as Array<{ id: string; project: string }>;
     for (const c of convRows) {
       sessionProjects.set(c.id, c.project);
     }
@@ -317,42 +378,58 @@ export function syncSkillRegistry(sourceId?: string): number {
       const invocations: SkillInvocation[] = JSON.parse(row.skill_invocations);
       if (invocations.length === 0) continue;
 
-      registerSkillExecutions(row.session_id, project, [{ id: row.id, skillInvocations: invocations }], sourceId);
+      registerSkillExecutions(
+        row.session_id,
+        project,
+        [{ id: row.id, skillInvocations: invocations }],
+        sourceId,
+      );
       execCount += invocations.length;
     }
 
     // Step 4: Migrate analysis cycles from orphaned skill entries to their active replacements.
     // Orphaned entries exist when the skill was re-registered under a corrected project name
     // (new ID), leaving the old entry with cycles but no executions.
-    const orphanedWithCycles = db.prepare(`
+    const orphanedWithCycles = db
+      .prepare(
+        `
       SELECT DISTINCT sac.skill_id AS old_id, s.name
       FROM skill_analysis_cycles sac
       INNER JOIN skills s ON s.id = sac.skill_id
       WHERE s.id NOT IN (SELECT DISTINCT skill_id FROM skill_executions)
-    `).all() as Array<{ old_id: string; name: string }>;
+    `,
+      )
+      .all() as Array<{ old_id: string; name: string }>;
 
     for (const orphan of orphanedWithCycles) {
-      const replacement = db.prepare(`
+      const replacement = db
+        .prepare(
+          `
         SELECT s.id FROM skills s
         INNER JOIN skill_executions se ON se.skill_id = s.id
         WHERE s.name = ?
         GROUP BY s.id
         ORDER BY COUNT(se.id) DESC
         LIMIT 1
-      `).get(orphan.name) as { id: string } | undefined;
+      `,
+        )
+        .get(orphan.name) as { id: string } | undefined;
 
       if (replacement) {
-        db.prepare('UPDATE skill_analysis_cycles SET skill_id = ? WHERE skill_id = ?')
-          .run(replacement.id, orphan.old_id);
+        db.prepare(
+          'UPDATE skill_analysis_cycles SET skill_id = ? WHERE skill_id = ?',
+        ).run(replacement.id, orphan.old_id);
       }
     }
 
     // Step 6: Remove skills with no executions AND no analysis cycles
-    db.prepare(`
+    db.prepare(
+      `
       DELETE FROM skills
       WHERE id NOT IN (SELECT DISTINCT skill_id FROM skill_executions)
         AND id NOT IN (SELECT DISTINCT skill_id FROM skill_analysis_cycles)
-    `).run();
+    `,
+    ).run();
 
     return execCount;
   });
@@ -370,18 +447,32 @@ export function syncSkillRegistry(sourceId?: string): number {
 function autoRegisterFromSessions(sourceId?: string): void {
   const db = getDatabase(sourceId);
 
-  const agentRows = db.prepare(`
+  const agentRows = db
+    .prepare(
+      `
     SELECT a.id, a.session_id, a.skill_invocations, c.project
     FROM agents a
     INNER JOIN conversations c ON c.id = a.session_id
     WHERE a.skill_invocations IS NOT NULL AND a.skill_invocations != '[]'
       AND a.id NOT IN (SELECT DISTINCT agent_id FROM skill_executions)
-  `).all() as Array<{ id: string; session_id: string; skill_invocations: string; project: string }>;
+  `,
+    )
+    .all() as Array<{
+    id: string;
+    session_id: string;
+    skill_invocations: string;
+    project: string;
+  }>;
 
   for (const row of agentRows) {
     const invocations: SkillInvocation[] = JSON.parse(row.skill_invocations);
     if (invocations.length === 0) continue;
-    registerSkillExecutions(row.session_id, row.project, [{ id: row.id, skillInvocations: invocations }], sourceId);
+    registerSkillExecutions(
+      row.session_id,
+      row.project,
+      [{ id: row.id, skillInvocations: invocations }],
+      sourceId,
+    );
   }
 
   if (agentRows.length > 0) {
@@ -389,7 +480,10 @@ function autoRegisterFromSessions(sourceId?: string): void {
   }
 }
 
-export function listSkills(opts?: { project?: string }, sourceId?: string): SkillSummary[] {
+export function listSkills(
+  opts?: { project?: string },
+  sourceId?: string,
+): SkillSummary[] {
   autoRegisterFromSessions(sourceId);
   const db = getDatabase(sourceId);
 
@@ -462,9 +556,11 @@ export function listSkills(opts?: { project?: string }, sourceId?: string): Skil
 
   query += ' ORDER BY s.project, s.name';
 
-  const rows = db.prepare(query).all(...params) as Array<Record<string, unknown>>;
+  const rows = db.prepare(query).all(...params) as Array<
+    Record<string, unknown>
+  >;
 
-  return rows.map(row => ({
+  return rows.map((row) => ({
     ...mapSkillRow(row),
     executionsSinceLastCycle: (row.execs_since_cycle as number) ?? 0,
     totalExecutions: (row.total_executions as number) ?? 0,
@@ -477,18 +573,25 @@ export function listSkills(opts?: { project?: string }, sourceId?: string): Skil
   }));
 }
 
-export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailData | null {
+export function getSkillDetail(
+  skillId: string,
+  sourceId?: string,
+): SkillDetailData | null {
   const db = getDatabase(sourceId);
 
-  const skillRow = db.prepare('SELECT * FROM skills WHERE id = ?').get(skillId) as Record<string, unknown> | undefined;
+  const skillRow = db
+    .prepare('SELECT * FROM skills WHERE id = ?')
+    .get(skillId) as Record<string, unknown> | undefined;
   if (!skillRow) return null;
 
   const skills = listSkills({ project: skillRow.project as string }, sourceId);
-  const skillSummary = skills.find(s => s.id === skillId);
+  const skillSummary = skills.find((s) => s.id === skillId);
   if (!skillSummary) return null;
 
   // Recent executions — feedback count computed dynamically per execution
-  const execRows = db.prepare(`
+  const execRows = db
+    .prepare(
+      `
     SELECT se.*, a.description as agent_name,
            (SELECT COUNT(*) FROM feedback_items fi
             WHERE fi.session_id = se.session_id) as live_feedback_count
@@ -497,9 +600,11 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     WHERE se.skill_id = ?
     ORDER BY se.timestamp DESC
     LIMIT 100
-  `).all(skillId) as Array<Record<string, unknown>>;
+  `,
+    )
+    .all(skillId) as Array<Record<string, unknown>>;
 
-  const recentExecutions: SkillExecution[] = execRows.map(row => ({
+  const recentExecutions: SkillExecution[] = execRows.map((row) => ({
     id: row.id as string,
     skillId: row.skill_id as string,
     sessionId: row.session_id as string,
@@ -512,18 +617,22 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
   }));
 
   // Feedback by category — includes feedback from skill sub-agents in the same session
-  const fbRows = db.prepare(`
+  const fbRows = db
+    .prepare(
+      `
     SELECT fi.category, COUNT(DISTINCT fi.id) as count
     FROM feedback_items fi
     INNER JOIN skill_executions se ON fi.session_id = se.session_id
     WHERE se.skill_id = ?
     GROUP BY fi.category
     ORDER BY count DESC
-  `).all(skillId) as Array<{ category: string; count: number }>;
+  `,
+    )
+    .all(skillId) as Array<{ category: string; count: number }>;
 
   const totalFb = fbRows.reduce((sum, r) => sum + r.count, 0);
-  const feedbackByCategory: SkillFeedbackAggregate[] = fbRows.map(row => {
-    const meta = FEEDBACK_CATEGORIES.find(c => c.value === row.category);
+  const feedbackByCategory: SkillFeedbackAggregate[] = fbRows.map((row) => {
+    const meta = FEEDBACK_CATEGORIES.find((c) => c.value === row.category);
     return {
       category: row.category,
       label: meta?.label ?? row.category,
@@ -534,7 +643,9 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
   });
 
   // Feedback by agent — includes feedback from skill sub-agents in the same session
-  const fbAgentRows = db.prepare(`
+  const fbAgentRows = db
+    .prepare(
+      `
     SELECT COALESCE(fi.agent_name, a.description, fi.agent_id) as agent_name, COUNT(DISTINCT fi.id) as count
     FROM feedback_items fi
     INNER JOIN skill_executions se ON fi.session_id = se.session_id
@@ -543,10 +654,14 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     GROUP BY agent_name
     ORDER BY count DESC
     LIMIT 20
-  `).all(skillId) as Array<{ agent_name: string; count: number }>;
+  `,
+    )
+    .all(skillId) as Array<{ agent_name: string; count: number }>;
 
   // Individual feedback items with session context (session-level join catches sub-agent feedback)
-  const feedbackItemRows = db.prepare(`
+  const feedbackItemRows = db
+    .prepare(
+      `
     SELECT DISTINCT fi.id, fi.session_id, fi.agent_id, fi.category, fi.text, fi.created_at,
            COALESCE(fi.agent_name, a.description, fi.agent_id) as agent_name
     FROM feedback_items fi
@@ -555,13 +670,20 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     WHERE se.skill_id = ?
     ORDER BY fi.created_at DESC
     LIMIT 200
-  `).all(skillId) as Array<{
-    id: string; session_id: string; agent_id: string; category: string;
-    text: string; created_at: number; agent_name: string;
+  `,
+    )
+    .all(skillId) as Array<{
+    id: string;
+    session_id: string;
+    agent_id: string;
+    category: string;
+    text: string;
+    created_at: number;
+    agent_name: string;
   }>;
 
-  const feedbackItems = feedbackItemRows.map(row => {
-    const meta = FEEDBACK_CATEGORIES.find(c => c.value === row.category);
+  const feedbackItems = feedbackItemRows.map((row) => {
+    const meta = FEEDBACK_CATEGORIES.find((c) => c.value === row.category);
     return {
       id: row.id,
       sessionId: row.session_id,
@@ -575,14 +697,20 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     };
   });
 
-  const cycleRows = db.prepare(`
+  const cycleRows = db
+    .prepare(
+      `
     SELECT * FROM skill_analysis_cycles
     WHERE skill_id = ?
     ORDER BY created_at DESC
-  `).all(skillId) as Array<Record<string, unknown>>;
+  `,
+    )
+    .all(skillId) as Array<Record<string, unknown>>;
 
   // Executions by session — feedback count computed dynamically (session-level)
-  const sessionExecRows = db.prepare(`
+  const sessionExecRows = db
+    .prepare(
+      `
     SELECT se.session_id, se.timestamp, se.agent_id, se.duration_ms,
            COALESCE(a.description, NULL) as agent_name,
            (SELECT COUNT(*) FROM feedback_items fi
@@ -592,10 +720,14 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     WHERE se.skill_id = ?
     ORDER BY se.timestamp DESC
     LIMIT 200
-  `).all(skillId) as Array<Record<string, unknown>>;
+  `,
+    )
+    .all(skillId) as Array<Record<string, unknown>>;
 
   // Improvement cycles from sessions that executed this skill
-  const improvementRows = db.prepare(`
+  const improvementRows = db
+    .prepare(
+      `
     SELECT DISTINCT ic.id, ic.session_id, ic.cycle_number, ic.feedback_ids,
            ic.generated_prompt, ic.claude_response, ic.status,
            ic.created_at, ic.completed_at, ic.file_changes
@@ -604,9 +736,11 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     WHERE se.skill_id = ?
     ORDER BY ic.created_at DESC
     LIMIT 100
-  `).all(skillId) as Array<Record<string, unknown>>;
+  `,
+    )
+    .all(skillId) as Array<Record<string, unknown>>;
 
-  const improvementCycles = improvementRows.map(row => ({
+  const improvementCycles = improvementRows.map((row) => ({
     id: row.id as string,
     sessionId: row.session_id as string,
     cycleNumber: row.cycle_number as number,
@@ -615,31 +749,42 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     claudeResponse: (row.claude_response as string) ?? null,
     status: row.status as string,
     createdAt: new Date(row.created_at as number).toISOString(),
-    completedAt: row.completed_at ? new Date(row.completed_at as number).toISOString() : null,
+    completedAt: row.completed_at
+      ? new Date(row.completed_at as number).toISOString()
+      : null,
     fileChanges: (row.file_changes as string) ?? null,
   }));
 
   // Collect feedback IDs referenced by improvement cycles that aren't already in feedbackItems
-  const existingFbIds = new Set(feedbackItems.map(f => f.id));
-  const missingFbIds = [...new Set(
-    improvementCycles.flatMap(ic => ic.feedbackIds)
-  )].filter(id => !existingFbIds.has(id));
+  const existingFbIds = new Set(feedbackItems.map((f) => f.id));
+  const missingFbIds = [
+    ...new Set(improvementCycles.flatMap((ic) => ic.feedbackIds)),
+  ].filter((id) => !existingFbIds.has(id));
 
   if (missingFbIds.length > 0) {
     const placeholders = missingFbIds.map(() => '?').join(',');
-    const extraFbRows = db.prepare(`
+    const extraFbRows = db
+      .prepare(
+        `
       SELECT fi.id, fi.session_id, fi.agent_id, fi.category, fi.text, fi.created_at,
              COALESCE(fi.agent_name, a.description, fi.agent_id) as agent_name
       FROM feedback_items fi
       LEFT JOIN agents a ON a.id = fi.agent_id
       WHERE fi.id IN (${placeholders})
-    `).all(...missingFbIds) as Array<{
-      id: string; session_id: string; agent_id: string; category: string;
-      text: string; created_at: number; agent_name: string;
+    `,
+      )
+      .all(...missingFbIds) as Array<{
+      id: string;
+      session_id: string;
+      agent_id: string;
+      category: string;
+      text: string;
+      created_at: number;
+      agent_name: string;
     }>;
 
     for (const row of extraFbRows) {
-      const meta = FEEDBACK_CATEGORIES.find(c => c.value === row.category);
+      const meta = FEEDBACK_CATEGORIES.find((c) => c.value === row.category);
       feedbackItems.push({
         id: row.id,
         sessionId: row.session_id,
@@ -659,15 +804,18 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
     recentExecutions,
     feedbackItems,
     feedbackByCategory,
-    feedbackByAgent: fbAgentRows.map(r => ({
+    feedbackByAgent: fbAgentRows.map((r) => ({
       agentName: r.agent_name,
       count: r.count,
     })),
     analysisCycles: cycleRows.map(mapAnalysisCycleRow),
     improvementCycles,
-    projectContextFiles: listProjectContextFiles(skillRow.project as string, sourceId),
+    projectContextFiles: listProjectContextFiles(
+      skillRow.project as string,
+      sourceId,
+    ),
     contextFiles: listContextFiles(skillId, sourceId),
-    executionsBySession: sessionExecRows.map(row => ({
+    executionsBySession: sessionExecRows.map((row) => ({
       sessionId: row.session_id as string,
       timestamp: new Date(row.timestamp as number).toISOString(),
       agentId: row.agent_id as string,
@@ -680,13 +828,23 @@ export function getSkillDetail(skillId: string, sourceId?: string): SkillDetailD
 
 export function updateSkillConfig(
   skillId: string,
-  updates: Partial<Pick<Skill, 'selfHealingEnabled' | 'selfHealingMode' | 'selfHealingThreshold' | 'description'>>,
-  sourceId?: string
+  updates: Partial<
+    Pick<
+      Skill,
+      | 'selfHealingEnabled'
+      | 'selfHealingMode'
+      | 'selfHealingThreshold'
+      | 'description'
+    >
+  >,
+  sourceId?: string,
 ): Skill | null {
   const db = getDatabase(sourceId);
   const now = Date.now();
 
-  const existing = db.prepare('SELECT * FROM skills WHERE id = ?').get(skillId) as Record<string, unknown> | undefined;
+  const existing = db
+    .prepare('SELECT * FROM skills WHERE id = ?')
+    .get(skillId) as Record<string, unknown> | undefined;
   if (!existing) return null;
 
   const fields: string[] = ['updated_at = ?'];
@@ -710,32 +868,53 @@ export function updateSkillConfig(
   }
 
   values.push(skillId);
-  db.prepare(`UPDATE skills SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  db.prepare(`UPDATE skills SET ${fields.join(', ')} WHERE id = ?`).run(
+    ...values,
+  );
 
-  const updated = db.prepare('SELECT * FROM skills WHERE id = ?').get(skillId) as Record<string, unknown>;
+  const updated = db
+    .prepare('SELECT * FROM skills WHERE id = ?')
+    .get(skillId) as Record<string, unknown>;
   return mapSkillRow(updated);
 }
 
-export function checkSelfHealingThreshold(skillId: string, sourceId?: string): boolean {
+export function checkSelfHealingThreshold(
+  skillId: string,
+  sourceId?: string,
+): boolean {
   const db = getDatabase(sourceId);
-  const skill = db.prepare(
-    'SELECT self_healing_enabled, self_healing_threshold FROM skills WHERE id = ?'
-  ).get(skillId) as { self_healing_enabled: number; self_healing_threshold: number } | undefined;
+  const skill = db
+    .prepare(
+      'SELECT self_healing_enabled, self_healing_threshold FROM skills WHERE id = ?',
+    )
+    .get(skillId) as
+    | { self_healing_enabled: number; self_healing_threshold: number }
+    | undefined;
   if (!skill || !skill.self_healing_enabled) return false;
 
-  const lastCompleted = db.prepare(
-    "SELECT MAX(completed_at) as t FROM skill_analysis_cycles WHERE skill_id = ? AND status IN ('completed','failed')"
-  ).get(skillId) as { t: number | null };
+  const lastCompleted = db
+    .prepare(
+      "SELECT MAX(completed_at) as t FROM skill_analysis_cycles WHERE skill_id = ? AND status IN ('completed','failed')",
+    )
+    .get(skillId) as { t: number | null };
 
   let countSince: number;
   if (lastCompleted?.t) {
-    countSince = (db.prepare(
-      'SELECT COUNT(*) as c FROM skill_executions WHERE skill_id = ? AND timestamp > ?'
-    ).get(skillId, lastCompleted.t) as { c: number }).c;
+    countSince = (
+      db
+        .prepare(
+          'SELECT COUNT(*) as c FROM skill_executions WHERE skill_id = ? AND timestamp > ?',
+        )
+        .get(skillId, lastCompleted.t) as { c: number }
+    ).c;
   } else {
-    countSince = (db.prepare(
-      'SELECT COUNT(*) as c FROM skill_executions WHERE skill_id = ?'
-    ).get(skillId) as { c: number }).c;
+    countSince = (
+      db
+        .prepare(
+          'SELECT COUNT(*) as c FROM skill_executions WHERE skill_id = ?',
+        )
+        .get(skillId) as { c: number }
+    ).c;
   }
 
   return countSince >= skill.self_healing_threshold;
@@ -743,9 +922,11 @@ export function checkSelfHealingThreshold(skillId: string, sourceId?: string): b
 
 export function getNextCycleNumber(skillId: string, sourceId?: string): number {
   const db = getDatabase(sourceId);
-  const row = db.prepare(
-    'SELECT MAX(cycle_number) as max_num FROM skill_analysis_cycles WHERE skill_id = ?'
-  ).get(skillId) as { max_num: number | null };
+  const row = db
+    .prepare(
+      'SELECT MAX(cycle_number) as max_num FROM skill_analysis_cycles WHERE skill_id = ?',
+    )
+    .get(skillId) as { max_num: number | null };
   return (row?.max_num ?? 0) + 1;
 }
 
@@ -756,21 +937,27 @@ export function createAnalysisCycle(
   prompt: string,
   sessionsAnalyzed: string[],
   feedbackAnalyzed: string[],
-  sourceId?: string
+  sourceId?: string,
 ): SkillAnalysisCycle {
   const db = getDatabase(sourceId);
   const id = crypto.randomUUID();
   const now = Date.now();
 
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO skill_analysis_cycles
     (id, skill_id, cycle_number, trigger_type, sessions_analyzed, feedback_analyzed, analysis_prompt, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'analyzing', ?)
-  `).run(
-    id, skillId, cycleNumber, triggerType,
+  `,
+  ).run(
+    id,
+    skillId,
+    cycleNumber,
+    triggerType,
     JSON.stringify(sessionsAnalyzed),
     JSON.stringify(feedbackAnalyzed),
-    prompt, now
+    prompt,
+    now,
   );
 
   return {
@@ -798,8 +985,22 @@ export function createAnalysisCycle(
 
 export function updateAnalysisCycle(
   cycleId: string,
-  updates: Partial<Pick<SkillAnalysisCycle, 'analysisResponse' | 'fixPrompt' | 'recommendations' | 'currentStatus' | 'growthOpportunities' | 'phaseGrowthOpportunities' | 'status' | 'streamEntries' | 'model' | 'cliSessionId'>>,
-  sourceId?: string
+  updates: Partial<
+    Pick<
+      SkillAnalysisCycle,
+      | 'analysisResponse'
+      | 'fixPrompt'
+      | 'recommendations'
+      | 'currentStatus'
+      | 'growthOpportunities'
+      | 'phaseGrowthOpportunities'
+      | 'status'
+      | 'streamEntries'
+      | 'model'
+      | 'cliSessionId'
+    >
+  >,
+  sourceId?: string,
 ): void {
   const db = getDatabase(sourceId);
   const fields: string[] = [];
@@ -823,20 +1024,34 @@ export function updateAnalysisCycle(
   }
   if (updates.growthOpportunities !== undefined) {
     fields.push('growth_opportunities = ?');
-    values.push(updates.growthOpportunities ? JSON.stringify(updates.growthOpportunities) : null);
+    values.push(
+      updates.growthOpportunities
+        ? JSON.stringify(updates.growthOpportunities)
+        : null,
+    );
   }
   if (updates.phaseGrowthOpportunities !== undefined) {
     fields.push('phase_growth_opportunities = ?');
-    values.push(updates.phaseGrowthOpportunities ? JSON.stringify(updates.phaseGrowthOpportunities) : null);
+    values.push(
+      updates.phaseGrowthOpportunities
+        ? JSON.stringify(updates.phaseGrowthOpportunities)
+        : null,
+    );
   }
   if (updates.streamEntries !== undefined) {
     fields.push('stream_entries = ?');
-    values.push(updates.streamEntries ? JSON.stringify(updates.streamEntries) : null);
+    values.push(
+      updates.streamEntries ? JSON.stringify(updates.streamEntries) : null,
+    );
   }
   if (updates.status !== undefined) {
     fields.push('status = ?');
     values.push(updates.status);
-    if (updates.status === 'completed' || updates.status === 'failed' || updates.status === 'cancelled') {
+    if (
+      updates.status === 'completed' ||
+      updates.status === 'failed' ||
+      updates.status === 'cancelled'
+    ) {
       fields.push('completed_at = ?');
       values.push(Date.now());
     }
@@ -853,7 +1068,9 @@ export function updateAnalysisCycle(
   if (fields.length === 0) return;
 
   values.push(cycleId);
-  db.prepare(`UPDATE skill_analysis_cycles SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  db.prepare(
+    `UPDATE skill_analysis_cycles SET ${fields.join(', ')} WHERE id = ?`,
+  ).run(...values);
 }
 
 export function deleteAnalysisCycle(cycleId: string, sourceId?: string): void {
@@ -861,48 +1078,75 @@ export function deleteAnalysisCycle(cycleId: string, sourceId?: string): void {
   db.prepare('DELETE FROM skill_analysis_cycles WHERE id = ?').run(cycleId);
 }
 
-export function getAnalysisCycle(cycleId: string, sourceId?: string): SkillAnalysisCycle | null {
+export function getAnalysisCycle(
+  cycleId: string,
+  sourceId?: string,
+): SkillAnalysisCycle | null {
   const db = getDatabase(sourceId);
-  const row = db.prepare('SELECT * FROM skill_analysis_cycles WHERE id = ?').get(cycleId) as Record<string, unknown> | undefined;
+  const row = db
+    .prepare('SELECT * FROM skill_analysis_cycles WHERE id = ?')
+    .get(cycleId) as Record<string, unknown> | undefined;
   return row ? mapAnalysisCycleRow(row) : null;
 }
 
-export function listAnalysisCycles(skillId: string, sourceId?: string): SkillAnalysisCycle[] {
+export function listAnalysisCycles(
+  skillId: string,
+  sourceId?: string,
+): SkillAnalysisCycle[] {
   const db = getDatabase(sourceId);
 
   const STALE_THRESHOLD_MS = 10 * 60 * 1000;
   const cutoff = Date.now() - STALE_THRESHOLD_MS;
-  db.prepare(`
+  db.prepare(
+    `
     UPDATE skill_analysis_cycles
     SET status = 'failed', completed_at = ?
     WHERE skill_id = ? AND status IN ('analyzing', 'applying') AND created_at < ?
-  `).run(Date.now(), skillId, cutoff);
+  `,
+  ).run(Date.now(), skillId, cutoff);
 
-  const rows = db.prepare(
-    'SELECT * FROM skill_analysis_cycles WHERE skill_id = ? ORDER BY created_at DESC'
-  ).all(skillId) as Array<Record<string, unknown>>;
+  const rows = db
+    .prepare(
+      'SELECT * FROM skill_analysis_cycles WHERE skill_id = ? ORDER BY created_at DESC',
+    )
+    .all(skillId) as Array<Record<string, unknown>>;
   return rows.map(mapAnalysisCycleRow);
 }
 
-export function listContextFiles(skillId: string, sourceId?: string): SkillContextFile[] {
+export function listContextFiles(
+  skillId: string,
+  sourceId?: string,
+): SkillContextFile[] {
   const db = getDatabase(sourceId);
-  const rows = db.prepare(
-    'SELECT * FROM skill_context_files WHERE skill_id = ? ORDER BY created_at DESC'
-  ).all(skillId) as Array<Record<string, unknown>>;
+  const rows = db
+    .prepare(
+      'SELECT * FROM skill_context_files WHERE skill_id = ? ORDER BY created_at DESC',
+    )
+    .all(skillId) as Array<Record<string, unknown>>;
   return rows.map(mapContextFileRow);
 }
 
-export function getContextFile(fileId: string, sourceId?: string): SkillContextFile | null {
+export function getContextFile(
+  fileId: string,
+  sourceId?: string,
+): SkillContextFile | null {
   const db = getDatabase(sourceId);
-  const row = db.prepare('SELECT * FROM skill_context_files WHERE id = ?').get(fileId) as Record<string, unknown> | undefined;
+  const row = db
+    .prepare('SELECT * FROM skill_context_files WHERE id = ?')
+    .get(fileId) as Record<string, unknown> | undefined;
   return row ? mapContextFileRow(row) : null;
 }
 
 // For image context files, "viewing" the file means previewing the raw
 // bytes, not the extracted-text placeholder (see extractContextFileText).
-export function getContextFileRawBuffer(fileId: string, sourceId?: string): Buffer | null {
+export function getContextFileRawBuffer(
+  fileId: string,
+  sourceId?: string,
+): Buffer | null {
   const db = getDatabase(sourceId);
-  const row = db.prepare('SELECT raw_path FROM skill_context_files WHERE id = ?').get(fileId) as { raw_path: string } | undefined;
+  const row = db
+    .prepare('SELECT raw_path FROM skill_context_files WHERE id = ?')
+    .get(fileId) as { raw_path: string } | undefined;
   if (!row) return null;
   try {
     return fs.readFileSync(row.raw_path);
@@ -919,16 +1163,28 @@ export function createContextFile(
   rawPath: string,
   textPath: string,
   extractedText: string,
-  sourceId?: string
+  sourceId?: string,
 ): SkillContextFile {
   const db = getDatabase(sourceId);
   const id = crypto.randomUUID();
   const now = Date.now();
 
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO skill_context_files (id, skill_id, filename, mime_type, file_size, raw_path, text_path, extracted_text, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, skillId, filename, mimeType, fileSize, rawPath, textPath, extractedText, now);
+  `,
+  ).run(
+    id,
+    skillId,
+    filename,
+    mimeType,
+    fileSize,
+    rawPath,
+    textPath,
+    extractedText,
+    now,
+  );
 
   return {
     id,
@@ -944,14 +1200,18 @@ export function createContextFile(
 
 export function deleteContextFile(fileId: string, sourceId?: string): void {
   const db = getDatabase(sourceId);
-  const row = db.prepare('SELECT raw_path, text_path FROM skill_context_files WHERE id = ?').get(fileId) as { raw_path: string; text_path: string | null } | undefined;
+  const row = db
+    .prepare('SELECT raw_path, text_path FROM skill_context_files WHERE id = ?')
+    .get(fileId) as { raw_path: string; text_path: string | null } | undefined;
   db.prepare('DELETE FROM skill_context_files WHERE id = ?').run(fileId);
   if (row) {
     for (const p of [row.raw_path, row.text_path]) {
       if (!p) continue;
       try {
         fs.unlinkSync(p);
-      } catch { /* file already gone — not fatal */ }
+      } catch {
+        /* file already gone — not fatal */
+      }
     }
   }
 }

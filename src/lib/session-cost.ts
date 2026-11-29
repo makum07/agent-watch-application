@@ -11,7 +11,14 @@ export interface SessionCostResult {
 }
 
 export function computeCostFromJsonl(filePath: string): SessionCostResult {
-  const empty: SessionCostResult = { cost: 0, tokens: 0, title: '', durationMs: 0, isActive: false, model: 'claude-sonnet-4-6' };
+  const empty: SessionCostResult = {
+    cost: 0,
+    tokens: 0,
+    title: '',
+    durationMs: 0,
+    isActive: false,
+    model: 'claude-sonnet-4-6',
+  };
 
   let content: string;
   try {
@@ -27,7 +34,9 @@ export function computeCostFromJsonl(filePath: string): SessionCostResult {
   try {
     const parsed = JSON.parse(lines[lines.length - 1]);
     if (parsed.type === 'last-prompt') isActive = false;
-  } catch { /* malformed — treat as active */ }
+  } catch {
+    /* malformed — treat as active */
+  }
 
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
@@ -43,11 +52,14 @@ export function computeCostFromJsonl(filePath: string): SessionCostResult {
       const msg = JSON.parse(line);
 
       if (!title && msg.type === 'user') {
-        const text = typeof msg.message?.content === 'string'
-          ? msg.message.content
-          : Array.isArray(msg.message?.content)
-            ? msg.message.content.find((b: { type: string }) => b.type === 'text')?.text
-            : null;
+        const text =
+          typeof msg.message?.content === 'string'
+            ? msg.message.content
+            : Array.isArray(msg.message?.content)
+              ? msg.message.content.find(
+                  (b: { type: string }) => b.type === 'text',
+                )?.text
+              : null;
         if (text && text.trim()) title = text.trim().slice(0, 80);
       }
 
@@ -65,14 +77,22 @@ export function computeCostFromJsonl(filePath: string): SessionCostResult {
         if (firstTs === null || ts < firstTs) firstTs = ts;
         if (lastTs === null || ts > lastTs) lastTs = ts;
       }
-    } catch { /* skip malformed line */ }
+    } catch {
+      /* skip malformed line */
+    }
   }
 
   const cost = estimateAgentCost(
-    { input: totalInputTokens, output: totalOutputTokens, cacheCreation: totalCacheCreation, cacheRead: totalCacheRead },
+    {
+      input: totalInputTokens,
+      output: totalOutputTokens,
+      cacheCreation: totalCacheCreation,
+      cacheRead: totalCacheRead,
+    },
     model,
   );
-  const tokens = totalInputTokens + totalOutputTokens + totalCacheCreation + totalCacheRead;
+  const tokens =
+    totalInputTokens + totalOutputTokens + totalCacheCreation + totalCacheRead;
   const durationMs = firstTs && lastTs ? lastTs - firstTs : 0;
 
   return { cost, tokens, title, durationMs, isActive, model };

@@ -1,7 +1,11 @@
 import path from 'path';
 import fs from 'fs';
 import type { Session, Agent } from '@/types/session';
-import type { ExecutionFacts, AgentFacts, AgentTypeGroup } from '@/types/analytics';
+import type {
+  ExecutionFacts,
+  AgentFacts,
+  AgentTypeGroup,
+} from '@/types/analytics';
 import { estimateAgentCost } from '@/lib/pricing/pricebank';
 import { getDatabase } from '@/lib/db/database';
 import { parseJsonlFile, resolveToolCalls } from '@/lib/parser/jsonl-parser';
@@ -45,7 +49,7 @@ function buildAgentFacts(agent: Agent, parentAgent: Agent | null): AgentFacts {
     promptLength: agent.prompt?.length ?? 0,
     responseLength: agent.response?.length ?? 0,
 
-    skillInvocations: agent.skillInvocations.map(si => ({
+    skillInvocations: agent.skillInvocations.map((si) => ({
       skill: si.skill,
       args: si.args,
       durationMs: si.durationMs,
@@ -57,20 +61,19 @@ export function computeExecutionFacts(session: Session): ExecutionFacts {
   const agentById = new Map<string, Agent>();
   for (const a of session.agents) agentById.set(a.id, a);
 
-  const agentFacts: AgentFacts[] = session.agents.map(a =>
-    buildAgentFacts(a, a.parentId ? agentById.get(a.parentId) ?? null : null)
+  const agentFacts: AgentFacts[] = session.agents.map((a) =>
+    buildAgentFacts(a, a.parentId ? (agentById.get(a.parentId) ?? null) : null),
   );
 
   // Orchestrator
   const rootAgent = agentById.get(session.rootAgentId);
-  const orchestrator = rootAgent
-    ? buildAgentFacts(rootAgent, null)
-    : null;
+  const orchestrator = rootAgent ? buildAgentFacts(rootAgent, null) : null;
 
   // Group by resolved type
   const typeMap = new Map<string, AgentFacts[]>();
   for (const af of agentFacts) {
-    const key = af.type === 'orchestrator' ? 'orchestrator' : (af.subagentType || af.type);
+    const key =
+      af.type === 'orchestrator' ? 'orchestrator' : af.subagentType || af.type;
     const list = typeMap.get(key) || [];
     list.push(af);
     typeMap.set(key, list);
@@ -88,7 +91,10 @@ export function computeExecutionFacts(session: Session): ExecutionFacts {
     .sort((a, b) => b.totalCost - a.totalCost);
 
   // Models used
-  const modelCounts = new Map<string, { cost: number; tokens: number; count: number }>();
+  const modelCounts = new Map<
+    string,
+    { cost: number; tokens: number; count: number }
+  >();
   for (const af of agentFacts) {
     const m = modelCounts.get(af.model) || { cost: 0, tokens: 0, count: 0 };
     m.cost += af.estimatedCost;
@@ -98,11 +104,22 @@ export function computeExecutionFacts(session: Session): ExecutionFacts {
   }
 
   const costByModel = [...modelCounts.entries()]
-    .map(([model, d]) => ({ model, cost: d.cost, tokens: d.tokens, agentCount: d.count }))
+    .map(([model, d]) => ({
+      model,
+      cost: d.cost,
+      tokens: d.tokens,
+      agentCount: d.count,
+    }))
     .sort((a, b) => b.cost - a.cost);
 
   const costByAgent = agentFacts
-    .map(af => ({ agentId: af.agentId, name: af.name, cost: af.estimatedCost, tokens: af.tokenUsage.total, durationMs: af.durationMs }))
+    .map((af) => ({
+      agentId: af.agentId,
+      name: af.name,
+      cost: af.estimatedCost,
+      tokens: af.tokenUsage.total,
+      durationMs: af.durationMs,
+    }))
     .sort((a, b) => b.cost - a.cost);
 
   // Summary
@@ -111,17 +128,27 @@ export function computeExecutionFacts(session: Session): ExecutionFacts {
   const totalToolCalls = agentFacts.reduce((s, a) => s + a.totalToolCalls, 0);
   const totalFailed = agentFacts.reduce((s, a) => s + a.failedToolCalls, 0);
   const totalDenied = agentFacts.reduce((s, a) => s + a.deniedToolCalls, 0);
-  const cacheTokens = agentFacts.reduce((s, a) => s + a.tokenUsage.cacheRead, 0);
+  const cacheTokens = agentFacts.reduce(
+    (s, a) => s + a.tokenUsage.cacheRead,
+    0,
+  );
   const maxDepth = agentFacts.reduce((m, a) => Math.max(m, a.depth), 0);
 
   // Critical path
-  const criticalPath = findCriticalPath(session.agents, session.rootAgentId, agentById);
+  const criticalPath = findCriticalPath(
+    session.agents,
+    session.rootAgentId,
+    agentById,
+  );
 
   // Timeline
   const timeline = agentFacts
-    .filter(af => af.startTime)
-    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
-    .map(af => ({
+    .filter((af) => af.startTime)
+    .sort(
+      (a, b) =>
+        new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+    )
+    .map((af) => ({
       agentId: af.agentId,
       name: af.name,
       type: af.type,
@@ -133,9 +160,8 @@ export function computeExecutionFacts(session: Session): ExecutionFacts {
       parentId: af.parentId,
     }));
 
-  const failedToolCategories = totalFailed > 0
-    ? computeFailedToolCategories(session)
-    : [];
+  const failedToolCategories =
+    totalFailed > 0 ? computeFailedToolCategories(session) : [];
 
   return {
     summary: {
@@ -163,18 +189,29 @@ export function computeExecutionFacts(session: Session): ExecutionFacts {
 }
 
 function categorizeFailure(toolName: string, result: unknown): string {
-  const text = typeof result === 'string' ? result : JSON.stringify(result ?? '');
+  const text =
+    typeof result === 'string' ? result : JSON.stringify(result ?? '');
   const lower = text.toLowerCase();
 
   if (toolName.startsWith('mcp__')) return 'MCP error';
 
-  if (lower.includes('permission') || lower.includes('denied') || lower.includes('eperm') || lower.includes('eacces')) {
+  if (
+    lower.includes('permission') ||
+    lower.includes('denied') ||
+    lower.includes('eperm') ||
+    lower.includes('eacces')
+  ) {
     return 'Permission denied';
   }
   if (lower.includes('timeout') || lower.includes('etimedout')) {
     return 'Timeout';
   }
-  if (lower.includes('not found') || lower.includes('enoent') || lower.includes('does not exist') || lower.includes('no such file')) {
+  if (
+    lower.includes('not found') ||
+    lower.includes('enoent') ||
+    lower.includes('does not exist') ||
+    lower.includes('no such file')
+  ) {
     return 'File not found';
   }
   if (toolName === 'Bash' || toolName === 'PowerShell') {
@@ -183,28 +220,40 @@ function categorizeFailure(toolName: string, result: unknown): string {
   return 'Other';
 }
 
-function resolveAgentJsonlPath(agentId: string, sessionId: string): string | null {
+function resolveAgentJsonlPath(
+  agentId: string,
+  sessionId: string,
+): string | null {
   const db = getDatabase();
-  const agent = db.prepare('SELECT conversation_id, jsonl_path FROM agents WHERE id = ?').get(agentId) as
-    | { conversation_id: string; jsonl_path?: string }
-    | undefined;
+  const agent = db
+    .prepare('SELECT conversation_id, jsonl_path FROM agents WHERE id = ?')
+    .get(agentId) as
+    { conversation_id: string; jsonl_path?: string } | undefined;
   if (!agent) return null;
 
   if (agent.jsonl_path && fs.existsSync(agent.jsonl_path)) {
     return agent.jsonl_path;
   }
 
-  const conv = db.prepare('SELECT file_path FROM conversations WHERE id = ?').get(sessionId) as
-    | { file_path: string }
-    | undefined;
+  const conv = db
+    .prepare('SELECT file_path FROM conversations WHERE id = ?')
+    .get(sessionId) as { file_path: string } | undefined;
   if (!conv) return null;
 
-  const p = path.join(path.dirname(conv.file_path), `${agent.conversation_id}.jsonl`);
+  const p = path.join(
+    path.dirname(conv.file_path),
+    `${agent.conversation_id}.jsonl`,
+  );
   return fs.existsSync(p) ? p : null;
 }
 
-function computeFailedToolCategories(session: Session): Array<{ category: string; count: number; agentIds: string[] }> {
-  const categoryMap = new Map<string, { count: number; agentIds: Set<string> }>();
+function computeFailedToolCategories(
+  session: Session,
+): Array<{ category: string; count: number; agentIds: string[] }> {
+  const categoryMap = new Map<
+    string,
+    { count: number; agentIds: Set<string> }
+  >();
 
   for (const agent of session.agents) {
     if ((agent.errorToolCount ?? 0) === 0) continue;
@@ -219,7 +268,10 @@ function computeFailedToolCategories(session: Session): Array<{ category: string
       for (const tc of resolved) {
         if (!tc.isError) continue;
         const cat = categorizeFailure(tc.name, tc.result);
-        const entry = categoryMap.get(cat) || { count: 0, agentIds: new Set<string>() };
+        const entry = categoryMap.get(cat) || {
+          count: 0,
+          agentIds: new Set<string>(),
+        };
         entry.count++;
         entry.agentIds.add(agent.id);
         categoryMap.set(cat, entry);
@@ -230,7 +282,11 @@ function computeFailedToolCategories(session: Session): Array<{ category: string
   }
 
   return [...categoryMap.entries()]
-    .map(([category, { count, agentIds }]) => ({ category, count, agentIds: [...agentIds] }))
+    .map(([category, { count, agentIds }]) => ({
+      category,
+      count,
+      agentIds: [...agentIds],
+    }))
     .sort((a, b) => b.count - a.count);
 }
 
@@ -248,19 +304,32 @@ function findCriticalPath(
     }
   }
 
-  function longest(id: string): Array<{ agentId: string; name: string; durationMs: number; depth: number }> {
+  function longest(id: string): Array<{
+    agentId: string;
+    name: string;
+    durationMs: number;
+    depth: number;
+  }> {
     const agent = agentById.get(id);
     if (!agent) return [];
-    const node = { agentId: id, name: agentDisplayName(agent), durationMs: agent.durationMs, depth: agent.depth };
+    const node = {
+      agentId: id,
+      name: agentDisplayName(agent),
+      durationMs: agent.durationMs,
+      depth: agent.depth,
+    };
     const children = childMap.get(id) || [];
     if (children.length === 0) return [node];
 
-    let best: typeof node[] = [];
+    let best: (typeof node)[] = [];
     let bestDur = 0;
     for (const cid of children) {
       const path = longest(cid);
       const dur = path.reduce((s, n) => s + n.durationMs, 0);
-      if (dur > bestDur) { best = path; bestDur = dur; }
+      if (dur > bestDur) {
+        best = path;
+        bestDur = dur;
+      }
     }
     return [node, ...best];
   }

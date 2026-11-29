@@ -4,11 +4,16 @@ import { extractWorkflowMeta, assignAgentsToPhases } from './workflow-parser';
 import type { WorkflowInfo } from './workflow-parser';
 
 /** The workflow scripts a session ran, with their phases mapped to agents. */
-export function listSessionWorkflows(db: Database.Database, id: string): WorkflowInfo[] {
+export function listSessionWorkflows(
+  db: Database.Database,
+  id: string,
+): WorkflowInfo[] {
   // Find all agents and their JSONL paths for this session
-  const agentRows = db.prepare(
-    'SELECT id, type, subagent_type, description, jsonl_path, start_time FROM agents WHERE session_id = ?'
-  ).all(id) as Array<{
+  const agentRows = db
+    .prepare(
+      'SELECT id, type, subagent_type, description, jsonl_path, start_time FROM agents WHERE session_id = ?',
+    )
+    .all(id) as Array<{
     id: string;
     type: string;
     subagent_type: string | null;
@@ -32,21 +37,24 @@ export function listSessionWorkflows(db: Database.Database, id: string): Workflo
         if (block.type !== 'tool_use') continue;
         if (block.name !== 'Workflow') continue;
 
-        const script = (block.input as Record<string, unknown>).script as string | undefined;
+        const script = (block.input as Record<string, unknown>).script as
+          string | undefined;
         if (!script) continue;
 
         const { name, description, phaseNames } = extractWorkflowMeta(script);
 
         // Find child agents spawned after this tool_use (heuristic: children of this agent)
         const childAgents = agentRows
-          .filter(a => {
+          .filter((a) => {
             // Find agents that are workflow subagents and started around when this workflow ran
             return a.type !== 'orchestrator' && a.start_time != null;
           })
-          .map(a => ({
+          .map((a) => ({
             id: a.id,
             description: a.description,
-            startTime: a.start_time ? new Date(a.start_time).toISOString() : new Date().toISOString(),
+            startTime: a.start_time
+              ? new Date(a.start_time).toISOString()
+              : new Date().toISOString(),
           }));
 
         const phases = assignAgentsToPhases(childAgents, phaseNames);

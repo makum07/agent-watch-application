@@ -16,14 +16,21 @@ interface ToolsTabProps {
 const SPAWN_TOOLS = new Set(['Agent', 'Task', 'Workflow']);
 
 export function ToolsTab({ sessionId, agentId }: ToolsTabProps) {
-  const refreshToken = useWorkspaceStore(s => s.refreshToken);
-  const { messages, loadMore, hasMore, isLoading } = useAgentMessages(sessionId, agentId, refreshToken);
+  const refreshToken = useWorkspaceStore((s) => s.refreshToken);
+  const { messages, loadMore, hasMore, isLoading } = useAgentMessages(
+    sessionId,
+    agentId,
+    refreshToken,
+  );
   const [filter, setFilter] = useState('');
 
   // Collect tool calls in execution order (message order → content order within message),
   // paired with their tool_result block (looked up by tool_use_id) so output isn't lost.
   const toolUses = useMemo(() => {
-    const resultMap = new Map<string, { content: unknown; isError: boolean; ts: number }>();
+    const resultMap = new Map<
+      string,
+      { content: unknown; isError: boolean; ts: number }
+    >();
     for (const msg of messages) {
       if (msg.role !== 'user' && msg.role !== 'tool') continue;
       for (const block of msg.content) {
@@ -38,15 +45,21 @@ export function ToolsTab({ sessionId, agentId }: ToolsTabProps) {
     }
 
     const calls: Array<{
-      id: string; name: string; input: Record<string, unknown>;
-      result: unknown; isError: boolean; durationMs: number | null;
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+      result: unknown;
+      isError: boolean;
+      durationMs: number | null;
     }> = [];
     for (const msg of messages) {
       if (msg.role !== 'assistant') continue;
       for (const block of msg.content) {
         if (block.type !== 'tool_use') continue;
         const res = resultMap.get(block.id);
-        const durationMs = res ? res.ts - new Date(msg.timestamp).getTime() : null;
+        const durationMs = res
+          ? res.ts - new Date(msg.timestamp).getTime()
+          : null;
         calls.push({
           id: block.id,
           name: block.name,
@@ -63,9 +76,10 @@ export function ToolsTab({ sessionId, agentId }: ToolsTabProps) {
   const filtered = useMemo(() => {
     if (!filter) return toolUses;
     const q = filter.toLowerCase();
-    return toolUses.filter(t =>
-      t.name.toLowerCase().includes(q) ||
-      JSON.stringify(t.input).toLowerCase().includes(q)
+    return toolUses.filter(
+      (t) =>
+        t.name.toLowerCase().includes(q) ||
+        JSON.stringify(t.input).toLowerCase().includes(q),
     );
   }, [toolUses, filter]);
 
@@ -76,17 +90,22 @@ export function ToolsTab({ sessionId, agentId }: ToolsTabProps) {
         <input
           type="text"
           value={filter}
-          onChange={e => setFilter(e.target.value)}
+          onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter tool calls…"
           className="flex-1 text-xs bg-transparent text-[var(--aw-text-0)] placeholder-[var(--aw-text-4)] outline-none"
         />
         {filter && (
-          <button onClick={() => setFilter('')} className="text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]">
+          <button
+            onClick={() => setFilter('')}
+            className="text-[var(--aw-text-3)] hover:text-[var(--aw-text-1)]"
+          >
             <X className="h-3 w-3" />
           </button>
         )}
         {filter && filtered.length !== toolUses.length && (
-          <span className="text-[10px] text-[var(--aw-text-4)] shrink-0">{filtered.length}/{toolUses.length}</span>
+          <span className="text-[10px] text-[var(--aw-text-4)] shrink-0">
+            {filtered.length}/{toolUses.length}
+          </span>
         )}
       </div>
 
@@ -104,7 +123,7 @@ export function ToolsTab({ sessionId, agentId }: ToolsTabProps) {
             </div>
           )}
 
-          {filtered.map(tu => (
+          {filtered.map((tu) => (
             <ToolCallCard
               key={tu.id}
               toolCall={{
@@ -126,7 +145,7 @@ export function ToolsTab({ sessionId, agentId }: ToolsTabProps) {
               disabled={isLoading}
               className={cn(
                 'w-full text-xs py-2 rounded border border-[var(--aw-bg-3)] text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)] hover:border-[var(--aw-blue)]/40 transition-colors',
-                isLoading && 'opacity-50 cursor-not-allowed'
+                isLoading && 'opacity-50 cursor-not-allowed',
               )}
             >
               {isLoading ? 'Loading…' : `Load more (${toolUses.length} loaded)`}

@@ -4,11 +4,12 @@ import { resolveSessionSource } from '@/lib/api/resolve-source';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ sessionId: string }> }
+  { params }: { params: Promise<{ sessionId: string }> },
 ) {
   const { sessionId } = await params;
   const sourceId = await resolveSessionSource(req, sessionId);
   const snapshot = getAutoSave(sessionId, sourceId);
-  if (!snapshot) return NextResponse.json({ error: 'No snapshot found' }, { status: 404 });
+  if (!snapshot)
+    return NextResponse.json({ error: 'No snapshot found' }, { status: 404 });
   return NextResponse.json(snapshot);
 }

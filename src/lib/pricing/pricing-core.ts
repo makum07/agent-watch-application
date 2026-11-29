@@ -33,15 +33,22 @@ export function resolvePricing(bank: Pricebank, model: string): ModelPricing {
   return bank.default;
 }
 
-export function calculateCost(bank: Pricebank, usage: {
-  input: number; output: number; cacheCreation: number; cacheRead: number;
-}, model: string): number {
+export function calculateCost(
+  bank: Pricebank,
+  usage: {
+    input: number;
+    output: number;
+    cacheCreation: number;
+    cacheRead: number;
+  },
+  model: string,
+): number {
   const p = resolvePricing(bank, model);
   return (
-    usage.input         * p.input      / 1_000_000 +
-    usage.output        * p.output     / 1_000_000 +
-    usage.cacheCreation * p.cacheWrite / 1_000_000 +
-    usage.cacheRead     * p.cacheRead  / 1_000_000
+    (usage.input * p.input) / 1_000_000 +
+    (usage.output * p.output) / 1_000_000 +
+    (usage.cacheCreation * p.cacheWrite) / 1_000_000 +
+    (usage.cacheRead * p.cacheRead) / 1_000_000
   );
 }
 
@@ -51,8 +58,14 @@ export function calculateCost(bank: Pricebank, usage: {
  * for the server-side version that includes it). Good enough for interactive
  * client-side views; ingestion and analytics always go through the server version.
  */
-export function estimateAgentCost(usage: {
-  input: number; output: number; cacheCreation: number; cacheRead: number;
-}, model: string): number {
+export function estimateAgentCost(
+  usage: {
+    input: number;
+    output: number;
+    cacheCreation: number;
+    cacheRead: number;
+  },
+  model: string,
+): number {
   return calculateCost(DEFAULT_PRICEBANK, usage, model);
 }

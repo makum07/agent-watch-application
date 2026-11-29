@@ -6,7 +6,7 @@ import { getSources } from '@/lib/sources';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await params;
@@ -24,7 +24,11 @@ export async function GET(
       for (const src of allSources) {
         if (src.id === sourceId) continue;
         const s = ingestSession(id, src.id);
-        if (s) { session = s; sourceId = src.id; break; }
+        if (s) {
+          session = s;
+          sourceId = src.id;
+          break;
+        }
       }
     }
 
@@ -42,7 +46,7 @@ export async function GET(
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await params;
@@ -53,7 +57,10 @@ export async function DELETE(
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ reindexed: true, agentCount: session.agents.length });
+    return NextResponse.json({
+      reindexed: true,
+      agentCount: session.agents.length,
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }

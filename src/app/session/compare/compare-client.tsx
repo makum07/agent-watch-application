@@ -6,8 +6,16 @@ import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
-  Layers, Loader2, Search, ArrowUpRight, ArrowDownRight, Minus,
-  Users, Zap, Clock, DollarSign,
+  Layers,
+  Loader2,
+  Search,
+  ArrowUpRight,
+  ArrowDownRight,
+  Minus,
+  Users,
+  Zap,
+  Clock,
+  DollarSign,
 } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { formatTokens, formatDuration, formatCost, cn } from '@/lib/utils';
@@ -24,14 +32,16 @@ export function CompareClient() {
   const [sessionIdA, setSessionIdA] = useState(searchParams.get('a') || '');
   const [sessionIdB, setSessionIdB] = useState(searchParams.get('b') || '');
   const [sessions, setSessions] = useState<DiscoveredSession[]>([]);
-  const [comparison, setComparison] = useState<SessionComparisonData | null>(null);
+  const [comparison, setComparison] = useState<SessionComparisonData | null>(
+    null,
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch('/api/v2/sessions')
-      .then(r => r.json())
-      .then(d => setSessions(d.sessions ?? []))
+      .then((r) => r.json())
+      .then((d) => setSessions(d.sessions ?? []))
       .catch(() => {});
   }, []);
 
@@ -43,12 +53,12 @@ export function CompareClient() {
     setLoading(true);
     setError(null);
     fetch(`/api/v2/sessions/compare?a=${sessionIdA}&b=${sessionIdB}`)
-      .then(r => {
+      .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
-      .then(data => setComparison(data))
-      .catch(err => setError(String(err)))
+      .then((data) => setComparison(data))
+      .catch((err) => setError(String(err)))
       .finally(() => setLoading(false));
   }, [sessionIdA, sessionIdB]);
 
@@ -56,9 +66,16 @@ export function CompareClient() {
     <div className="h-screen bg-[var(--aw-bg-0)] flex flex-col">
       <header className="border-b border-[var(--aw-bg-2)] shrink-0">
         <div className="max-w-5xl mx-auto px-6 py-3 flex items-center gap-3">
-          <Link href="/" className="text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)]"><Layers className="h-4 w-4" /></Link>
+          <Link
+            href="/"
+            className="text-[var(--aw-text-2)] hover:text-[var(--aw-text-0)]"
+          >
+            <Layers className="h-4 w-4" />
+          </Link>
           <span className="text-[var(--aw-text-4)]">/</span>
-          <span className="text-sm font-medium text-[var(--aw-text-0)]">Session Comparison</span>
+          <span className="text-sm font-medium text-[var(--aw-text-0)]">
+            Session Comparison
+          </span>
         </div>
       </header>
 
@@ -89,12 +106,21 @@ export function CompareClient() {
             )}
 
             {error && (
-              <div className="text-center py-8 text-[var(--aw-red)] text-sm">{error}</div>
+              <div className="text-center py-8 text-[var(--aw-red)] text-sm">
+                {error}
+              </div>
             )}
 
-            {!loading && !error && !comparison && sessionIdA && sessionIdB && sessionIdA !== sessionIdB && (
-              <div className="text-center py-8 text-[var(--aw-text-3)] text-sm">Select two different sessions to compare</div>
-            )}
+            {!loading &&
+              !error &&
+              !comparison &&
+              sessionIdA &&
+              sessionIdB &&
+              sessionIdA !== sessionIdB && (
+                <div className="text-center py-8 text-[var(--aw-text-3)] text-sm">
+                  Select two different sessions to compare
+                </div>
+              )}
 
             {comparison && (
               <>
@@ -111,16 +137,24 @@ export function CompareClient() {
                   <DeltaCard
                     icon={<Zap className="h-3.5 w-3.5" />}
                     label="Tokens"
-                    valueA={formatTokens(comparison.sessionA.summary.totalTokens)}
-                    valueB={formatTokens(comparison.sessionB.summary.totalTokens)}
+                    valueA={formatTokens(
+                      comparison.sessionA.summary.totalTokens,
+                    )}
+                    valueB={formatTokens(
+                      comparison.sessionB.summary.totalTokens,
+                    )}
                     delta={comparison.deltas.tokenDelta}
                     invertColor
                   />
                   <DeltaCard
                     icon={<Clock className="h-3.5 w-3.5" />}
                     label="Duration"
-                    valueA={formatDuration(comparison.sessionA.summary.wallClock)}
-                    valueB={formatDuration(comparison.sessionB.summary.wallClock)}
+                    valueA={formatDuration(
+                      comparison.sessionA.summary.wallClock,
+                    )}
+                    valueB={formatDuration(
+                      comparison.sessionB.summary.wallClock,
+                    )}
                     delta={comparison.deltas.durationDelta}
                     invertColor
                   />
@@ -163,7 +197,12 @@ export function CompareClient() {
   );
 }
 
-function SessionPicker({ label, sessions, value, onChange }: {
+function SessionPicker({
+  label,
+  sessions,
+  value,
+  onChange,
+}: {
   label: string;
   sessions: DiscoveredSession[];
   value: string;
@@ -173,28 +212,37 @@ function SessionPicker({ label, sessions, value, onChange }: {
   const [open, setOpen] = useState(false);
 
   const filtered = search.trim()
-    ? sessions.filter(s =>
-        s.projectDisplayName.toLowerCase().includes(search.toLowerCase()) ||
-        s.id.toLowerCase().includes(search.toLowerCase())
+    ? sessions.filter(
+        (s) =>
+          s.projectDisplayName.toLowerCase().includes(search.toLowerCase()) ||
+          s.id.toLowerCase().includes(search.toLowerCase()),
       )
     : sessions;
 
-  const selected = sessions.find(s => s.id === value);
+  const selected = sessions.find((s) => s.id === value);
 
   return (
     <div className="relative">
-      <label className="text-[10px] text-[var(--aw-text-2)] uppercase tracking-wide font-semibold mb-1 block">{label}</label>
+      <label className="text-[10px] text-[var(--aw-text-2)] uppercase tracking-wide font-semibold mb-1 block">
+        {label}
+      </label>
       <button
         onClick={() => setOpen(!open)}
         className="w-full text-left px-3 py-2 rounded-md border border-[var(--aw-bg-3)] bg-[var(--aw-bg-1)] hover:border-[var(--aw-text-4)] transition-colors"
       >
         {selected ? (
           <div>
-            <div className="text-xs text-[var(--aw-text-0)] truncate">{selected.projectDisplayName}</div>
-            <div className="text-[10px] text-[var(--aw-text-3)] font-mono">{selected.id.slice(0, 16)}…</div>
+            <div className="text-xs text-[var(--aw-text-0)] truncate">
+              {selected.projectDisplayName}
+            </div>
+            <div className="text-[10px] text-[var(--aw-text-3)] font-mono">
+              {selected.id.slice(0, 16)}…
+            </div>
           </div>
         ) : (
-          <span className="text-xs text-[var(--aw-text-4)]">Select session…</span>
+          <span className="text-xs text-[var(--aw-text-4)]">
+            Select session…
+          </span>
         )}
       </button>
 
@@ -208,28 +256,40 @@ function SessionPicker({ label, sessions, value, onChange }: {
                 type="text"
                 autoFocus
                 value={search}
-                onChange={e => setSearch(e.target.value)}
+                onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search sessions…"
                 className="flex-1 text-xs bg-transparent text-[var(--aw-text-0)] placeholder-[var(--aw-text-4)] outline-none"
-                onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setOpen(false);
+                }}
               />
             </div>
             <div className="overflow-y-auto py-1">
-              {filtered.slice(0, 50).map(s => (
+              {filtered.slice(0, 50).map((s) => (
                 <button
                   key={s.id}
-                  onClick={() => { onChange(s.id); setOpen(false); setSearch(''); }}
+                  onClick={() => {
+                    onChange(s.id);
+                    setOpen(false);
+                    setSearch('');
+                  }}
                   className={cn(
                     'w-full text-left px-3 py-2 hover:bg-[var(--aw-bg-2)] transition-colors',
-                    s.id === value && 'bg-[var(--aw-bg-2)]'
+                    s.id === value && 'bg-[var(--aw-bg-2)]',
                   )}
                 >
-                  <div className="text-xs text-[var(--aw-text-1)] truncate">{s.projectDisplayName}</div>
-                  <div className="text-[10px] text-[var(--aw-text-3)] font-mono">{s.id.slice(0, 16)}</div>
+                  <div className="text-xs text-[var(--aw-text-1)] truncate">
+                    {s.projectDisplayName}
+                  </div>
+                  <div className="text-[10px] text-[var(--aw-text-3)] font-mono">
+                    {s.id.slice(0, 16)}
+                  </div>
                 </button>
               ))}
               {filtered.length === 0 && (
-                <div className="px-3 py-4 text-xs text-[var(--aw-text-4)] text-center">No sessions found</div>
+                <div className="px-3 py-4 text-xs text-[var(--aw-text-4)] text-center">
+                  No sessions found
+                </div>
               )}
             </div>
           </div>
@@ -239,7 +299,14 @@ function SessionPicker({ label, sessions, value, onChange }: {
   );
 }
 
-function DeltaCard({ icon, label, valueA, valueB, delta, invertColor = false }: {
+function DeltaCard({
+  icon,
+  label,
+  valueA,
+  valueB,
+  delta,
+  invertColor = false,
+}: {
   icon: React.ReactNode;
   label: string;
   valueA: string;
@@ -253,7 +320,13 @@ function DeltaCard({ icon, label, valueA, valueB, delta, invertColor = false }: 
 
   const color = neutral
     ? 'var(--aw-text-2)'
-    : (invertColor ? (isUp ? 'var(--aw-red)' : 'var(--aw-green)') : (isUp ? 'var(--aw-green)' : 'var(--aw-red)'));
+    : invertColor
+      ? isUp
+        ? 'var(--aw-red)'
+        : 'var(--aw-green)'
+      : isUp
+        ? 'var(--aw-green)'
+        : 'var(--aw-red)';
 
   return (
     <div className="p-3 rounded-lg border border-[var(--aw-bg-2)] bg-[var(--aw-bg-1)]">
@@ -263,37 +336,73 @@ function DeltaCard({ icon, label, valueA, valueB, delta, invertColor = false }: 
       </div>
       <div className="flex items-baseline justify-between gap-2">
         <div>
-          <div className="text-xs text-[var(--aw-text-2)]">A: <span className="text-[var(--aw-text-1)] font-mono">{valueA}</span></div>
-          <div className="text-xs text-[var(--aw-text-2)]">B: <span className="text-[var(--aw-text-1)] font-mono">{valueB}</span></div>
+          <div className="text-xs text-[var(--aw-text-2)]">
+            A:{' '}
+            <span className="text-[var(--aw-text-1)] font-mono">{valueA}</span>
+          </div>
+          <div className="text-xs text-[var(--aw-text-2)]">
+            B:{' '}
+            <span className="text-[var(--aw-text-1)] font-mono">{valueB}</span>
+          </div>
         </div>
         <div className="flex items-center gap-0.5" style={{ color }}>
           {isUp && <ArrowUpRight className="h-3.5 w-3.5" />}
           {isDown && <ArrowDownRight className="h-3.5 w-3.5" />}
           {neutral && <Minus className="h-3.5 w-3.5" />}
-          <span className="text-sm font-semibold">{Math.abs(delta).toFixed(0)}%</span>
+          <span className="text-sm font-semibold">
+            {Math.abs(delta).toFixed(0)}%
+          </span>
         </div>
       </div>
     </div>
   );
 }
 
-function MetricsPanel({ label, data }: {
+function MetricsPanel({
+  label,
+  data,
+}: {
   label: string;
   data: SessionComparisonData['sessionA'];
 }) {
   return (
     <div className="rounded-lg border border-[var(--aw-bg-2)] bg-[var(--aw-bg-1)] p-4">
-      <h3 className="text-xs font-semibold text-[var(--aw-text-0)] mb-3">{label}: {data.project}</h3>
+      <h3 className="text-xs font-semibold text-[var(--aw-text-0)] mb-3">
+        {label}: {data.project}
+      </h3>
       <div className="space-y-1.5 text-xs">
         <MetricRow label="Agents" value={String(data.summary.totalAgents)} />
-        <MetricRow label="Tokens" value={formatTokens(data.summary.totalTokens)} />
+        <MetricRow
+          label="Tokens"
+          value={formatTokens(data.summary.totalTokens)}
+        />
         <MetricRow label="Cost" value={formatCost(data.summary.totalCost)} />
-        <MetricRow label="Wall Clock" value={formatDuration(data.summary.wallClock)} />
-        <MetricRow label="Agent Time" value={formatDuration(data.summary.agentTime)} />
-        <MetricRow label="Parallelism" value={`${data.summary.parallelismFactor.toFixed(1)}×`} />
-        <MetricRow label="Tool Calls" value={String(data.summary.totalToolCalls)} />
-        <MetricRow label="Cache Eff." value={`${(data.summary.cacheEfficiency * 100).toFixed(0)}%`} />
-        <MetricRow label="Models" value={data.costBreakdown.byModel.map(m => m.model.replace('claude-', '')).join(', ')} />
+        <MetricRow
+          label="Wall Clock"
+          value={formatDuration(data.summary.wallClock)}
+        />
+        <MetricRow
+          label="Agent Time"
+          value={formatDuration(data.summary.agentTime)}
+        />
+        <MetricRow
+          label="Parallelism"
+          value={`${data.summary.parallelismFactor.toFixed(1)}×`}
+        />
+        <MetricRow
+          label="Tool Calls"
+          value={String(data.summary.totalToolCalls)}
+        />
+        <MetricRow
+          label="Cache Eff."
+          value={`${(data.summary.cacheEfficiency * 100).toFixed(0)}%`}
+        />
+        <MetricRow
+          label="Models"
+          value={data.costBreakdown.byModel
+            .map((m) => m.model.replace('claude-', ''))
+            .join(', ')}
+        />
       </div>
     </div>
   );
@@ -308,24 +417,49 @@ function MetricRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function AlertList({ alerts }: { alerts: SessionComparisonData['sessionA']['alerts'] }) {
+function AlertList({
+  alerts,
+}: {
+  alerts: SessionComparisonData['sessionA']['alerts'];
+}) {
   if (alerts.length === 0) {
-    return <div className="text-xs text-[var(--aw-green)] py-2">No issues detected</div>;
+    return (
+      <div className="text-xs text-[var(--aw-green)] py-2">
+        No issues detected
+      </div>
+    );
   }
   return (
     <div className="space-y-1">
-      {alerts.map(alert => (
+      {alerts.map((alert) => (
         <div
           key={alert.id}
           className="px-2 py-1.5 rounded text-xs border"
           style={{
-            borderColor: alert.severity === 'critical' ? 'var(--aw-red)30' : alert.severity === 'warning' ? 'var(--aw-yellow)30' : 'var(--aw-blue)20',
-            backgroundColor: alert.severity === 'critical' ? 'var(--aw-red)08' : alert.severity === 'warning' ? 'var(--aw-yellow)08' : 'var(--aw-blue)08',
+            borderColor:
+              alert.severity === 'critical'
+                ? 'var(--aw-red)30'
+                : alert.severity === 'warning'
+                  ? 'var(--aw-yellow)30'
+                  : 'var(--aw-blue)20',
+            backgroundColor:
+              alert.severity === 'critical'
+                ? 'var(--aw-red)08'
+                : alert.severity === 'warning'
+                  ? 'var(--aw-yellow)08'
+                  : 'var(--aw-blue)08',
           }}
         >
           <span
             className="font-medium"
-            style={{ color: alert.severity === 'critical' ? 'var(--aw-red)' : alert.severity === 'warning' ? 'var(--aw-yellow)' : 'var(--aw-blue)' }}
+            style={{
+              color:
+                alert.severity === 'critical'
+                  ? 'var(--aw-red)'
+                  : alert.severity === 'warning'
+                    ? 'var(--aw-yellow)'
+                    : 'var(--aw-blue)',
+            }}
           >
             {alert.title}
           </span>

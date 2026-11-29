@@ -14,7 +14,7 @@ export interface SourceConfig {
 function getBaseSources(): SourceConfig[] {
   const raw = env.AGENTWATCH_SOURCES;
   if (raw) {
-    return raw.split(',').map(entry => {
+    return raw.split(',').map((entry) => {
       const colonIdx = entry.indexOf(':');
       const label = entry.slice(0, colonIdx).trim();
       const p = entry.slice(colonIdx + 1).trim();
@@ -35,25 +35,28 @@ export function getCustomSources(): SourceConfig[] {
 
 export function getSources(): SourceConfig[] {
   const base = getBaseSources();
-  const baseIds = new Set(base.map(s => s.id));
-  const custom = getCustomSources().filter(s => !baseIds.has(s.id));
+  const baseIds = new Set(base.map((s) => s.id));
+  const custom = getCustomSources().filter((s) => !baseIds.has(s.id));
   return [...base, ...custom];
 }
 
 // Whether a source ID came from the env/Docker config (fixed) rather than
 // the user-managed custom list (removable) — used by the sources API/UI.
 export function isRemovableSource(id: string): boolean {
-  return getCustomSources().some(s => s.id === id);
+  return getCustomSources().some((s) => s.id === id);
 }
 
-export function addCustomSource(label: string, rawPath: string): SourceConfig[] {
+export function addCustomSource(
+  label: string,
+  rawPath: string,
+): SourceConfig[] {
   const trimmedLabel = label.trim();
   const normalizedPath = rawPath.trim().replace(/\\/g, '/');
   if (!trimmedLabel || !normalizedPath) {
     throw new Error('Label and path are required');
   }
 
-  const existingIds = new Set(getSources().map(s => s.id));
+  const existingIds = new Set(getSources().map((s) => s.id));
   let id = slugify(trimmedLabel) || 'source';
   let suffix = 2;
   while (existingIds.has(id)) {
@@ -68,7 +71,7 @@ export function addCustomSource(label: string, rawPath: string): SourceConfig[] 
 
 export function removeCustomSource(id: string): SourceConfig[] {
   const custom = getCustomSources();
-  const next = custom.filter(s => s.id !== id);
+  const next = custom.filter((s) => s.id !== id);
   if (next.length === custom.length) {
     throw new Error('Source not found or not removable');
   }
@@ -77,7 +80,7 @@ export function removeCustomSource(id: string): SourceConfig[] {
 }
 
 export function getSourceById(id: string): SourceConfig | undefined {
-  return getSources().find(s => s.id === id);
+  return getSources().find((s) => s.id === id);
 }
 
 export function getDefaultSource(): SourceConfig {
@@ -90,7 +93,10 @@ export function resolveSource(id?: string | null): SourceConfig {
 }
 
 function slugify(s: string): string {
-  return s.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+  return s
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '');
 }
 
 // A WSL source's own recorded paths (session cwd, tool-call file paths) are
@@ -102,7 +108,8 @@ function slugify(s: string): string {
 // that ingestion already reads that source's own .claude folder through).
 export function toAccessiblePath(linuxPath: string, sourceId?: string): string {
   if (process.platform !== 'win32') return linuxPath;
-  if (!linuxPath.startsWith('/') || linuxPath.startsWith('//')) return linuxPath;
+  if (!linuxPath.startsWith('/') || linuxPath.startsWith('//'))
+    return linuxPath;
   const source = sourceId ? getSourceById(sourceId) : undefined;
   const uncMatch = source?.path.match(/^(\/\/[^/]+\/[^/]+)/);
   return uncMatch ? uncMatch[1] + linuxPath : linuxPath;

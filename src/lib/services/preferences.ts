@@ -32,7 +32,10 @@ const DEFAULTS: UserPreferences = {
 
 export function getPreferences(): UserPreferences {
   const db = getDatabase();
-  const rows = db.prepare('SELECT key, value FROM user_preferences').all() as { key: string; value: string }[];
+  const rows = db.prepare('SELECT key, value FROM user_preferences').all() as {
+    key: string;
+    value: string;
+  }[];
 
   const prefs = { ...DEFAULTS };
   for (const row of rows) {
@@ -46,9 +49,13 @@ export function getPreferences(): UserPreferences {
   return prefs;
 }
 
-export function getPreference<K extends keyof UserPreferences>(key: K): UserPreferences[K] {
+export function getPreference<K extends keyof UserPreferences>(
+  key: K,
+): UserPreferences[K] {
   const db = getDatabase();
-  const row = db.prepare('SELECT value FROM user_preferences WHERE key = ?').get(key) as { value: string } | undefined;
+  const row = db
+    .prepare('SELECT value FROM user_preferences WHERE key = ?')
+    .get(key) as { value: string } | undefined;
 
   if (!row) return DEFAULTS[key];
 
@@ -59,9 +66,14 @@ export function getPreference<K extends keyof UserPreferences>(key: K): UserPref
   }
 }
 
-export function setPreference<K extends keyof UserPreferences>(key: K, value: UserPreferences[K]): void {
+export function setPreference<K extends keyof UserPreferences>(
+  key: K,
+  value: UserPreferences[K],
+): void {
   const db = getDatabase();
-  db.prepare(`
+  db.prepare(
+    `
     INSERT OR REPLACE INTO user_preferences (key, value, updated_at) VALUES (?, ?, ?)
-  `).run(key, JSON.stringify(value), Date.now());
+  `,
+  ).run(key, JSON.stringify(value), Date.now());
 }

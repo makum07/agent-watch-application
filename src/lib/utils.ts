@@ -14,7 +14,8 @@ export function formatTokens(n: number): string {
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
   if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  if (ms < 3_600_000) return `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s`;
+  if (ms < 3_600_000)
+    return `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s`;
   return `${Math.floor(ms / 3_600_000)}h ${Math.floor((ms % 3_600_000) / 60000)}m`;
 }
 
@@ -35,7 +36,11 @@ export function formatRelativeTime(iso: string): string {
   // Fixed locale: relying on the runtime default locale here made SSR (Node's
   // default locale) and the browser (its Accept-Language locale) render different
   // digit orders for the same date, which React flags as a hydration mismatch.
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return new Date(iso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 export function formatBytes(bytes: number): string {
@@ -54,14 +59,22 @@ export function isPermissionDenial(resultText: string): boolean {
   return (
     /Permission to use \w+ has been denied/i.test(resultText) ||
     /requested permissions to use \w+/i.test(resultText) ||
-    /user (?:doesn't|does not) want to (?:proceed|take this action)/i.test(resultText)
+    /user (?:doesn't|does not) want to (?:proceed|take this action)/i.test(
+      resultText,
+    )
   );
 }
 
 export function formatTime(iso: string): string {
   try {
-    return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  } catch { return iso; }
+    return new Date(iso).toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
 }
 
 /**
@@ -72,7 +85,10 @@ export function formatTime(iso: string): string {
  */
 export const MIN_TITLE_LEN = 10;
 
-export function parseSessionTitle(raw: string | null | undefined): { text: string; isCommand: boolean } {
+export function parseSessionTitle(raw: string | null | undefined): {
+  text: string;
+  isCommand: boolean;
+} {
   if (!raw) return { text: '', isCommand: false };
   const nameMatch = raw.match(/<command-name>([^<]*)<\/command-name>/);
   if (nameMatch && nameMatch[1].trim()) {
@@ -85,13 +101,19 @@ export function parseSessionTitle(raw: string | null | undefined): { text: strin
   // No command was invoked (e.g. a bare `!shell` local command) — the caveat text
   // itself is boilerplate repeated on every such session, so prefer its actual
   // output as the identifying text when present.
-  const stdoutMatch = raw.match(/<local-command-stdout>([^<]*)<\/local-command-stdout>/);
+  const stdoutMatch = raw.match(
+    /<local-command-stdout>([^<]*)<\/local-command-stdout>/,
+  );
   if (stdoutMatch && stdoutMatch[1].trim()) {
     return { text: stdoutMatch[1].trim(), isCommand: false };
   }
   if (/<[a-z-]+>/.test(raw)) {
-    const stripped = raw.replace(/<\/?[a-z-]+>/g, ' ').replace(/\s+/g, ' ').trim();
-    if (stripped) return { text: stripped, isCommand: /^\/[\w-]/.test(stripped) };
+    const stripped = raw
+      .replace(/<\/?[a-z-]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (stripped)
+      return { text: stripped, isCommand: /^\/[\w-]/.test(stripped) };
   }
   return { text: raw, isCommand: /^\/[\w-]/.test(raw) };
 }
@@ -107,14 +129,21 @@ export function shortenProjectPath(relPath: string): string {
 }
 
 const PROJECT_COLOR_VARS = [
-  '--aw-blue', '--aw-purple', '--aw-cyan', '--aw-amber',
-  '--aw-lime', '--aw-pink', '--aw-orange', '--aw-green-bright',
+  '--aw-blue',
+  '--aw-purple',
+  '--aw-cyan',
+  '--aw-amber',
+  '--aw-lime',
+  '--aw-pink',
+  '--aw-orange',
+  '--aw-green-bright',
 ];
 
 /** Deterministic color assignment so the same project always gets the same accent, for quick visual grouping. */
 export function projectColorVar(name: string): string {
   let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  for (let i = 0; i < name.length; i++)
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
   return PROJECT_COLOR_VARS[hash % PROJECT_COLOR_VARS.length];
 }
 

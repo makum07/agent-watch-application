@@ -17,7 +17,6 @@ interface ContextTabProps {
   paneId?: string;
 }
 
-
 function AgentPill({
   agent,
   round,
@@ -32,7 +31,11 @@ function AgentPill({
     <button
       onClick={() => onClick(agent.id)}
       className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium hover:opacity-75 transition-opacity"
-      style={{ backgroundColor: color.bg, color: color.text, borderColor: color.border }}
+      style={{
+        backgroundColor: color.bg,
+        color: color.text,
+        borderColor: color.border,
+      }}
     >
       {round !== null && (
         <span
@@ -55,44 +58,58 @@ function AgentPill({
 }
 
 export function ContextTab({ agent, paneId }: ContextTabProps) {
-  const agentMap = useSessionStore(s => s.agentMap);
-  const getAncestors = useSessionStore(s => s.getAncestors);
+  const agentMap = useSessionStore((s) => s.agentMap);
+  const getAncestors = useSessionStore((s) => s.getAncestors);
   const ancestors = getAncestors(agent.id);
-  const parentAgent = agent.parentId ? (agentMap.get(agent.parentId) ?? null) : null;
+  const parentAgent = agent.parentId
+    ? (agentMap.get(agent.parentId) ?? null)
+    : null;
 
   // The orchestrator has no delegation context, so only subagents load the session's context graph.
-  const graphQuery = useContextGraph({ sessionId: agent.sessionId, queryConfig: { enabled: agent.depth > 0 } });
+  const graphQuery = useContextGraph({
+    sessionId: agent.sessionId,
+    queryConfig: { enabled: agent.depth > 0 },
+  });
   const { thisRound, delegatedBy, consumedBy } = useMemo(() => {
     const graph = graphQuery.data;
     const info = graph?.[agent.id];
     const linked = (ids: string[] | undefined) =>
       (ids ?? [])
-        .map(id => ({ agent: agentMap.get(id), round: graph?.[id]?.round ?? null }))
+        .map((id) => ({
+          agent: agentMap.get(id),
+          round: graph?.[id]?.round ?? null,
+        }))
         .filter((e): e is { agent: Agent; round: number | null } => !!e.agent);
-    return { thisRound: info?.round ?? null, delegatedBy: linked(info?.delegatedBy), consumedBy: linked(info?.consumedBy) };
+    return {
+      thisRound: info?.round ?? null,
+      delegatedBy: linked(info?.delegatedBy),
+      consumedBy: linked(info?.consumedBy),
+    };
   }, [graphQuery.data, agent.id, agentMap]);
 
-  const openAgent = useCallback((targetId: string) => {
-    const a = agentMap.get(targetId);
-    if (!a) return;
-    const { shortName } = getAgentDisplay(a);
-    const tab: PaneTab = { type: 'agent', agentId: a.id, label: shortName };
-    const store = useWorkspaceStore.getState();
-    const l = store.layout;
-    if (!l) return;
-    if (paneId) {
-      const other = findOtherPane(l, paneId);
-      store.addTabToPane(other ?? paneId, tab);
-    } else {
-      const dest = store.focusedPaneId ?? getFirstPaneId(l);
-      if (dest) store.addTabToPane(dest, tab);
-    }
-  }, [agentMap, paneId]);
+  const openAgent = useCallback(
+    (targetId: string) => {
+      const a = agentMap.get(targetId);
+      if (!a) return;
+      const { shortName } = getAgentDisplay(a);
+      const tab: PaneTab = { type: 'agent', agentId: a.id, label: shortName };
+      const store = useWorkspaceStore.getState();
+      const l = store.layout;
+      if (!l) return;
+      if (paneId) {
+        const other = findOtherPane(l, paneId);
+        store.addTabToPane(other ?? paneId, tab);
+      } else {
+        const dest = store.focusedPaneId ?? getFirstPaneId(l);
+        if (dest) store.addTabToPane(dest, tab);
+      }
+    },
+    [agentMap, paneId],
+  );
 
   return (
     <ScrollArea className="h-full">
       <div className="p-4 space-y-6">
-
         {/* Invocation Chain — shown when depth ≥ 2 */}
         {ancestors.length >= 2 && (
           <section>
@@ -107,7 +124,11 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
                     <button
                       onClick={() => openAgent(ancestor.id)}
                       className="text-xs px-2 py-0.5 rounded border font-medium hover:opacity-75 transition-opacity"
-                      style={{ backgroundColor: color.bg, color: color.text, borderColor: color.border }}
+                      style={{
+                        backgroundColor: color.bg,
+                        color: color.text,
+                        borderColor: color.border,
+                      }}
                     >
                       {shortName}
                     </button>
@@ -120,7 +141,11 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
                 return (
                   <span
                     className="text-xs px-2 py-0.5 rounded border font-medium"
-                    style={{ backgroundColor: color.bg, color: color.text, borderColor: color.border }}
+                    style={{
+                      backgroundColor: color.bg,
+                      color: color.text,
+                      borderColor: color.border,
+                    }}
                   >
                     {shortName}
                   </span>
@@ -144,7 +169,8 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
               )}
             </div>
             {(() => {
-              const { shortName, color, typeLabel, initials } = getAgentDisplay(parentAgent);
+              const { shortName, color, typeLabel, initials } =
+                getAgentDisplay(parentAgent);
               return (
                 <button
                   onClick={() => openAgent(parentAgent.id)}
@@ -157,10 +183,15 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
                     {initials}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate" style={{ color: color.text }}>
+                    <div
+                      className="text-sm font-medium truncate"
+                      style={{ color: color.text }}
+                    >
                       {shortName}
                     </div>
-                    <div className="text-xs text-muted-foreground">{typeLabel}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {typeLabel}
+                    </div>
                   </div>
                   <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground shrink-0 transition-colors" />
                 </button>
@@ -182,11 +213,17 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
               Informed by
             </div>
             <p className="text-[11px] text-muted-foreground mb-2">
-              Their output was forwarded verbatim into this agent's prompt by the orchestrator.
+              Their output was forwarded verbatim into this agent's prompt by
+              the orchestrator.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {delegatedBy.map(({ agent: a, round }) => (
-                <AgentPill key={a.id} agent={a} round={round} onClick={openAgent} />
+                <AgentPill
+                  key={a.id}
+                  agent={a}
+                  round={round}
+                  onClick={openAgent}
+                />
               ))}
             </div>
           </section>
@@ -200,11 +237,17 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
               Output forwarded to
             </div>
             <p className="text-[11px] text-muted-foreground mb-2">
-              The orchestrator included this agent's output verbatim in their prompts.
+              The orchestrator included this agent's output verbatim in their
+              prompts.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {consumedBy.map(({ agent: a, round }) => (
-                <AgentPill key={a.id} agent={a} round={round} onClick={openAgent} />
+                <AgentPill
+                  key={a.id}
+                  agent={a}
+                  round={round}
+                  onClick={openAgent}
+                />
               ))}
             </div>
           </section>
@@ -221,7 +264,9 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
             </div>
           ) : (
             <div className="text-sm text-muted-foreground italic">
-              {agent.depth === 0 ? 'Root orchestrator — no parent prompt' : 'No prompt recorded'}
+              {agent.depth === 0
+                ? 'Root orchestrator — no parent prompt'
+                : 'No prompt recorded'}
             </div>
           )}
         </section>
@@ -255,7 +300,9 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
               <MarkdownRenderer content={agent.response} />
             </div>
           ) : (
-            <div className="text-sm text-muted-foreground italic">No response recorded</div>
+            <div className="text-sm text-muted-foreground italic">
+              No response recorded
+            </div>
           )}
         </section>
       </div>

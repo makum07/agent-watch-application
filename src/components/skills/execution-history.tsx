@@ -22,28 +22,37 @@ interface ExecutionHistoryProps {
 }
 
 export function ExecutionHistory({ skillId }: ExecutionHistoryProps) {
-  const sourceId = useSkillStore(s => s.sourceId);
+  const sourceId = useSkillStore((s) => s.sourceId);
   const [executions, setExecutions] = useState<ExecutionRow[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(false);
   const pageSize = 20;
 
-  const load = useCallback(async (p: number) => {
-    setLoading(true);
-    try {
-      const sourceParam = sourceId ? `&source=${encodeURIComponent(sourceId)}` : '';
-      const res = await fetch(`/api/v2/skills/${skillId}/executions?limit=${pageSize}&offset=${p * pageSize}${sourceParam}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      setExecutions(data.executions);
-      setTotal(data.total);
-    } finally {
-      setLoading(false);
-    }
-  }, [skillId, sourceId]);
+  const load = useCallback(
+    async (p: number) => {
+      setLoading(true);
+      try {
+        const sourceParam = sourceId
+          ? `&source=${encodeURIComponent(sourceId)}`
+          : '';
+        const res = await fetch(
+          `/api/v2/skills/${skillId}/executions?limit=${pageSize}&offset=${p * pageSize}${sourceParam}`,
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        setExecutions(data.executions);
+        setTotal(data.total);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [skillId, sourceId],
+  );
 
-  useEffect(() => { load(page); }, [load, page]);
+  useEffect(() => {
+    load(page);
+  }, [load, page]);
 
   const totalPages = Math.ceil(total / pageSize);
 
@@ -56,15 +65,17 @@ export function ExecutionHistory({ skillId }: ExecutionHistoryProps) {
         {totalPages > 1 && (
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setPage(p => Math.max(0, p - 1))}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
               disabled={page === 0}
               className="p-1 rounded hover:bg-[var(--aw-bg-2)] disabled:opacity-30"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <span className="text-xs text-[var(--aw-text-2)]">{page + 1} / {totalPages}</span>
+            <span className="text-xs text-[var(--aw-text-2)]">
+              {page + 1} / {totalPages}
+            </span>
             <button
-              onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
               disabled={page >= totalPages - 1}
               className="p-1 rounded hover:bg-[var(--aw-bg-2)] disabled:opacity-30"
             >
@@ -79,7 +90,9 @@ export function ExecutionHistory({ skillId }: ExecutionHistoryProps) {
           <div className="h-5 w-5 border-2 border-[var(--aw-blue)] border-t-transparent rounded-full animate-spin mx-auto" />
         </div>
       ) : executions.length === 0 ? (
-        <div className="text-center py-8 text-[var(--aw-text-2)] text-xs">No executions found</div>
+        <div className="text-center py-8 text-[var(--aw-text-2)] text-xs">
+          No executions found
+        </div>
       ) : (
         <div className="border border-[var(--aw-bg-3)] rounded-lg overflow-hidden">
           <table className="w-full text-xs">
@@ -93,8 +106,11 @@ export function ExecutionHistory({ skillId }: ExecutionHistoryProps) {
               </tr>
             </thead>
             <tbody>
-              {executions.map(exec => (
-                <tr key={exec.id} className="border-t border-[var(--aw-bg-2)] hover:bg-[var(--aw-bg-1)]">
+              {executions.map((exec) => (
+                <tr
+                  key={exec.id}
+                  className="border-t border-[var(--aw-bg-2)] hover:bg-[var(--aw-bg-1)]"
+                >
                   <td className="px-3 py-2">
                     <Link
                       href={`/session/${exec.sessionId}/workspace`}
@@ -110,11 +126,15 @@ export function ExecutionHistory({ skillId }: ExecutionHistoryProps) {
                     {formatRelativeTime(exec.timestamp)}
                   </td>
                   <td className="px-3 py-2 text-right text-[var(--aw-text-1)]">
-                    {exec.durationMs != null ? formatDuration(exec.durationMs) : '—'}
+                    {exec.durationMs != null
+                      ? formatDuration(exec.durationMs)
+                      : '—'}
                   </td>
                   <td className="px-3 py-2 text-right">
                     {exec.feedbackCount > 0 ? (
-                      <span className="text-[var(--aw-orange-bright)]">{exec.feedbackCount}</span>
+                      <span className="text-[var(--aw-orange-bright)]">
+                        {exec.feedbackCount}
+                      </span>
                     ) : (
                       <span className="text-[var(--aw-text-4)]">0</span>
                     )}

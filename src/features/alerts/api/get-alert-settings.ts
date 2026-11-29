@@ -36,7 +36,9 @@ type UseAlertSettingsOptions = {
   queryConfig?: QueryConfig<typeof getAlertSettingsQueryOptions>;
 };
 
-export const useAlertSettings = ({ queryConfig }: UseAlertSettingsOptions = {}) => {
+export const useAlertSettings = ({
+  queryConfig,
+}: UseAlertSettingsOptions = {}) => {
   return useQuery({
     ...getAlertSettingsQueryOptions(),
     ...queryConfig,

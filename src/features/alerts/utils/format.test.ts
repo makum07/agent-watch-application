@@ -12,6 +12,8 @@ describe('alert formatting', () => {
   });
 
   it('strips tags, including a tag cut off at the end, and collapses whitespace', () => {
-    expect(stripTags('<command-name>/review</command-name>  fix   the bug <trunc')).toBe('/review fix the bug');
+    expect(
+      stripTags('<command-name>/review</command-name>  fix   the bug <trunc'),
+    ).toBe('/review fix the bug');
   });
 });

@@ -9,7 +9,10 @@ export type ArtifactContent = {
 
 const cache = new Map<string, ArtifactContent>();
 
-export function putArtifactContent(artifactId: string, artifact: ArtifactContent) {
+export function putArtifactContent(
+  artifactId: string,
+  artifact: ArtifactContent,
+) {
   cache.set(artifactId, artifact);
 }
 

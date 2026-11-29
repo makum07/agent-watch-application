@@ -6,12 +6,22 @@ import type { AgentContextEntry } from '../types/agent-context';
 export type ContextGraph = Record<string, AgentContextEntry>;
 
 /** Resolves to null when the server returns no graph. */
-export const getContextGraph = async ({ sessionId }: { sessionId: string }): Promise<ContextGraph | null> => {
-  const data = await api.get<{ graph?: ContextGraph }>(`/api/v2/sessions/${sessionId}/context-graph`);
+export const getContextGraph = async ({
+  sessionId,
+}: {
+  sessionId: string;
+}): Promise<ContextGraph | null> => {
+  const data = await api.get<{ graph?: ContextGraph }>(
+    `/api/v2/sessions/${sessionId}/context-graph`,
+  );
   return data.graph ?? null;
 };
 
-export const getContextGraphQueryOptions = ({ sessionId }: { sessionId: string }) => {
+export const getContextGraphQueryOptions = ({
+  sessionId,
+}: {
+  sessionId: string;
+}) => {
   return queryOptions({
     queryKey: ['context-graph', sessionId],
     queryFn: () => getContextGraph({ sessionId }),
@@ -25,7 +35,10 @@ type UseContextGraphOptions = {
   queryConfig?: QueryConfig<typeof getContextGraphQueryOptions>;
 };
 
-export const useContextGraph = ({ sessionId, queryConfig }: UseContextGraphOptions) => {
+export const useContextGraph = ({
+  sessionId,
+  queryConfig,
+}: UseContextGraphOptions) => {
   return useQuery({
     ...getContextGraphQueryOptions({ sessionId }),
     ...queryConfig,

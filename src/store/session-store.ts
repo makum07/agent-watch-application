@@ -46,7 +46,9 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
     if (!session) return [];
     const parent = agentMap.get(parentId);
     if (!parent) return [];
-    return parent.children.map(id => agentMap.get(id)).filter(Boolean) as Agent[];
+    return parent.children
+      .map((id) => agentMap.get(id))
+      .filter(Boolean) as Agent[];
   },
 
   getAncestors: (agentId) => {

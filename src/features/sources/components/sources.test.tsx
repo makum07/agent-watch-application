@@ -14,7 +14,13 @@ function renderSources() {
   );
 }
 
-const wsl = { id: 'wsl', label: 'WSL', path: '//wsl.localhost/Ubuntu/home/dev/.claude', available: true, removable: true };
+const wsl = {
+  id: 'wsl',
+  label: 'WSL',
+  path: '//wsl.localhost/Ubuntu/home/dev/.claude',
+  available: true,
+  removable: true,
+};
 
 describe('data sources', () => {
   it('prefills the path from the first source and enables Add once a label is typed', async () => {
@@ -33,15 +39,21 @@ describe('data sources', () => {
     const { user } = renderSources();
     const path = await screen.findByLabelText(/path to/i);
     // The switcher stays hidden while there is only one source.
-    expect(screen.queryByRole('button', { name: 'Default' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Default' }),
+    ).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Label'), 'WSL');
     await user.clear(path);
     await user.type(path, '//wsl.localhost/Ubuntu/home/dev/.claude');
     await user.click(screen.getByRole('button', { name: /add/i }));
 
-    expect(await screen.findByText('//wsl.localhost/Ubuntu/home/dev/.claude')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /^WSL/ })).toBeInTheDocument();
+    expect(
+      await screen.findByText('//wsl.localhost/Ubuntu/home/dev/.claude'),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: /^WSL/ }),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText('Label')).toHaveValue('');
     expect(path).toHaveValue('/home/dev/.claude');
   });
@@ -53,7 +65,9 @@ describe('data sources', () => {
     await user.type(await screen.findByLabelText('Label'), 'WSL');
     await user.click(screen.getByRole('button', { name: /add/i }));
 
-    expect(await screen.findByText('A source named "WSL" already exists')).toBeInTheDocument();
+    expect(
+      await screen.findByText('A source named "WSL" already exists'),
+    ).toBeInTheDocument();
   });
 
   it('removes a source; removing the active one switches to the first remaining source', async () => {
@@ -63,12 +77,20 @@ describe('data sources', () => {
     window.addEventListener('aw-source-changed', changed);
     const { user } = renderSources();
 
-    const row = (await screen.findByText(wsl.path)).closest('div.flex') as HTMLElement;
-    await user.click(within(row.parentElement as HTMLElement).getByTitle('Remove source'));
+    const row = (await screen.findByText(wsl.path)).closest(
+      'div.flex',
+    ) as HTMLElement;
+    await user.click(
+      within(row.parentElement as HTMLElement).getByTitle('Remove source'),
+    );
 
-    await waitFor(() => expect(screen.queryByText(wsl.path)).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByText(wsl.path)).not.toBeInTheDocument(),
+    );
     expect(document.cookie).toContain('aw-source=default');
-    expect(changed).toHaveBeenCalledWith(expect.objectContaining({ detail: 'default' }));
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: 'default' }),
+    );
     expect(router.refresh).toHaveBeenCalled();
     window.removeEventListener('aw-source-changed', changed);
   });

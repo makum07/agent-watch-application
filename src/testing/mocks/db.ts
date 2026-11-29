@@ -22,9 +22,21 @@ export type MockDb = {
 
 function initialDb(): MockDb {
   return {
-    sources: [{ id: 'default', label: 'Default', path: '/home/dev/.claude', available: true, removable: false }],
+    sources: [
+      {
+        id: 'default',
+        label: 'Default',
+        path: '/home/dev/.claude',
+        available: true,
+        removable: false,
+      },
+    ],
     alerts: [],
-    preferences: { alertCostThreshold: 5, alertDurationThresholdHours: 0, teamsWebhookUrl: '' },
+    preferences: {
+      alertCostThreshold: 5,
+      alertDurationThresholdHours: 0,
+      teamsWebhookUrl: '',
+    },
     history: [],
     agentMessages: {},
     agentArtifacts: {},
@@ -43,7 +55,9 @@ export function resetDb() {
 let alertSeq = 0;
 
 /** A threshold alert with realistic defaults; pass only what a test cares about. */
-export function buildAlert(overrides: Partial<ThresholdAlert> = {}): ThresholdAlert {
+export function buildAlert(
+  overrides: Partial<ThresholdAlert> = {},
+): ThresholdAlert {
   alertSeq += 1;
   const now = Date.now();
   return {
@@ -67,7 +81,9 @@ export function buildAlert(overrides: Partial<ThresholdAlert> = {}): ThresholdAl
 }
 
 /** A session history row with realistic defaults; pass only what a test cares about. */
-export function buildHistory(overrides: Partial<SessionHistory> = {}): SessionHistory {
+export function buildHistory(
+  overrides: Partial<SessionHistory> = {},
+): SessionHistory {
   const now = new Date().toISOString();
   return {
     sessionId: '0f3c2a10-5b7e-4c1d-9a2e-3d4f5a6b7c8d',

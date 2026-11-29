@@ -13,8 +13,15 @@ export const createSourceInputSchema = z.object({
 export type CreateSourceInput = z.infer<typeof createSourceInputSchema>;
 
 /** Adds a data source and resolves to the updated list. */
-export const createSource = async ({ data }: { data: CreateSourceInput }): Promise<SourceStatus[]> => {
-  const { sources } = await api.post<{ sources?: SourceStatus[] }>('/api/v2/sources', data);
+export const createSource = async ({
+  data,
+}: {
+  data: CreateSourceInput;
+}): Promise<SourceStatus[]> => {
+  const { sources } = await api.post<{ sources?: SourceStatus[] }>(
+    '/api/v2/sources',
+    data,
+  );
   return sources ?? [];
 };
 
@@ -22,13 +29,17 @@ type UseCreateSourceOptions = {
   mutationConfig?: MutationConfig<typeof createSource>;
 };
 
-export const useCreateSource = ({ mutationConfig }: UseCreateSourceOptions = {}) => {
+export const useCreateSource = ({
+  mutationConfig,
+}: UseCreateSourceOptions = {}) => {
   const queryClient = useQueryClient();
   const { onSuccess, ...restConfig } = mutationConfig || {};
 
   return useMutation({
     onSuccess: (...args) => {
-      queryClient.invalidateQueries({ queryKey: getSourcesQueryOptions().queryKey });
+      queryClient.invalidateQueries({
+        queryKey: getSourcesQueryOptions().queryKey,
+      });
       onSuccess?.(...args);
     },
     ...restConfig,

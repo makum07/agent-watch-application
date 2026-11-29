@@ -31,15 +31,15 @@ export default async function HomePage() {
   // retention can remove the underlying .jsonl at any time — cross-reference against
   // the live discovery scan (already run above) rather than trust the DB's stored
   // source_exists flag, which is never actually updated after the row is first written.
-  const discoveredIds = new Set(allDiscovered.map(s => s.id));
+  const discoveredIds = new Set(allDiscovered.map((s) => s.id));
   const withSourceExists = (list: typeof allHistory) =>
-    list.map(s => ({ ...s, sourceExists: discoveredIds.has(s.sessionId) }));
+    list.map((s) => ({ ...s, sourceExists: discoveredIds.has(s.sessionId) }));
 
   pinned = withSourceExists(pinned);
   recent = withSourceExists(recent);
   allHistory = withSourceExists(allHistory);
 
-  const historyMap = new Map(allHistory.map(s => [s.sessionId, s]));
+  const historyMap = new Map(allHistory.map((s) => [s.sessionId, s]));
 
   // Group discovered sessions by project
   const byProjectMap = new Map<string, typeof allDiscovered>();
@@ -55,8 +55,11 @@ export default async function HomePage() {
       recent={recent}
       byProject={Array.from(byProjectMap.entries())}
       historyMap={Array.from(historyMap.entries())}
-      firstUserMessages={allDiscovered.map(s => [s.id, extractFirstUserMessageInfo(s.filePath)])}
-      projectNames={allDiscovered.map(s => [s.id, s.projectDisplayName])}
+      firstUserMessages={allDiscovered.map((s) => [
+        s.id,
+        extractFirstUserMessageInfo(s.filePath),
+      ])}
+      projectNames={allDiscovered.map((s) => [s.id, s.projectDisplayName])}
       totalSessions={allDiscovered.length}
       sourceId={sourceId}
     />

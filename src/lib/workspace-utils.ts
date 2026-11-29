@@ -5,7 +5,13 @@ export function getFirstPaneId(node: LayoutNode): string | null {
   return getFirstPaneId(node.children[0]);
 }
 
-export function findOtherPane(node: LayoutNode, excludeId: string): string | null {
+export function findOtherPane(
+  node: LayoutNode,
+  excludeId: string,
+): string | null {
   if (node.type === 'pane') return node.id !== excludeId ? node.id : null;
-  return findOtherPane(node.children[0], excludeId) ?? findOtherPane(node.children[1], excludeId);
+  return (
+    findOtherPane(node.children[0], excludeId) ??
+    findOtherPane(node.children[1], excludeId)
+  );
 }

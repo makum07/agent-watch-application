@@ -1,6 +1,14 @@
-export type SelfHealingMode = 'analysis_only' | 'analysis_and_fix' | 'fully_automatic';
+export type SelfHealingMode =
+  'analysis_only' | 'analysis_and_fix' | 'fully_automatic';
 export type AnalysisTrigger = 'manual' | 'auto_threshold';
-export type AnalysisStatus = 'pending' | 'analyzing' | 'awaiting_review' | 'applying' | 'completed' | 'failed' | 'cancelled';
+export type AnalysisStatus =
+  | 'pending'
+  | 'analyzing'
+  | 'awaiting_review'
+  | 'applying'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
 
 export interface Skill {
   id: string;
@@ -176,7 +184,10 @@ export interface ProjectContextFile {
   createdAt: string;
 }
 
-export type ProjectContextFileSummary = Omit<ProjectContextFile, 'extractedText'>;
+export type ProjectContextFileSummary = Omit<
+  ProjectContextFile,
+  'extractedText'
+>;
 
 export interface SkillDetailData {
   skill: SkillSummary;

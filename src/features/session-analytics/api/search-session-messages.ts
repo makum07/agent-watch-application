@@ -18,15 +18,31 @@ export const searchSessionMessages = async ({
   query: string;
   filters: SessionSearchFilters;
 }): Promise<{ results: SearchResult[]; total: number }> => {
-  const data = await api.get<{ results?: SearchResult[]; total?: number }>(`/api/v2/sessions/${sessionId}/search`, {
-    params: { q: query, limit: 100, roles: filters.roles, agentTypes: filters.agentTypes },
-  });
+  const data = await api.get<{ results?: SearchResult[]; total?: number }>(
+    `/api/v2/sessions/${sessionId}/search`,
+    {
+      params: {
+        q: query,
+        limit: 100,
+        roles: filters.roles,
+        agentTypes: filters.agentTypes,
+      },
+    },
+  );
   return { results: data.results ?? [], total: data.total ?? 0 };
 };
 
-export const searchSessionMessagesQueryOptions = (args: { sessionId: string; query: string; filters: SessionSearchFilters }) => {
+export const searchSessionMessagesQueryOptions = (args: {
+  sessionId: string;
+  query: string;
+  filters: SessionSearchFilters;
+}) => {
   return queryOptions({
-    queryKey: ['session-message-search', args.sessionId, { query: args.query, ...args.filters }],
+    queryKey: [
+      'session-message-search',
+      args.sessionId,
+      { query: args.query, ...args.filters },
+    ],
     queryFn: () => searchSessionMessages(args),
   });
 };
@@ -38,7 +54,10 @@ type UseSearchSessionMessagesOptions = {
   queryConfig?: QueryConfig<typeof searchSessionMessagesQueryOptions>;
 };
 
-export const useSearchSessionMessages = ({ queryConfig, ...args }: UseSearchSessionMessagesOptions) => {
+export const useSearchSessionMessages = ({
+  queryConfig,
+  ...args
+}: UseSearchSessionMessagesOptions) => {
   return useQuery({
     ...searchSessionMessagesQueryOptions(args),
     ...queryConfig,

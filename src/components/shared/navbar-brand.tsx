@@ -22,14 +22,24 @@ interface NavBarBrandProps {
  */
 export function NavBarBrand({ collapsed, sidebarToggle }: NavBarBrandProps) {
   return (
-    <div className={cn(
-      'h-16 flex items-center border-b border-sidebar-border shrink-0',
-      collapsed ? 'justify-center px-0' : 'justify-between px-4',
-    )}>
+    <div
+      className={cn(
+        'h-16 flex items-center border-b border-sidebar-border shrink-0',
+        collapsed ? 'justify-center px-0' : 'justify-between px-4',
+      )}
+    >
       {!collapsed && (
-        <Link href="/" className="flex items-center gap-2.5 min-w-0 hover:opacity-80 transition-opacity">
+        <Link
+          href="/"
+          className="flex items-center gap-2.5 min-w-0 hover:opacity-80 transition-opacity"
+        >
           <Image src={logoImg} alt="" className="h-11 w-auto shrink-0" />
-          <span className={cn(spaceGrotesk.className, 'font-bold text-xl tracking-tight truncate')}>
+          <span
+            className={cn(
+              spaceGrotesk.className,
+              'font-bold text-xl tracking-tight truncate',
+            )}
+          >
             AgentWatch
           </span>
         </Link>
@@ -40,9 +50,11 @@ export function NavBarBrand({ collapsed, sidebarToggle }: NavBarBrandProps) {
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           className="h-9 w-9 flex items-center justify-center rounded-md text-sidebar-foreground/60 hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors shrink-0"
         >
-          {collapsed
-            ? <PanelLeftOpen className="h-5 w-5" />
-            : <PanelLeftClose className="h-5 w-5" />}
+          {collapsed ? (
+            <PanelLeftOpen className="h-5 w-5" />
+          ) : (
+            <PanelLeftClose className="h-5 w-5" />
+          )}
         </button>
       )}
     </div>

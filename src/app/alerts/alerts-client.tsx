@@ -3,9 +3,7 @@
 import { NavBar } from '@/components/shared/navbar';
 import { SessionSearch } from '@/features/sessions/components/session-search';
 import { ThresholdAlerts } from '@/features/alerts/components/threshold-alerts';
-import {
-  SidebarInset, SidebarProvider,
-} from '@/components/ui/sidebar';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 
 export function AlertsClient() {
   return (

@@ -28,7 +28,10 @@ function getJobs(): Map<string, TrackedJob> {
   return g[GLOBAL_KEY] as Map<string, TrackedJob>;
 }
 
-export function registerJob(jobId: string, child: ChildProcessWithoutNullStreams): void {
+export function registerJob(
+  jobId: string,
+  child: ChildProcessWithoutNullStreams,
+): void {
   getJobs().set(jobId, { child, cancelled: false });
 }
 
@@ -46,9 +49,15 @@ export function unregisterJob(jobId: string): void {
 // /T` walks the whole tree instead.
 export function killProcessTree(child: ChildProcessWithoutNullStreams): void {
   if (process.platform === 'win32' && child.pid) {
-    execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => { /* best effort */ });
+    execFile('taskkill', ['/pid', String(child.pid), '/T', '/F'], () => {
+      /* best effort */
+    });
   } else {
-    try { child.kill(); } catch { /* already dead */ }
+    try {
+      child.kill();
+    } catch {
+      /* already dead */
+    }
   }
 }
 

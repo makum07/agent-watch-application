@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getContextFile, getContextFileRawBuffer, deleteContextFile } from '@/lib/services/skill-registry';
+import {
+  getContextFile,
+  getContextFileRawBuffer,
+  deleteContextFile,
+} from '@/lib/services/skill-registry';
 import { isImageMimeType } from '@/lib/services/file-extraction';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
@@ -7,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ fileId: string }> }
+  { params }: { params: Promise<{ fileId: string }> },
 ) {
   try {
     const { fileId } = await params;
@@ -19,7 +23,10 @@ export async function GET(
     if (isImageMimeType(file.mimeType)) {
       const buffer = getContextFileRawBuffer(fileId, sourceId);
       if (!buffer) {
-        return NextResponse.json({ error: 'Image file is missing on disk' }, { status: 404 });
+        return NextResponse.json(
+          { error: 'Image file is missing on disk' },
+          { status: 404 },
+        );
       }
       return NextResponse.json({
         filename: file.filename,
@@ -27,7 +34,10 @@ export async function GET(
         dataUrl: `data:${file.mimeType};base64,${buffer.toString('base64')}`,
       });
     }
-    return NextResponse.json({ filename: file.filename, extractedText: file.extractedText });
+    return NextResponse.json({
+      filename: file.filename,
+      extractedText: file.extractedText,
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
@@ -35,7 +45,7 @@ export async function GET(
 
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: Promise<{ skillId: string; fileId: string }> }
+  { params }: { params: Promise<{ skillId: string; fileId: string }> },
 ) {
   try {
     const { fileId } = await params;
