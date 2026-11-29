@@ -9,10 +9,10 @@ Code is grouped by technical kind today (`components/`, `store/`, `hooks/`, `lib
 
 ## Migration
 
-One pull request per step, with the app running after each. Each feature step moves files only (no logic changes), updates imports, and adds an ESLint zone that stops other features importing it.
+One pull request per step, with the app running after each. Each feature step moves the feature's files, splits them into its `api/`, `server/`, `components/` and `types/` folders without changing behaviour, and adds an ESLint zone for it.
 
-1. Move `app/`, `components/`, `hooks/`, `lib/`, `store/` and `types/` under `src/`, and point the `@/*` path at `./src/*`.
-2. `sources`: data source switcher and settings (small; proves the pattern).
+1. ~~Move `app/`, `components/`, `hooks/`, `lib/`, `store/` and `types/` under `src/`, and point the `@/*` path at `./src/*`.~~ Done.
+2. ~~`sources`: data source switcher and settings (small; proves the pattern).~~ Done; the reference example.
 3. `alerts`: threshold alerts page, threshold monitor.
 4. `sessions`: home page session list, search, pins, session history.
 5. `agents`: agent detail and its tabs.

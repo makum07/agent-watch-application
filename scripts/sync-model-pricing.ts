@@ -1,4 +1,4 @@
-import { syncModelPricing } from '../lib/services/pricing-sync';
+import { syncModelPricing } from '../src/lib/services/pricing-sync';
 
 syncModelPricing().then((result) => {
   if (result.ok) {

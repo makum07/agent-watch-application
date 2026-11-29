@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { spaceGrotesk } from '@/lib/fonts';
-import logoImg from '../../public/agentwatch-logo.png';
+import logoImg from '../../../public/agentwatch-logo.png';
 
 interface NavBarBrandProps {
   /** Whether the sidebar this brand block sits above is currently collapsed to its icon rail. */

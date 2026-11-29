@@ -5,7 +5,7 @@ import { Wand2, RefreshCw, ArrowUpDown } from 'lucide-react';
 import { useSkillStore } from '@/store/skill-store';
 import { SkillCard } from './skill-card';
 import { ProjectContextDocuments } from './project-context-documents';
-import { SourceSwitcher } from '@/components/source-switcher';
+import { SourceSwitcher } from '@/features/sources/components/source-switcher';
 import { NavBarBrand } from '@/components/shared/navbar-brand';
 import { NavBarTabs } from '@/components/shared/navbar-tabs';
 import { SidebarNavItem } from '@/components/shared/sidebar-nav-item';

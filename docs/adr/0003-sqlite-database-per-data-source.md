@@ -6,4 +6,4 @@ State is kept in SQLite through `better-sqlite3`, in `data/agentwatch.db` for th
 
 - `npm run db:reset` deletes the derived index **and** all feedback and cycle history.
 - `better-sqlite3` is a native module; it must be rebuilt (`npm run rebuild-native`) after a Node version change.
-- Schema changes are ordered `if (currentVersion < N)` blocks in `lib/db/database.ts`, tracked in `schema_version`.
+- Schema changes are ordered `if (currentVersion < N)` blocks in `src/lib/db/database.ts`, tracked in `schema_version`.

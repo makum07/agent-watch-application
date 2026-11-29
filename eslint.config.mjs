@@ -14,6 +14,17 @@ const serverOnlyModules = [
   "@/lib/sources",
   "@/lib/session-cost",
   "@/lib/pricing/pricebank",
+  "@/features/*/server/*",
+];
+
+// Feature folders that predate src/features/; they count as features for the boundary rules.
+const legacyFeatureFolders = [
+  "./src/components/agent",
+  "./src/components/alerts",
+  "./src/components/home",
+  "./src/components/session",
+  "./src/components/skills",
+  "./src/components/workspace",
 ];
 
 const eslintConfig = defineConfig([
@@ -28,31 +39,43 @@ const eslintConfig = defineConfig([
         {
           zones: [
             {
-              target: ["./lib", "./types", "./components", "./hooks", "./store"],
-              from: "./app",
+              target: ["./src/lib", "./src/types", "./src/features", "./src/components", "./src/hooks", "./src/store"],
+              from: "./src/app",
               message: "Only Next.js routes live in app/; move shared code out instead of importing from it.",
             },
             {
-              target: ["./lib", "./types"],
-              from: ["./components", "./hooks", "./store"],
+              target: ["./src/lib", "./src/types"],
+              from: ["./src/features", "./src/components", "./src/hooks", "./src/store"],
               message: "lib/ and types/ sit below the UI and must not import from it.",
             },
             {
-              target: "./types",
-              from: "./lib",
+              target: "./src/types",
+              from: "./src/lib",
               message: "types/ holds plain declarations and imports nothing from lib/.",
             },
             {
-              target: "./components/ui",
-              from: ["./components", "./store"],
+              target: "./src/components/ui",
+              from: ["./src/components", "./src/features", "./src/store"],
               except: ["./ui"],
               message: "components/ui holds generic primitives with no app knowledge.",
             },
             {
-              target: "./components/shared",
-              from: "./components",
-              except: ["./shared", "./ui", "./theme-toggle.tsx", "./source-switcher.tsx"],
+              target: "./src/components/shared",
+              from: "./src/components",
+              except: ["./shared", "./ui", "./theme-toggle.tsx"],
               message: "components/shared must not depend on a feature folder.",
+            },
+            {
+              target: "./src/components/shared",
+              from: "./src/features",
+              message: "components/shared must not depend on a feature folder.",
+            },
+            // Features never import each other; routes compose them. Add one zone per migrated feature.
+            {
+              target: "./src/features/sources",
+              from: ["./src/features", ...legacyFeatureFolders],
+              except: ["./sources"],
+              message: "A feature must not import another feature; compose them in the route instead.",
             },
           ],
         },
@@ -60,7 +83,7 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    files: ["components/**", "hooks/**", "store/**"],
+    files: ["src/components/**", "src/features/*/components/**", "src/features/*/api/**", "src/hooks/**", "src/store/**"],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",

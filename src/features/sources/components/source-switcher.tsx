@@ -2,23 +2,19 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-
-interface SourceInfo {
-  id: string;
-  label: string;
-  available: boolean;
-}
+import * as sourcesApi from '../api/sources';
+import type { SourceStatus } from '../types/source-status';
+import { writeActiveSourceCookie } from '../utils/active-source-cookie';
 
 export function SourceSwitcher({ initialSourceId }: { initialSourceId: string }) {
   const [activeId, setActiveId] = useState(initialSourceId);
-  const [sources, setSources] = useState<SourceInfo[]>([]);
+  const [sources, setSources] = useState<SourceStatus[]>([]);
   const router = useRouter();
 
   useEffect(() => {
     const load = () => {
-      fetch('/api/v2/sources')
-        .then(r => r.json())
-        .then(data => setSources(data.sources ?? []))
+      sourcesApi.fetchSources()
+        .then(setSources)
         .catch(() => {});
     };
     load();
@@ -30,7 +26,7 @@ export function SourceSwitcher({ initialSourceId }: { initialSourceId: string })
 
   function switchSource(id: string) {
     if (id === activeId) return;
-    document.cookie = `aw-source=${id}; path=/; max-age=31536000`;
+    writeActiveSourceCookie(id);
     setActiveId(id);
     window.dispatchEvent(new CustomEvent('aw-source-changed', { detail: id }));
     router.refresh();

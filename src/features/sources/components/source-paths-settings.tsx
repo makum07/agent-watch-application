@@ -3,14 +3,9 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus, X, CheckCircle2, AlertCircle } from 'lucide-react';
-
-interface SourceInfo {
-  id: string;
-  label: string;
-  path: string;
-  available: boolean;
-  removable: boolean;
-}
+import * as sourcesApi from '../api/sources';
+import type { SourceStatus } from '../types/source-status';
+import { writeActiveSourceCookie } from '../utils/active-source-cookie';
 
 function readSourceCookie(): string | undefined {
   const match = document.cookie.match(/(?:^|; )aw-source=([^;]*)/);
@@ -18,7 +13,7 @@ function readSourceCookie(): string | undefined {
 }
 
 export function SourcePathsSettings({ onClose }: { onClose?: () => void }) {
-  const [sources, setSources] = useState<SourceInfo[]>([]);
+  const [sources, setSources] = useState<SourceStatus[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const [newPath, setNewPath] = useState('');
@@ -27,10 +22,8 @@ export function SourcePathsSettings({ onClose }: { onClose?: () => void }) {
   const router = useRouter();
 
   function load() {
-    return fetch('/api/v2/sources')
-      .then(r => r.json())
-      .then(d => {
-        const list: SourceInfo[] = d.sources ?? [];
+    return sourcesApi.fetchSources()
+      .then(list => {
         setSources(list);
         // Prefill the add-source path with the default/first source's path so
         // the user only has to tweak it (e.g. swap in a WSL UNC prefix) rather
@@ -48,16 +41,10 @@ export function SourcePathsSettings({ onClose }: { onClose?: () => void }) {
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/v2/sources', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: newLabel, path: newPath }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? 'Failed to add source');
-      setSources(data.sources ?? []);
+      const list = await sourcesApi.addSource(newLabel, newPath);
+      setSources(list);
       setNewLabel('');
-      setNewPath(data.sources?.[0]?.path ?? '');
+      setNewPath(list[0]?.path ?? '');
       window.dispatchEvent(new CustomEvent('aw-sources-changed'));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -68,18 +55,19 @@ export function SourcePathsSettings({ onClose }: { onClose?: () => void }) {
 
   async function removeSource(id: string) {
     const wasActive = readSourceCookie() === id;
-    const res = await fetch(`/api/v2/sources/${id}`, { method: 'DELETE' });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? 'Failed to remove source');
+    let list: SourceStatus[];
+    try {
+      list = await sourcesApi.removeSource(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
       return;
     }
-    setSources(data.sources ?? []);
+    setSources(list);
     window.dispatchEvent(new CustomEvent('aw-sources-changed'));
     if (wasActive) {
-      const fallbackId = data.sources?.[0]?.id;
+      const fallbackId = list[0]?.id;
       if (fallbackId) {
-        document.cookie = `aw-source=${fallbackId}; path=/; max-age=31536000`;
+        writeActiveSourceCookie(fallbackId);
         window.dispatchEvent(new CustomEvent('aw-source-changed', { detail: fallbackId }));
       }
       router.refresh();

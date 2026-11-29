@@ -10,26 +10,30 @@ Name things with the terms in `GLOSSARY.md`: a `FeedbackItem`, not a `comment`; 
 
 The structure follows [bulletproof-react](https://github.com/alan2207/bulletproof-react/blob/master/docs/project-structure.md): code is grouped by feature, and dependencies point one way, **shared → features → app**. ADR-0006 records the decision and the migration plan.
 
-| Layer | Today | Target | May import |
-|---|---|---|---|
-| Routes | `app/` | `src/app/` | everything below |
-| Features | `components/<area>/`, `store/`, `hooks/`, `lib/services/` | `src/features/<feature>/` | shared layers only |
-| Shared UI | `components/ui/`, `components/shared/` | `src/components/` | `lib/utils`, `hooks/` |
-| Shared logic and types | `lib/`, `types/` | `src/lib/`, `src/types/` | `lib/`, `types/` |
+All code lives under `src/`. Features not yet migrated still sit in `src/components/<area>/`, `src/store/` and `src/lib/services/`; the boundary rules treat those `components/<area>/` folders as features too.
+
+| Layer | Folder | May import |
+|---|---|---|
+| Routes | `src/app/` | everything below |
+| Features | `src/features/<feature>/` | shared layers only |
+| Shared UI | `src/components/ui/`, `src/components/shared/` | `src/lib/utils`, `src/hooks/` |
+| Shared logic and types | `src/lib/`, `src/types/` | `src/lib/`, `src/types/` |
 
 ESLint (`import/no-restricted-paths` in `eslint.config.mjs`) enforces the rules below.
 
-- `app/` holds routes and route handlers only. Nothing imports from it.
-- `lib/` and `types/` never import UI code (`components`, `hooks`, `store`).
-- `components/ui/` holds generic primitives with no knowledge of AgentWatch.
-- `components/shared/` never imports a feature folder.
-- A feature never imports from another feature. When a screen needs two features (the workspace's panes do), compose them in the route, or pass the other feature's component in as a prop.
+- `src/app/` holds routes and route handlers only. Nothing imports from it.
+- `src/lib/` and `src/types/` never import UI code (features, `components`, `hooks`, `store`).
+- `src/components/ui/` holds generic primitives with no knowledge of AgentWatch.
+- `src/components/shared/` never imports a feature.
+- A feature never imports from another feature. When a screen needs two features (the workspace's panes do), compose them in the route, or pass the other feature's component in as a prop. Each migrated feature gets its own zone in `eslint.config.mjs`.
 
-Inside a feature, use only the folders the feature needs: `api/` (fetch functions), `components/`, `hooks/`, `stores/`, `types/`, `utils/` and `server/` (code that runs only on the server). Import files directly, by path. Index files that re-export a folder (barrel files) slow builds and hide dependencies.
+Inside a feature, use only the folders the feature needs: `api/` (fetch functions), `components/`, `hooks/`, `stores/`, `types/`, `utils/` and `server/` (code that runs only on the server). `src/features/sources/` is the reference example. Import files directly, by path. Index files that re-export a folder (barrel files) slow builds and hide dependencies.
+
+Infrastructure that many features use stays shared in `src/lib/`, even when one feature seems to own its concept: `src/lib/sources.ts` resolves the active data source for every route handler, so it is not part of the `sources` feature.
 
 ## Server and client
 
-- Code that touches the file system, SQLite, child processes or the WebSocket server is **server-only**: `lib/db`, `lib/services`, `lib/parser`, `lib/websocket`, `lib/api`, `lib/hooks`, `lib/sources`, `lib/session-cost`, `lib/pricing/pricebank`. Client code (`components`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
+- Code that touches the file system, SQLite, child processes or the WebSocket server is **server-only**: in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
 - Route handlers stay thin: read the request, call a service, and return `NextResponse.json`. Business logic belongs in a service, where it can be tested without HTTP.
 - A route handler reports failure as `{ error }` with a 4xx or 5xx status.
 
@@ -44,7 +48,7 @@ Inside a feature, use only the folders the feature needs: `api/` (fetch function
 
 - `strict` is on. Use `unknown` and narrow it, instead of `any`.
 - Use `import type` for type-only imports.
-- Types used by one feature live in that feature. Domain types shared across features (`Session`, `Agent`, `FeedbackItem`) live in `types/`.
+- Types used by one feature live in that feature. Domain types shared across features (`Session`, `Agent`, `FeedbackItem`) live in `src/types/`.
 
 ## Errors
 
@@ -53,8 +57,8 @@ Catch an error only where there is a sensible fallback, and add a comment saying
 ## Tests
 
 - Vitest. Put a test next to the file it covers, named `<file>.test.ts`.
-- Test behaviour through a module's exported functions. For code that reads files, write real temporary files (see `lib/parser/jsonl-parser.test.ts`) instead of mocking `fs`.
-- New logic in `lib/` comes with tests. Bug fixes come with a test that fails without the fix.
+- Test behaviour through a module's exported functions. For code that reads files, write real temporary files (see `src/lib/parser/jsonl-parser.test.ts`) instead of mocking `fs`.
+- New logic in `src/lib/` or a feature's `server/` comes with tests. Tests use a temporary database (`CLAUDE_DB_PATH` in `vitest.config.ts`), never `data/agentwatch.db`. Bug fixes come with a test that fails without the fix.
 
 ## Lint suppressions
 

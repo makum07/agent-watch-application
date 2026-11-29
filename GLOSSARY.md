@@ -111,4 +111,4 @@ _Avoid_: panel, window
 ## Flagged ambiguities
 
 - The `conversations` table stores **sessions** (one row per root conversation); its name predates the Session term.
-- `ImprovementCycle` is declared twice, in `types/feedback.ts` (session improvement) and `types/skills.ts` (skill-level history). They are different shapes for related concepts.
+- `ImprovementCycle` is declared twice, in `src/types/feedback.ts` (session improvement) and `src/types/skills.ts` (skill-level history). They are different shapes for related concepts.

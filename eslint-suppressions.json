@@ -1,60 +1,55 @@
 {
-  "app/session/[id]/workspace/page.tsx": {
+  "src/app/session/[id]/workspace/page.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "app/session/compare/compare-client.tsx": {
+  "src/app/session/compare/compare-client.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/agent/artifact-card.tsx": {
+  "src/components/agent/artifact-card.tsx": {
     "react-hooks/immutability": {
       "count": 2
     }
   },
-  "components/agent/artifact-pane-view.tsx": {
+  "src/components/agent/artifact-pane-view.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/agent/artifacts-tab.tsx": {
+  "src/components/agent/artifacts-tab.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
     }
   },
-  "components/agent/context-tab.tsx": {
+  "src/components/agent/context-tab.tsx": {
     "react/no-unescaped-entities": {
       "count": 2
     }
   },
-  "components/agent/conversation-tab.tsx": {
+  "src/components/agent/conversation-tab.tsx": {
     "react-hooks/rules-of-hooks": {
       "count": 1
     }
   },
-  "components/home/session-search.tsx": {
+  "src/components/home/session-search.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/home/source-paths-settings.tsx": {
-    "react-hooks/immutability": {
-      "count": 1
-    }
-  },
-  "components/session/agent-execution-card.tsx": {
+  "src/components/session/agent-execution-card.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/session/analytics-dashboard.tsx": {
+  "src/components/session/analytics-dashboard.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/session/cross-agent-search.tsx": {
+  "src/components/session/cross-agent-search.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     },
@@ -62,67 +57,62 @@
       "count": 2
     }
   },
-  "components/session/execution-analysis.tsx": {
+  "src/components/session/execution-analysis.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
     }
   },
-  "components/session/execution-timeline.tsx": {
+  "src/components/session/execution-timeline.tsx": {
     "react-hooks/purity": {
       "count": 1
     }
   },
-  "components/session/feedback-panel.tsx": {
+  "src/components/session/feedback-panel.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
     }
   },
-  "components/session/session-artifacts-pane.tsx": {
+  "src/components/session/session-artifacts-pane.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2
     }
   },
-  "components/shared/collapsible-stream-log.tsx": {
+  "src/components/shared/collapsible-stream-log.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/shared/markdown-renderer.tsx": {
+  "src/components/shared/markdown-renderer.tsx": {
     "react-hooks/use-memo": {
       "count": 1
     }
   },
-  "components/shared/navbar-tabs.tsx": {
+  "src/components/shared/navbar-tabs.tsx": {
     "import/no-restricted-paths": {
       "count": 1
     }
   },
-  "components/skills/execution-history.tsx": {
+  "src/components/skills/execution-history.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/skills/self-healing-config.tsx": {
+  "src/components/skills/self-healing-config.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/source-switcher.tsx": {
-    "react-hooks/immutability": {
-      "count": 1
-    }
-  },
-  "components/theme-toggle.tsx": {
+  "src/components/theme-toggle.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "components/workspace/pane.tsx": {
+  "src/components/workspace/pane.tsx": {
     "@typescript-eslint/no-require-imports": {
       "count": 9
     }
   },
-  "hooks/use-agent-messages.ts": {
+  "src/hooks/use-agent-messages.ts": {
     "react-hooks/immutability": {
       "count": 1
     },
@@ -133,17 +123,17 @@
       "count": 1
     }
   },
-  "hooks/use-mobile.ts": {
+  "src/hooks/use-mobile.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "hooks/use-session.ts": {
+  "src/hooks/use-session.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
-  "hooks/use-websocket.ts": {
+  "src/hooks/use-websocket.ts": {
     "react-hooks/immutability": {
       "count": 1
     },
@@ -151,7 +141,7 @@
       "count": 1
     }
   },
-  "lib/services/skill-registry.ts": {
+  "src/lib/services/skill-registry.ts": {
     "@typescript-eslint/no-require-imports": {
       "count": 1
     }

@@ -2,8 +2,8 @@ import { createServer } from 'http';
 import { parse } from 'url';
 import next from 'next';
 import { WebSocketServer } from 'ws';
-import { initServices } from './lib/services/index';
-import { initWsServer } from './lib/websocket/ws-server';
+import { initServices } from './src/lib/services/index';
+import { initWsServer } from './src/lib/websocket/ws-server';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = parseInt(process.env.PORT || '3456', 10);

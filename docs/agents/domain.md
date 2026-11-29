@@ -15,7 +15,7 @@ How the engineering skills should consume this repo's domain documentation when 
 ├── docs/adr/
 │   ├── 0001-read-claude-code-records-as-source-of-truth.md
 │   └── ...
-└── app/, components/, lib/, ...
+└── src/
 ```
 
 ## Use the glossary's vocabulary
