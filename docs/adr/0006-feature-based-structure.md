@@ -15,10 +15,10 @@ One pull request per step, with the app running after each. Each feature step mo
 2. ~~`sources`: data source switcher and settings (small; proves the pattern).~~ Done; the reference example.
 3. ~~`alerts`: threshold alerts page, threshold monitor.~~ Done; `server.ts` now starts the monitor, since shared `lib/` may not import a feature.
 4. ~~`sessions`: home page session list, search, pins, session history.~~ Done; the home and skills page views moved next to their routes, and the navbar takes the search as a slot.
-5. `agents`: agent detail and its tabs.
+5. ~~`agents`: agent detail and its tabs.~~ Done; `InlineMarkdown` moved to shared components because session artifacts use it too.
 6. `session-analytics`: hierarchy, timeline, context flow, analytics, cost, cross-agent search, export.
 7. `execution-analysis`: the analysis panel, its store and the execution analyzer.
-8. `feedback`: feedback panel and store, improvements, edit approval.
+8. `feedback`: feedback panel and store, improvements, edit approval. The agent view's feedback tab moves here too, and `AgentView` takes it as a prop.
 9. `skills`: skills dashboard, skill registry, skill analysis, self-healing, context documents.
 10. `workspace`: shell, panes, snapshots; last, because it composes the others.
 

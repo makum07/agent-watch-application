@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useAgentMessages } from '@/hooks/use-agent-messages';
+import { useAgentMessages } from '../hooks/use-agent-messages';
 
 import { Loader2, User, Bot, Sparkles, ChevronDown, ChevronUp, ChevronsDown } from 'lucide-react';
 import { MarkdownRenderer } from '@/components/shared/markdown-renderer';

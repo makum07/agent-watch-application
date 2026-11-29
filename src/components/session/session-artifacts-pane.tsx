@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay } from '@/lib/agent-display';
-import { InlineMarkdown } from '@/components/agent/artifact-card';
+import { InlineMarkdown } from '@/components/shared/inline-markdown';
 
 interface ArtifactRow {
   id: string;

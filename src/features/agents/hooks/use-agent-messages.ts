@@ -2,13 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ParsedMessage } from '@/lib/parser/jsonl-parser';
-
-interface MessagesResponse {
-  messages: ParsedMessage[];
-  total: number;
-  hasMore: boolean;
-  page: number;
-}
+import * as agentsApi from '../api/agents';
 
 export function useAgentMessages(sessionId: string, agentId: string, refreshToken?: number) {
   const [messages, setMessages] = useState<ParsedMessage[]>([]);
@@ -45,11 +39,7 @@ export function useAgentMessages(sessionId: string, agentId: string, refreshToke
     setIsLoading(true);
 
     try {
-      const res = await fetch(
-        `/api/v2/sessions/${sid}/agent-messages?agentId=${aid}&page=${page}&limit=50`
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data: MessagesResponse = await res.json();
+      const data = await agentsApi.fetchAgentMessages(sid, aid, page, 50);
 
       // Ignore stale responses if agent changed while fetching
       if (aid !== agentId || sid !== sessionId) return;

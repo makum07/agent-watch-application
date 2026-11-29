@@ -5,16 +5,9 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Pencil, Plus, Filter, Loader2, NotebookPen, ChevronDown, ChevronRight, Copy, Check, Eye, Code, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
-import { InlineMarkdown } from '@/components/agent/artifact-card';
-
-interface ArtifactRow {
-  id: string;
-  file_path: string;
-  tool_name: string;
-  type: 'create' | 'modify' | 'delete';
-  timestamp: number | null;
-  content_size: number;
-}
+import { InlineMarkdown } from '@/components/shared/inline-markdown';
+import * as agentsApi from '../api/agents';
+import type { ArtifactRow } from '../types/agent-artifact';
 
 interface ArtifactsTabProps {
   sessionId: string;
@@ -48,9 +41,8 @@ export function ArtifactsTab({ sessionId, agentId, paneId }: ArtifactsTabProps) 
   useEffect(() => {
     setIsLoading(true);
     setExpandedId(null);
-    fetch(`/api/v2/sessions/${sessionId}/agents/${agentId}/artifacts`)
-      .then(r => r.json())
-      .then(d => setArtifacts(d.artifacts ?? []))
+    agentsApi.fetchAgentArtifacts(sessionId, agentId)
+      .then(setArtifacts)
       .catch(() => setArtifacts([]))
       .finally(() => setIsLoading(false));
   }, [sessionId, agentId]);
@@ -185,11 +177,10 @@ function FileViewer({ sessionId, paneId, filePath, lang }: { sessionId: string; 
 
   useEffect(() => {
     setState({ content: null, error: null, loading: true });
-    fetch(`/api/v2/sessions/${sessionId}/file?path=${encodeURIComponent(filePath)}`)
-      .then(async r => {
-        const d = await r.json();
-        if (!r.ok) setState({ content: null, error: d.error || `HTTP ${r.status}`, loading: false });
-        else setState({ content: d.content, error: null, loading: false });
+    agentsApi.fetchSessionFile(sessionId, filePath)
+      .then(r => {
+        if (!r.ok) setState({ content: null, error: r.error, loading: false });
+        else setState({ content: r.content, error: null, loading: false });
       })
       .catch(e => setState({ content: null, error: String(e), loading: false }));
   }, [sessionId, filePath]);

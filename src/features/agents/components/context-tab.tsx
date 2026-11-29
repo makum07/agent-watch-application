@@ -10,16 +10,12 @@ import { getAgentDisplay } from '@/lib/agent-display';
 import { findOtherPane, getFirstPaneId } from '@/lib/workspace-utils';
 import type { Agent } from '@/types/session';
 import type { PaneTab } from '@/types/workspace';
+import * as agentsApi from '../api/agents';
+import type { AgentContextEntry } from '../types/agent-context';
 
 interface ContextTabProps {
   agent: Agent;
   paneId?: string;
-}
-
-interface AgentContextEntry {
-  round: number | null;
-  delegatedBy: string[];
-  consumedBy: string[];
 }
 
 // Module-level cache so the graph is fetched once per session across all context tab instances
@@ -97,12 +93,11 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
       return;
     }
 
-    fetch(`/api/v2/sessions/${sessionId}/context-graph`)
-      .then(r => r.json())
-      .then(data => {
-        if (data.graph) {
-          _graphCache.set(sessionId, data.graph);
-          applyGraph(data.graph);
+    agentsApi.fetchContextGraph(sessionId)
+      .then(graph => {
+        if (graph) {
+          _graphCache.set(sessionId, graph);
+          applyGraph(graph);
         }
       })
       .catch(() => {});

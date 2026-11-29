@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { useAgentMessages } from '@/hooks/use-agent-messages';
+import { useAgentMessages } from '../hooks/use-agent-messages';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { ToolCallCard } from './tool-call-card';
 import { ScrollArea } from '@/components/ui/scroll-area';

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { X, Plus, SplitSquareHorizontal, SplitSquareVertical, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { AgentView } from '@/components/agent/agent-view';
+import { AgentView } from '@/features/agents/components/agent-view';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay, getStatusDisplay } from '@/lib/agent-display';
@@ -250,7 +250,7 @@ function renderTabContent(tab: PaneTab, sessionId: string, paneId: string, isSin
 
   // Artifact content pane
   if (tab.type === 'artifact-content') {
-    const { ArtifactPaneView } = require('@/components/agent/artifact-pane-view');
+    const { ArtifactPaneView } = require('@/features/agents/components/artifact-pane-view');
     return <ArtifactPaneView artifactId={tab.artifactId} />;
   }
 
@@ -268,7 +268,7 @@ function renderTabContent(tab: PaneTab, sessionId: string, paneId: string, isSin
 
   // Agent comparison
   if (tab.type === 'comparison') {
-    const { ComparisonView } = require('@/components/agent/comparison-view');
+    const { ComparisonView } = require('@/features/agents/components/comparison-view');
     return <ComparisonView sessionId={sessionId} agentAId={tab.agentAId} agentBId={tab.agentBId} paneId={paneId} />;
   }
 
