@@ -11,7 +11,7 @@ import {
 } from '@/lib/parser/jsonl-parser';
 import { readCwdFromJsonl } from '@/lib/parser/session-cwd';
 import { getWslDistro } from '@/lib/sources';
-import type { PromptToolCall } from './execution-analyzer';
+import type { PromptToolCall } from './analysis-prompt';
 import type { ExecutionAnalysisCycle } from '@/types/analytics';
 
 interface DbCycle {

@@ -3,10 +3,8 @@ import { getDatabase } from '@/lib/db/database';
 import { ingestSession } from '@/lib/services/session-ingester';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 import { getWsServer } from '@/lib/websocket/ws-server';
-import {
-  generateExecutionAnalysisPrompt,
-  runExecutionAnalysis,
-} from '@/features/execution-analysis/server/execution-analyzer';
+import { generateExecutionAnalysisPrompt } from '@/features/execution-analysis/server/analysis-prompt';
+import { runExecutionAnalysis } from '@/features/execution-analysis/server/analysis-runner';
 import {
   buildPromptData,
   createAnalysisCycle,
