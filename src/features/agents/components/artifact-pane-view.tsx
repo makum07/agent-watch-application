@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Copy, Check, FileText, Code, Eye, ChevronDown } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
+import { getArtifactContent } from '@/lib/artifact-content-cache';
 
 interface ArtifactData {
   filePath: string;
@@ -29,17 +30,9 @@ function getFileEmoji(lang: string, filePath: string): string {
 }
 
 export function ArtifactPaneView({ artifactId }: ArtifactPaneViewProps) {
-  const [data, setData] = useState<ArtifactData | null>(null);
+  const data: ArtifactData | null = getArtifactContent(artifactId);
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>('rendered');
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const cache = (window as any).__artifactCache as Record<string, ArtifactData> | undefined;
-      if (cache?.[artifactId]) setData(cache[artifactId]);
-    }
-  }, [artifactId]);
 
   if (!data) {
     return (

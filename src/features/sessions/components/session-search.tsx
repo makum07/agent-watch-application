@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { keepPreviousData } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Search, Loader2, ArrowRight, Quote } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { formatRelativeTime } from '@/lib/utils';
-import type { SessionSearchResult } from '@/types/history';
-import * as historyApi from '../api/history';
+import { useDebouncedValue } from '@/hooks/use-debounced-value';
+import { useSearchSessions } from '../api/search-sessions';
 
 const UUID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
@@ -23,26 +24,18 @@ function extractId(raw: string): string | null {
 export function SessionSearch() {
   const router = useRouter();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<SessionSearchResult[]>([]);
-  const [loading, setLoading] = useState(false);
   const [focused, setFocused] = useState(false);
 
   const directId = extractId(query);
-
-  useEffect(() => {
-    if (!query.trim() || directId) { setResults([]); return; }
-
-    const timer = setTimeout(async () => {
-      setLoading(true);
-      try {
-        const found = await historyApi.searchSessionHistory(query, 10);
-        if (found) setResults(found);
-      } catch { }
-      setLoading(false);
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [query, directId]);
+  const debouncedQuery = useDebouncedValue(query, 300);
+  const searchEnabled = !!debouncedQuery.trim() && !extractId(debouncedQuery);
+  const search = useSearchSessions({
+    query: debouncedQuery,
+    queryConfig: { enabled: searchEnabled, placeholderData: keepPreviousData },
+  });
+  // Earlier results stay up while the next search runs, and clear once the box is empty or holds an ID.
+  const results = !query.trim() || directId ? [] : (search.data ?? []);
+  const loading = searchEnabled && search.isFetching;
 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Enter') {

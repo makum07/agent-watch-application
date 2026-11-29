@@ -49,21 +49,6 @@
       "count": 9
     }
   },
-  "src/features/agents/components/artifact-card.tsx": {
-    "react-hooks/immutability": {
-      "count": 2
-    }
-  },
-  "src/features/agents/components/artifact-pane-view.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/features/agents/components/artifacts-tab.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
   "src/features/agents/components/context-tab.tsx": {
     "react/no-unescaped-entities": {
       "count": 2
@@ -71,17 +56,6 @@
   },
   "src/features/agents/components/conversation-tab.tsx": {
     "react-hooks/rules-of-hooks": {
-      "count": 1
-    }
-  },
-  "src/features/agents/hooks/use-agent-messages.ts": {
-    "react-hooks/immutability": {
-      "count": 1
-    },
-    "react-hooks/preserve-manual-memoization": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
@@ -109,11 +83,6 @@
     }
   },
   "src/features/session-analytics/components/session-artifacts-pane.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 2
-    }
-  },
-  "src/features/sessions/components/session-search.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

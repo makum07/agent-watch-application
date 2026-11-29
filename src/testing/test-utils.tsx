@@ -7,4 +7,7 @@ export function renderApp(ui: React.ReactElement, options?: Omit<RenderOptions, 
   return { user: userEvent.setup(), ...render(ui, { wrapper: AppProvider, ...options }) };
 }
 
+/** The app's providers, for renderHook's `wrapper`. */
+export { AppProvider as TestProviders };
+
 export * from '@testing-library/react';

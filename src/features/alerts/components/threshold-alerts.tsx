@@ -1,34 +1,27 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, Settings } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
-import type { ThresholdAlert } from '@/types/events';
-import * as alertsApi from '../api/alerts';
+import { useDismissAlert } from '../api/dismiss-alert';
+import { useAlerts } from '../api/get-alerts';
 import { AlertCard } from './alert-card';
 import { ThresholdSettings } from './threshold-settings';
 
 export function ThresholdAlerts() {
-  const [alerts, setAlerts] = useState<ThresholdAlert[]>([]);
-  const [activeCount, setActiveCount] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [showResolved, setShowResolved] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const queryClient = useQueryClient();
+  const alertsQuery = useAlerts({ limit: 50 });
+  const alerts = alertsQuery.data?.alerts ?? [];
+  const activeCount = alertsQuery.data?.activeCount ?? 0;
+  const loading = alertsQuery.isPending;
+  const dismissAlert = useDismissAlert();
 
-  const loadAlerts = useCallback(() => {
-    alertsApi.fetchAlerts(50)
-      .then(d => {
-        setAlerts(d.alerts);
-        setActiveCount(d.activeCount);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, []);
-
+  // The threshold monitor pushes alert changes over the WebSocket.
   useEffect(() => {
-    loadAlerts();
-
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
 
@@ -36,18 +29,13 @@ export function ThresholdAlerts() {
       try {
         const event = JSON.parse(e.data);
         if (event.type === 'threshold_alert_created' || event.type === 'threshold_alert_updated') {
-          loadAlerts();
+          queryClient.invalidateQueries({ queryKey: ['alerts'] });
         }
       } catch { /* ignore */ }
     };
 
     return () => ws.close();
-  }, [loadAlerts]);
-
-  async function dismissAlert(id: string) {
-    await alertsApi.dismissAlert(id);
-    loadAlerts();
-  }
+  }, [queryClient]);
 
   const active = alerts.filter(a => a.status === 'active');
   const resolved = alerts.filter(a => a.status !== 'active');
@@ -77,7 +65,7 @@ export function ThresholdAlerts() {
             <Settings className="h-3.5 w-3.5" />
           </button>
           <button
-            onClick={loadAlerts}
+            onClick={() => alertsQuery.refetch()}
             className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
             title="Refresh alerts"
           >
@@ -103,7 +91,7 @@ export function ThresholdAlerts() {
           {active.length > 0 && (
             <div className="space-y-2">
               {active.map(alert => (
-                <AlertCard key={alert.id} alert={alert} onDismiss={dismissAlert} />
+                <AlertCard key={alert.id} alert={alert} onDismiss={(alertId) => dismissAlert.mutate({ alertId })} />
               ))}
             </div>
           )}

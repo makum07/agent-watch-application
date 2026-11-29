@@ -1,14 +1,33 @@
+import type { ArtifactRow } from '@/features/agents/types/agent-artifact';
+import type { AgentContextEntry } from '@/features/agents/types/agent-context';
 import type { SourceStatus } from '@/features/sources/types/source-status';
+import type { ParsedMessage } from '@/lib/parser/jsonl-parser';
+import type { ThresholdAlert } from '@/types/events';
+import type { SessionHistory } from '@/types/history';
 
 // In-memory state behind the MSW handlers; reset before every test.
 
 export type MockDb = {
   sources: SourceStatus[];
+  alerts: ThresholdAlert[];
+  preferences: Record<string, unknown>;
+  history: SessionHistory[];
+  agentMessages: Record<string, ParsedMessage[]>;
+  agentArtifacts: Record<string, ArtifactRow[]>;
+  contextGraph: Record<string, AgentContextEntry>;
+  files: Record<string, string>;
 };
 
 function initialDb(): MockDb {
   return {
     sources: [{ id: 'default', label: 'Default', path: '/home/dev/.claude', available: true, removable: false }],
+    alerts: [],
+    preferences: { alertCostThreshold: 5, alertDurationThresholdHours: 0, teamsWebhookUrl: '' },
+    history: [],
+    agentMessages: {},
+    agentArtifacts: {},
+    contextGraph: {},
+    files: {},
   };
 }
 
@@ -16,4 +35,70 @@ export const db: MockDb = initialDb();
 
 export function resetDb() {
   Object.assign(db, initialDb());
+}
+
+let alertSeq = 0;
+
+/** A threshold alert with realistic defaults; pass only what a test cares about. */
+export function buildAlert(overrides: Partial<ThresholdAlert> = {}): ThresholdAlert {
+  alertSeq += 1;
+  const now = Date.now();
+  return {
+    id: `alert-${alertSeq}`,
+    sessionId: `session-${alertSeq}`,
+    source: 'Default',
+    project: 'demo-app',
+    title: `Session ${alertSeq}`,
+    thresholdType: 'cost',
+    thresholdValue: 5,
+    actualValue: 7.5,
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
+    resolvedAt: null,
+    sessionCost: 7.5,
+    sessionTokens: 120_000,
+    sessionDurationMs: 600_000,
+    ...overrides,
+  };
+}
+
+/** A session history row with realistic defaults; pass only what a test cares about. */
+export function buildHistory(overrides: Partial<SessionHistory> = {}): SessionHistory {
+  const now = new Date().toISOString();
+  return {
+    sessionId: '0f3c2a10-5b7e-4c1d-9a2e-3d4f5a6b7c8d',
+    title: 'Add a health check endpoint',
+    summary: null,
+    project: '/home/dev/demo-app',
+    sessionCreated: now,
+    firstOpened: now,
+    lastOpened: now,
+    openCount: 1,
+    agentCount: 1,
+    artifactCount: 1,
+    totalTokens: 2700,
+    totalToolCalls: 1,
+    durationMs: 10_000,
+    primaryModel: 'claude-sonnet-5',
+    estimatedCost: 0.01,
+    isPinned: false,
+    isFavorite: false,
+    tags: [],
+    notes: null,
+    sourceExists: true,
+    lastIndexed: now,
+    ...overrides,
+  };
+}
+
+/** `count` alternating user/assistant text messages, numbered from 1. */
+export function buildMessages(count: number): ParsedMessage[] {
+  return Array.from({ length: count }, (_, i) => ({
+    index: i,
+    id: `m-${i + 1}`,
+    role: i % 2 === 0 ? 'user' : 'assistant',
+    timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+    content: [{ type: 'text', text: `Message ${i + 1}` }],
+  }));
 }

@@ -14,7 +14,8 @@ import { getAgentDisplay } from '@/lib/agent-display';
 import { InlineMarkdown } from '@/components/shared/inline-markdown';
 import * as analyticsApi from '../api/session-analytics';
 import type { SessionArtifactRow } from '../types/session-artifact';
-import { fetchSessionFile } from '@/lib/session-file-client';
+import { useSessionFile } from '@/lib/session-file-client';
+import { putArtifactContent } from '@/lib/artifact-content-cache';
 
 type ArtifactRow = SessionArtifactRow;
 
@@ -365,40 +366,20 @@ function FileRow({
 // ─── Inline File Viewer ────────────────────────────────────────────────────────
 
 function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { sessionId: string; paneId: string; filePath: string; lang: string; contentPreview: string | null }) {
-  const [content, setContent] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const fileQuery = useSessionFile({ sessionId, filePath });
+  const loading = fileQuery.isPending;
+  const loaded = fileQuery.data?.ok ? fileQuery.data.content : null;
+  // When the file can't be read (moved, deleted, outside the project), fall back to the preview stored from the JSONL.
+  const failed = fileQuery.isError || fileQuery.data?.ok === false;
+  const isPreviewOnly = failed && !!contentPreview;
+  const content = loaded ?? (isPreviewOnly ? contentPreview : null);
+  const error = failed && !contentPreview
+    ? (fileQuery.data && !fileQuery.data.ok ? fileQuery.data.error : 'Could not load file')
+    : null;
   const [copied, setCopied] = useState(false);
-  const [isPreviewOnly, setIsPreviewOnly] = useState(false);
   const isMarkdown = lang === 'markdown';
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>(isMarkdown ? 'rendered' : 'source');
   const { addTabToPane, setFocusedPane } = useWorkspaceStore();
-
-  useEffect(() => {
-    setLoading(true);
-    setContent(null);
-    setError(null);
-    setIsPreviewOnly(false);
-    fetchSessionFile(sessionId, filePath)
-      .then(r => {
-        if (!r.ok) {
-          // Fall back to stored content preview from JSONL
-          if (contentPreview) {
-            setContent(contentPreview);
-            setIsPreviewOnly(true);
-          } else {
-            setError(r.error);
-          }
-        } else {
-          setContent(r.content);
-        }
-      })
-      .catch(() => {
-        if (contentPreview) { setContent(contentPreview); setIsPreviewOnly(true); }
-        else setError('Could not load file');
-      })
-      .finally(() => setLoading(false));
-  }, [sessionId, filePath, contentPreview]);
 
   const copy = () => {
     if (!content) return;
@@ -413,10 +394,7 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
   const openAsTab = () => {
     if (!content) return;
     const artifactId = `file:${sessionId}:${filePath}`;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = window as any;
-    w.__artifactCache = w.__artifactCache || {};
-    w.__artifactCache[artifactId] = { filePath, content, lang };
+    putArtifactContent(artifactId, { filePath, content, lang });
     addTabToPane(paneId, { type: 'artifact-content' as const, artifactId, label: fileName });
     setFocusedPane(paneId);
   };

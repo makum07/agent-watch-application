@@ -9,7 +9,7 @@ import {
   parseSessionTitle, shortenProjectPath, projectColorVar,
 } from '@/lib/utils';
 import type { SessionHistory } from '@/types/history';
-import * as historyApi from '../api/history';
+import { useUpdateSessionFlag } from '../api/update-session-flag';
 
 interface SessionCardProps {
   session: SessionHistory;
@@ -33,18 +33,19 @@ export function SessionCard({ session, titleOverride, projectOverride, isCommand
   const [isPinned, setIsPinned] = useState(session.isPinned);
   const [isFavorite, setIsFavorite] = useState(session.isFavorite);
   const router = useRouter();
+  const updateFlag = useUpdateSessionFlag();
 
-  const toggle = async (field: 'isPinned' | 'isFavorite') => {
+  const toggle = (field: 'isPinned' | 'isFavorite') => {
     const next = field === 'isPinned' ? !isPinned : !isFavorite;
     if (field === 'isPinned') setIsPinned(next);
     else setIsFavorite(next);
-    try {
-      await historyApi.setSessionFlag(session.sessionId, field, next);
-      if (field === 'isPinned') router.refresh();
-    } catch {
-      if (field === 'isPinned') setIsPinned(!next);
-      else setIsFavorite(!next);
-    }
+    updateFlag.mutate({ sessionId: session.sessionId, flag: field, value: next }, {
+      onSuccess: () => { if (field === 'isPinned') router.refresh(); },
+      onError: () => {
+        if (field === 'isPinned') setIsPinned(!next);
+        else setIsFavorite(!next);
+      },
+    });
   };
 
   return (

@@ -5,6 +5,7 @@ import { ChevronRight, ChevronDown, ExternalLink, Copy, Check, Eye, Code } from 
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { InlineCode, InlineMarkdown } from '@/components/shared/inline-markdown';
+import { putArtifactContent } from '@/lib/artifact-content-cache';
 
 // Re-use the same rendering logic as the full pane view
 // We import inline to keep the component self-contained
@@ -55,10 +56,7 @@ export function ArtifactCard({ toolId, operationType, filePath, content, paneId 
 
   const openAsTab = (e: React.MouseEvent) => {
     e.stopPropagation();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = window as any;
-    w.__artifactCache = w.__artifactCache || {};
-    w.__artifactCache[toolId] = { filePath, content, lang };
+    putArtifactContent(toolId, { filePath, content, lang });
     addTabToPane(paneId, { type: 'artifact-content' as const, artifactId: toolId, label: fileName });
     setFocusedPane(paneId);
   };

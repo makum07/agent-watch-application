@@ -19,6 +19,8 @@ vi.mock('next/navigation', async () => {
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 beforeEach(() => {
+  // jsdom has no layout engine; components that measure themselves need a stand-in.
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   resetDb();
   document.cookie = 'aw-source=; max-age=0; path=/';
 });

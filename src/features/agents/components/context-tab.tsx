@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { ChevronRight, ArrowUpRight, ArrowDown, ArrowUp } from 'lucide-react';
 import { MarkdownRenderer } from '@/components/shared/markdown-renderer';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -10,16 +10,13 @@ import { getAgentDisplay } from '@/lib/agent-display';
 import { findOtherPane, getFirstPaneId } from '@/lib/workspace-utils';
 import type { Agent } from '@/types/session';
 import type { PaneTab } from '@/types/workspace';
-import * as agentsApi from '../api/agents';
-import type { AgentContextEntry } from '../types/agent-context';
+import { useContextGraph } from '../api/get-context-graph';
 
 interface ContextTabProps {
   agent: Agent;
   paneId?: string;
 }
 
-// Module-level cache so the graph is fetched once per session across all context tab instances
-const _graphCache = new Map<string, Record<string, AgentContextEntry>>();
 
 function AgentPill({
   agent,
@@ -63,45 +60,17 @@ export function ContextTab({ agent, paneId }: ContextTabProps) {
   const ancestors = getAncestors(agent.id);
   const parentAgent = agent.parentId ? (agentMap.get(agent.parentId) ?? null) : null;
 
-  const [thisRound, setThisRound] = useState<number | null>(null);
-  const [delegatedBy, setDelegatedBy] = useState<Array<{ agent: Agent; round: number | null }>>([]);
-  const [consumedBy, setConsumedBy] = useState<Array<{ agent: Agent; round: number | null }>>([]);
-
-  // Fetch (and cache) the context graph for this session
-  useEffect(() => {
-    if (agent.depth === 0) return;
-
-    const { sessionId } = agent;
-
-    const applyGraph = (graph: Record<string, AgentContextEntry>) => {
-      const info = graph[agent.id];
-      setThisRound(info?.round ?? null);
-      setDelegatedBy(
-        (info?.delegatedBy ?? [])
-          .map(id => ({ agent: agentMap.get(id), round: graph[id]?.round ?? null }))
-          .filter((e): e is { agent: Agent; round: number | null } => !!e.agent)
-      );
-      setConsumedBy(
-        (info?.consumedBy ?? [])
-          .map(id => ({ agent: agentMap.get(id), round: graph[id]?.round ?? null }))
-          .filter((e): e is { agent: Agent; round: number | null } => !!e.agent)
-      );
-    };
-
-    if (_graphCache.has(sessionId)) {
-      applyGraph(_graphCache.get(sessionId)!);
-      return;
-    }
-
-    agentsApi.fetchContextGraph(sessionId)
-      .then(graph => {
-        if (graph) {
-          _graphCache.set(sessionId, graph);
-          applyGraph(graph);
-        }
-      })
-      .catch(() => {});
-  }, [agent.id, agent.sessionId, agent.depth, agentMap]);
+  // The orchestrator has no delegation context, so only subagents load the session's context graph.
+  const graphQuery = useContextGraph({ sessionId: agent.sessionId, queryConfig: { enabled: agent.depth > 0 } });
+  const { thisRound, delegatedBy, consumedBy } = useMemo(() => {
+    const graph = graphQuery.data;
+    const info = graph?.[agent.id];
+    const linked = (ids: string[] | undefined) =>
+      (ids ?? [])
+        .map(id => ({ agent: agentMap.get(id), round: graph?.[id]?.round ?? null }))
+        .filter((e): e is { agent: Agent; round: number | null } => !!e.agent);
+    return { thisRound: info?.round ?? null, delegatedBy: linked(info?.delegatedBy), consumedBy: linked(info?.consumedBy) };
+  }, [graphQuery.data, agent.id, agentMap]);
 
   const openAgent = useCallback((targetId: string) => {
     const a = agentMap.get(targetId);

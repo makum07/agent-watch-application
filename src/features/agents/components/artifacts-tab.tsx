@@ -6,9 +6,10 @@ import { Pencil, Plus, Filter, Loader2, NotebookPen, ChevronDown, ChevronRight, 
 import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { InlineMarkdown } from '@/components/shared/inline-markdown';
-import * as agentsApi from '../api/agents';
-import { fetchSessionFile } from '@/lib/session-file-client';
+import { useAgentArtifacts } from '../api/get-agent-artifacts';
+import { useSessionFile } from '@/lib/session-file-client';
 import type { ArtifactRow } from '../types/agent-artifact';
+import { putArtifactContent } from '@/lib/artifact-content-cache';
 
 interface ArtifactsTabProps {
   sessionId: string;
@@ -34,19 +35,14 @@ function detectLang(filePath: string): string {
 }
 
 export function ArtifactsTab({ sessionId, agentId, paneId }: ArtifactsTabProps) {
-  const [artifacts, setArtifacts] = useState<ArtifactRow[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const artifactsQuery = useAgentArtifacts({ sessionId, agentId });
+  const artifacts: ArtifactRow[] = useMemo(() => artifactsQuery.data ?? [], [artifactsQuery.data]);
+  const isLoading = artifactsQuery.isPending;
   const [filter, setFilter] = useState<ArtifactFilter>('all');
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-
-  useEffect(() => {
-    setIsLoading(true);
-    setExpandedId(null);
-    agentsApi.fetchAgentArtifacts(sessionId, agentId)
-      .then(setArtifacts)
-      .catch(() => setArtifacts([]))
-      .finally(() => setIsLoading(false));
-  }, [sessionId, agentId]);
+  // Remember which agent the expanded row belongs to, so switching agents collapses it.
+  const [expanded, setExpanded] = useState<{ agentId: string; id: string } | null>(null);
+  const expandedId = expanded?.agentId === agentId ? expanded.id : null;
+  const setExpandedId = (id: string | null) => setExpanded(id ? { agentId, id } : null);
 
   const filtered = useMemo(() => {
     if (filter === 'write') return artifacts.filter(a => a.type === 'create');
@@ -57,7 +53,7 @@ export function ArtifactsTab({ sessionId, agentId, paneId }: ArtifactsTabProps) 
   const writeCount = artifacts.filter(a => a.type === 'create').length;
   const editCount = artifacts.length - writeCount;
 
-  const toggleExpand = (id: string) => setExpandedId(prev => prev === id ? null : id);
+  const toggleExpand = (id: string) => setExpandedId(expandedId === id ? null : id);
 
   if (isLoading) {
     return (
@@ -170,21 +166,18 @@ interface FileViewerState {
 }
 
 function FileViewer({ sessionId, paneId, filePath, lang }: { sessionId: string; paneId: string; filePath: string; lang: string }) {
-  const [state, setState] = useState<FileViewerState>({ content: null, error: null, loading: true });
+  const fileQuery = useSessionFile({ sessionId, filePath });
+  const state: FileViewerState = fileQuery.isPending
+    ? { content: null, error: null, loading: true }
+    : fileQuery.isError
+      ? { content: null, error: String(fileQuery.error), loading: false }
+      : fileQuery.data.ok
+        ? { content: fileQuery.data.content, error: null, loading: false }
+        : { content: null, error: fileQuery.data.error, loading: false };
   const [copied, setCopied] = useState(false);
   const isMarkdown = lang === 'markdown';
   const [viewMode, setViewMode] = useState<'rendered' | 'source'>(isMarkdown ? 'rendered' : 'source');
   const { addTabToPane, setFocusedPane } = useWorkspaceStore();
-
-  useEffect(() => {
-    setState({ content: null, error: null, loading: true });
-    fetchSessionFile(sessionId, filePath)
-      .then(r => {
-        if (!r.ok) setState({ content: null, error: r.error, loading: false });
-        else setState({ content: r.content, error: null, loading: false });
-      })
-      .catch(e => setState({ content: null, error: String(e), loading: false }));
-  }, [sessionId, filePath]);
 
   const copy = () => {
     if (!state.content) return;
@@ -199,10 +192,7 @@ function FileViewer({ sessionId, paneId, filePath, lang }: { sessionId: string; 
   const openAsTab = () => {
     if (!state.content) return;
     const artifactId = `file:${sessionId}:${filePath}`;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = window as any;
-    w.__artifactCache = w.__artifactCache || {};
-    w.__artifactCache[artifactId] = { filePath, content: state.content, lang };
+    putArtifactContent(artifactId, { filePath, content: state.content, lang });
     addTabToPane(paneId, { type: 'artifact-content' as const, artifactId, label: fileName });
     setFocusedPane(paneId);
   };

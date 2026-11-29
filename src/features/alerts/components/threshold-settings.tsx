@@ -1,69 +1,79 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import * as settingsApi from '../api/alert-settings';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useAlertSettings, type AlertSettings } from '../api/get-alert-settings';
+import {
+  updateAlertSettingsInputSchema,
+  useUpdateAlertSettings,
+  type UpdateAlertSettingsFormValues,
+  type UpdateAlertSettingsInput,
+} from '../api/update-alert-settings';
 
 export function ThresholdSettings({ onSaved }: { onSaved: () => void }) {
-  const [costThreshold, setCostThreshold] = useState<string>('');
-  const [durationHours, setDurationHours] = useState<string>('');
-  const [webhookUrl, setWebhookUrl] = useState<string>('');
-  const [loaded, setLoaded] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const settingsQuery = useAlertSettings();
+
+  // Before this loads (or if it fails) the form starts empty, as it did before.
+  if (settingsQuery.isPending) return null;
+  return <ThresholdSettingsForm initial={settingsQuery.data} onSaved={onSaved} />;
+}
+
+function toFormValues(settings: AlertSettings | undefined): UpdateAlertSettingsFormValues {
+  return {
+    costThreshold: settings ? String(settings.costThreshold) : '',
+    durationHours: settings ? String(settings.durationHours) : '',
+    webhookUrl: settings?.webhookUrl ?? '',
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- onSaved is part of the public props but unused today
+function ThresholdSettingsForm({ initial, onSaved }: { initial: AlertSettings | undefined; onSaved: () => void }) {
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    settingsApi.fetchAlertSettings()
-      .then(s => {
-        setCostThreshold(String(s.costThreshold));
-        setDurationHours(String(s.durationHours));
-        setWebhookUrl(s.webhookUrl);
-        setLoaded(true);
-      })
-      .catch(() => setLoaded(true));
-  }, []);
-
-  async function save() {
-    setSaving(true);
-    await settingsApi.saveAlertSettings({
-      costThreshold: parseFloat(costThreshold) || 0,
-      durationHours: parseFloat(durationHours) || 0,
-      webhookUrl: webhookUrl.trim(),
-    });
-    setSaving(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  }
-
-  if (!loaded) return null;
+  const form = useForm<UpdateAlertSettingsFormValues, unknown, UpdateAlertSettingsInput>({
+    resolver: zodResolver(updateAlertSettingsInputSchema),
+    defaultValues: toFormValues(initial),
+  });
+  const updateSettings = useUpdateAlertSettings({
+    mutationConfig: {
+      onSuccess: () => {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 2000);
+      },
+    },
+  });
 
   return (
-    <div className="border border-border rounded-lg p-4 bg-muted/20 space-y-4">
+    <form
+      onSubmit={form.handleSubmit((data) => updateSettings.mutate({ data }))}
+      className="border border-border rounded-lg p-4 bg-muted/20 space-y-4"
+    >
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="text-xs font-medium text-muted-foreground block mb-1.5">
+          <label htmlFor="alert-cost-threshold" className="text-xs font-medium text-muted-foreground block mb-1.5">
             Cost threshold ($)
           </label>
           <input
+            id="alert-cost-threshold"
             type="number"
             min="0"
             step="0.5"
-            value={costThreshold}
-            onChange={e => setCostThreshold(e.target.value)}
+            {...form.register('costThreshold')}
             className="w-full px-3 py-1.5 text-sm rounded-md border border-border bg-background focus:outline-none focus:ring-1 focus:ring-primary"
             placeholder="5"
           />
           <p className="text-[10px] text-muted-foreground mt-1">Alert when session cost exceeds this. 0 = disabled.</p>
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground block mb-1.5">
+          <label htmlFor="alert-duration-threshold" className="text-xs font-medium text-muted-foreground block mb-1.5">
             Duration threshold (hours)
           </label>
           <input
+            id="alert-duration-threshold"
             type="number"
             min="0"
             step="0.5"
-            value={durationHours}
-            onChange={e => setDurationHours(e.target.value)}
+            {...form.register('durationHours')}
             className="w-full px-3 py-1.5 text-sm rounded-md border border-border bg-background focus:outline-none focus:ring-1 focus:ring-primary"
             placeholder="0"
           />
@@ -71,13 +81,13 @@ export function ThresholdSettings({ onSaved }: { onSaved: () => void }) {
         </div>
       </div>
       <div>
-        <label className="text-xs font-medium text-muted-foreground block mb-1.5">
+        <label htmlFor="alert-webhook-url" className="text-xs font-medium text-muted-foreground block mb-1.5">
           Teams webhook URL
         </label>
         <input
+          id="alert-webhook-url"
           type="url"
-          value={webhookUrl}
-          onChange={e => setWebhookUrl(e.target.value)}
+          {...form.register('webhookUrl')}
           className="w-full px-3 py-1.5 text-sm rounded-md border border-border bg-background focus:outline-none focus:ring-1 focus:ring-primary"
           placeholder="https://prod-XX.westeurope.logic.azure.com/..."
         />
@@ -88,13 +98,13 @@ export function ThresholdSettings({ onSaved }: { onSaved: () => void }) {
       <div className="flex items-center justify-end gap-2">
         {saved && <span className="text-xs text-green-500">Saved</span>}
         <button
-          onClick={save}
-          disabled={saving}
+          type="submit"
+          disabled={updateSettings.isPending}
           className="text-xs px-3 py-1.5 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50"
         >
-          {saving ? 'Saving…' : 'Save'}
+          {updateSettings.isPending ? 'Saving…' : 'Save'}
         </button>
       </div>
-    </div>
+    </form>
   );
 }

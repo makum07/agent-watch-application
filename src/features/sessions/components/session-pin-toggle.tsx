@@ -1,9 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Pin, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import * as historyApi from '../api/history';
+import type { SessionHistory } from '@/types/history';
+import { getSessionHistoryQueryOptions, useSessionHistory } from '../api/get-session-history';
+import { useUpdateSessionFlag } from '../api/update-session-flag';
 
 interface SessionPinToggleProps {
   sessionId: string;
@@ -11,30 +13,32 @@ interface SessionPinToggleProps {
 
 /** Star/Pin toggle for the session detail header — mirrors the same controls on the Home session cards. */
 export function SessionPinToggle({ sessionId }: SessionPinToggleProps) {
-  const [isPinned, setIsPinned] = useState(false);
-  const [isFavorite, setIsFavorite] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const queryClient = useQueryClient();
+  const historyKey = getSessionHistoryQueryOptions({ sessionId }).queryKey;
+  const history = useSessionHistory({ sessionId });
+  const isPinned = !!history.data?.isPinned;
+  const isFavorite = !!history.data?.isFavorite;
 
-  useEffect(() => {
-    historyApi.fetchSessionHistory(sessionId)
-      .then(data => {
-        if (data) { setIsPinned(!!data.isPinned); setIsFavorite(!!data.isFavorite); }
-        setLoaded(true);
-      })
-      .catch(() => setLoaded(true));
-  }, [sessionId]);
+  // Flip the star/pin at once and roll back if the server rejects the change.
+  const updateFlag = useUpdateSessionFlag({
+    mutationConfig: {
+      onMutate: async ({ flag, value }) => {
+        await queryClient.cancelQueries({ queryKey: historyKey });
+        const previous = queryClient.getQueryData<SessionHistory | null>(historyKey);
+        queryClient.setQueryData<SessionHistory | null>(historyKey, (old) => (old ? { ...old, [flag]: value } : old));
+        return { previous };
+      },
+      onError: (_error, _variables, context) => {
+        queryClient.setQueryData(historyKey, (context as { previous?: SessionHistory | null } | undefined)?.previous);
+      },
+    },
+  });
 
-  const toggle = async (field: 'isPinned' | 'isFavorite') => {
-    const next = field === 'isPinned' ? !isPinned : !isFavorite;
-    if (field === 'isPinned') setIsPinned(next); else setIsFavorite(next);
-    try {
-      await historyApi.setSessionFlag(sessionId, field, next);
-    } catch {
-      if (field === 'isPinned') setIsPinned(!next); else setIsFavorite(!next);
-    }
+  const toggle = (field: 'isPinned' | 'isFavorite') => {
+    updateFlag.mutate({ sessionId, flag: field, value: field === 'isPinned' ? !isPinned : !isFavorite });
   };
 
-  if (!loaded) return null;
+  if (history.isPending) return null;
 
   return (
     <div className="flex items-center gap-0.5 shrink-0">

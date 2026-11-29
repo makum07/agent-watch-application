@@ -1,66 +1,27 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
-import type { ParsedMessage } from '@/lib/parser/jsonl-parser';
-import * as agentsApi from '../api/agents';
+import { useCallback, useMemo } from 'react';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { getAgentMessagesInfiniteQueryOptions } from '../api/get-agent-messages';
 
+/** One agent's messages, loaded a page at a time; shared by the conversation and tools tabs. */
 export function useAgentMessages(sessionId: string, agentId: string, refreshToken?: number) {
-  const [messages, setMessages] = useState<ParsedMessage[]>([]);
-  const [hasMore, setHasMore] = useState(true);
-  const [isLoading, setIsLoading] = useState(false);
-  const [total, setTotal] = useState(0);
+  const query = useInfiniteQuery({
+    ...getAgentMessagesInfiniteQueryOptions({ sessionId, agentId, refreshToken }),
+    enabled: !!sessionId && !!agentId,
+  });
 
-  // Track which agent we've fetched, and what page we're on
-  const fetchedAgentRef = useRef<string>('');
-  const pageRef = useRef(0);
-  const loadingRef = useRef(false);
+  const messages = useMemo(() => query.data?.pages.flatMap((page) => page.messages) ?? [], [query.data]);
+  const total = query.data?.pages.at(-1)?.total ?? 0;
+  // Assume more until the first page says otherwise; stop offering more after a failed load.
+  const hasMore = query.isError ? false : query.data ? query.hasNextPage : true;
+  const isLoading = query.isFetching;
 
-  // Reset when agent changes or refresh requested
-  useEffect(() => {
-    if (!agentId) return;
-    setMessages([]);
-    setHasMore(true);
-    setIsLoading(false);
-    setTotal(0);
-    fetchedAgentRef.current = '';
-    pageRef.current = 0;
-    loadingRef.current = false;
-  }, [sessionId, agentId, refreshToken]);
-
-  // Auto-load first page after reset
-  useEffect(() => {
-    if (!agentId || !sessionId) return;
-    fetchPage(sessionId, agentId, 0);
-  }, [sessionId, agentId, refreshToken]);
-
-  const fetchPage = useCallback(async (sid: string, aid: string, page: number) => {
-    if (loadingRef.current) return;
-    loadingRef.current = true;
-    setIsLoading(true);
-
-    try {
-      const data = await agentsApi.fetchAgentMessages(sid, aid, page, 50);
-
-      // Ignore stale responses if agent changed while fetching
-      if (aid !== agentId || sid !== sessionId) return;
-
-      setMessages(prev => page === 0 ? data.messages : [...prev, ...data.messages]);
-      setHasMore(data.hasMore);
-      setTotal(data.total);
-      pageRef.current = page + 1;
-      fetchedAgentRef.current = aid;
-    } catch {
-      setHasMore(false);
-    } finally {
-      loadingRef.current = false;
-      setIsLoading(false);
-    }
-  }, [agentId, sessionId]);
-
+  const { fetchNextPage } = query;
   const loadMore = useCallback(() => {
-    if (loadingRef.current || !hasMore) return;
-    fetchPage(sessionId, agentId, pageRef.current);
-  }, [sessionId, agentId, hasMore, fetchPage]);
+    if (isLoading || !hasMore) return;
+    fetchNextPage();
+  }, [isLoading, hasMore, fetchNextPage]);
 
   return { messages, loadMore, hasMore, isLoading, total };
 }
