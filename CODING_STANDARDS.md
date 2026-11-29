@@ -71,9 +71,20 @@ Catch an error only where there is a sensible fallback, and add a comment saying
 
 ## Tests
 
-- Vitest. Put a test next to the file it covers, named `<file>.test.ts`.
-- Test behaviour through a module's exported functions. For code that reads files, write real temporary files (see `src/lib/parser/jsonl-parser.test.ts`) instead of mocking `fs`.
-- New logic in `src/lib/` or a feature's `server/` comes with tests. Tests use a temporary database per worker (`src/testing/setup-test-db.ts`), never `data/agentwatch.db`. Bug fixes come with a test that fails without the fix.
+Put a test next to the file it covers. Vitest runs two projects (`vitest.config.ts`):
+
+- **server** (`*.test.ts`, Node): server code, `src/lib/` and other logic, tested through exported functions. Each worker gets a temporary database and an empty `.claude` folder (`src/testing/setup-test-db.ts`), never `data/agentwatch.db` or your real sessions. For code that reads files, write real temporary files (see `src/lib/parser/jsonl-parser.test.ts`) instead of mocking `fs`.
+- **ui** (`*.test.tsx`, jsdom): components and hooks, rendered with `renderApp` from `src/testing/test-utils.tsx` against MSW handlers in `src/testing/mocks/handlers/`, which mirror the routes and read an in-memory `db` reset before each test. Test what a person sees and does (Testing Library queries by role, label and text), not implementation details.
+
+End-to-end tests (`e2e/tests/`, Playwright) run the real server in headless Chromium against the fixture `.claude` folder in `e2e/fixtures/`: `npm run test:e2e`. CI runs them in a separate job.
+
+New logic comes with tests; a new endpoint comes with its MSW handler; bug fixes come with a test that fails without the fix.
+
+## Formatting and names
+
+- Prettier formats everything (`.prettierrc`); `npm run format` rewrites, and `npm run check` fails on unformatted files. ESLint leaves formatting to Prettier.
+- File and folder names under `src/` are kebab-case, enforced by ESLint. Next.js route folders (`[id]`) follow the router's conventions.
+- A pre-commit hook (Husky + lint-staged, installed by `npm install`) fixes and formats the staged files and type-checks the project.
 
 ## Lint suppressions
 

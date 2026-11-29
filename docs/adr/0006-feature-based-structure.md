@@ -24,11 +24,8 @@ One pull request per step, with the app running after each. Each feature step mo
 
 After the moves, split the files that exceed the size limit in `CODING_STANDARDS.md`, starting with `execution-analyzer.ts`, `feedback-panel.tsx` and `analysis-history.tsx`.
 
-## Not adopted yet
+## Beyond the folder structure
 
-The structure and import rules follow bulletproof-react. These parts of it do not yet, and each would change behaviour, so each needs its own change:
+The rest of bulletproof-react's conventions are adopted too, as described in `CODING_STANDARDS.md`: one API client and React Query hooks per endpoint, react-hook-form with zod, a validated `src/config/env.ts`, Testing Library + MSW and Playwright tests, Prettier, kebab-case names and a pre-commit hook. Features still to migrate (steps 7 to 10) move to these patterns as they move.
 
-- **Server state through React Query.** Components fetch in `useEffect` and zustand stores hold server data; bulletproof keeps server data in React Query, with a `getX` function and `useX` hook per endpoint over one API client.
-- **Integration tests with Testing Library and MSW, and end-to-end tests with Playwright.** Tests today cover server logic and `api/` functions only.
-- **A validated `src/config/env.ts`.** Settings are read from `process.env` where they are used.
-- **Prettier, pre-commit hooks, and a lint rule for kebab-case file names.**
+Two bulletproof tools are deliberately left out: Storybook and the plop code generators. Neither changes how the app is built or behaves, so they can be added later if the team wants them.

@@ -6,7 +6,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # AgentWatch
 
-A local Next.js app that reads Claude Code's `.claude` records and shows, reviews and improves multi-agent sessions. Domain terms are defined in `GLOSSARY.md`; architectural decisions are in `docs/adr/`. Follow `CODING_STANDARDS.md` (folder layout, import boundaries, tests) and run `npm run check` before opening a pull request; CI runs the same check.
+A local Next.js app that reads Claude Code's `.claude` records and shows, reviews and improves multi-agent sessions. Domain terms are defined in `GLOSSARY.md`; architectural decisions are in `docs/adr/`. Follow `CODING_STANDARDS.md` (folder layout, import boundaries, data fetching, tests, formatting) and run `npm run check` before opening a pull request; CI runs it and the end-to-end tests (`npm run test:e2e`).
 
 ## Running
 
