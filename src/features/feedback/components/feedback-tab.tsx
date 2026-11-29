@@ -10,11 +10,14 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { useFeedbackStore } from '@/store/feedback-store';
 import { FEEDBACK_CATEGORIES, type FeedbackCategory } from '@/types/feedback';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay } from '@/lib/agent-display';
 import { cn } from '@/lib/utils';
+import { useCreateFeedback } from '../api/create-feedback';
+import { useDeleteFeedback } from '../api/delete-feedback';
+import { useFeedback } from '../api/get-feedback';
+import { useUpdateFeedback } from '../api/update-feedback';
 
 interface FeedbackTabProps {
   sessionId: string;
@@ -23,18 +26,13 @@ interface FeedbackTabProps {
 
 export function FeedbackTab({ sessionId, agentId }: FeedbackTabProps) {
   const agent = useSessionStore((s) => s.agentMap.get(agentId));
-  const {
-    items,
-    isLoading,
-    loadFeedback,
-    addFeedback,
-    updateFeedback,
-    deleteFeedback,
-  } = useFeedbackStore();
+  const { data: items = [] } = useFeedback({ sessionId });
+  const createFeedback = useCreateFeedback();
+  const updateFeedback = useUpdateFeedback();
+  const deleteFeedback = useDeleteFeedback();
 
   const [text, setText] = useState('');
   const [category, setCategory] = useState<FeedbackCategory>('missing_context');
-  const [isSaving, setIsSaving] = useState(false);
   const [showCategoryMenu, setShowCategoryMenu] = useState(false);
   const [activeFilters, setActiveFilters] = useState<Set<FeedbackCategory>>(
     new Set(),
@@ -58,28 +56,21 @@ export function FeedbackTab({ sessionId, agentId }: FeedbackTabProps) {
     : { name: agentId.slice(0, 8) };
 
   useEffect(() => {
-    if (!isLoading && items.length === 0) loadFeedback(sessionId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId]);
-
-  useEffect(() => {
     if (editingId) editTextareaRef.current?.focus();
   }, [editingId]);
 
   const selectedCat = FEEDBACK_CATEGORIES.find((c) => c.value === category)!;
 
-  async function handleAdd() {
+  const isSaving = createFeedback.isPending;
+  function handleAdd() {
     if (!text.trim()) return;
-    setIsSaving(true);
-    await addFeedback({
-      sessionId,
-      agentId,
-      agentName: name,
-      category,
-      text: text.trim(),
-    });
-    setText('');
-    setIsSaving(false);
+    createFeedback.mutate(
+      {
+        sessionId,
+        data: { agentId, agentName: name, category, text: text.trim() },
+      },
+      { onSuccess: () => setText('') },
+    );
   }
 
   function startEdit(
@@ -98,11 +89,12 @@ export function FeedbackTab({ sessionId, agentId }: FeedbackTabProps) {
     setShowEditCatMenu(false);
   }
 
-  async function saveEdit(id: string) {
+  function saveEdit(id: string) {
     if (!editText.trim()) return;
-    await updateFeedback(sessionId, id, {
-      text: editText.trim(),
-      category: editCategory,
+    updateFeedback.mutate({
+      sessionId,
+      itemId: id,
+      updates: { text: editText.trim(), category: editCategory },
     });
     setEditingId(null);
   }
@@ -381,7 +373,9 @@ export function FeedbackTab({ sessionId, agentId }: FeedbackTabProps) {
                       <Pencil className="h-3 w-3" />
                     </button>
                     <button
-                      onClick={() => deleteFeedback(sessionId, item.id)}
+                      onClick={() =>
+                        deleteFeedback.mutate({ sessionId, itemId: item.id })
+                      }
                       className="p-1 rounded text-[var(--aw-text-4)] hover:text-[var(--aw-red-bright)] hover:bg-[var(--aw-red-bright)]/10 transition-colors"
                       title="Delete"
                     >

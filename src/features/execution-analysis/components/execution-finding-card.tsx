@@ -1,9 +1,9 @@
 'use client';
 
+import type { AddFeedback } from '../types/add-feedback';
 import { useState } from 'react';
 import { ChevronRight, Check, MessageSquarePlus, Target } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useFeedbackStore } from '@/store/feedback-store';
 import { useSessionStore } from '@/store/session-store';
 import {
   Field,
@@ -18,11 +18,12 @@ import { humanizeLabel, CONFIDENCE_COLOR } from '../utils/analysis-labels';
 export function ExecutionFindingCard({
   rec,
   sessionId,
+  onAddFeedback,
 }: {
   rec: ExecutionFinding;
   sessionId: string;
+  onAddFeedback: AddFeedback;
 }) {
-  const addFeedback = useFeedbackStore((s) => s.addFeedback);
   const { agentMap } = useSessionStore();
   const [expanded, setExpanded] = useState(false);
   const [feedbackState, setFeedbackState] = useState<
@@ -47,7 +48,7 @@ export function ExecutionFindingCard({
   const handleAddFeedback = async () => {
     if (!rec.agentId || !rec.feedbackText || feedbackState !== 'idle') return;
     setFeedbackState('adding');
-    const created = await addFeedback({
+    const created = await onAddFeedback({
       sessionId,
       agentId: targetAgent?.id ?? rec.agentId,
       agentName: targetAgentName,

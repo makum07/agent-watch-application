@@ -13,8 +13,6 @@ import { ArtifactsTab } from './artifacts-tab';
 import { ContextTab } from './context-tab';
 import { ToolsTab } from './tools-tab';
 import { SummaryTab } from './summary-tab';
-import { FeedbackTab } from './feedback-tab';
-import { useFeedbackStore } from '@/store/feedback-store';
 import { useSessionStore } from '@/store/session-store';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { cn, formatTokens, formatDuration, formatCost } from '@/lib/utils';
@@ -30,6 +28,9 @@ interface AgentViewProps {
   isSingleTab?: boolean;
   activeSubTab?: AgentSubTab;
   onSubTabChange?: (tab: AgentSubTab) => void;
+  /** The Feedback sub-tab and its item count; supplied by the workspace from the feedback feature. */
+  feedbackTab?: React.ReactNode;
+  feedbackCount?: number;
 }
 
 const TABS: { id: AgentSubTab; label: string }[] = [
@@ -48,15 +49,14 @@ export function AgentView({
   isSingleTab,
   activeSubTab = 'conversation',
   onSubTabChange,
+  feedbackTab,
+  feedbackCount = 0,
 }: AgentViewProps) {
   const agent = useSessionStore((s) => s.agentMap.get(agentId));
   const session = useSessionStore((s) => s.session);
   const agentMap = useSessionStore((s) => s.agentMap);
   const { closePane, splitPane, addTabToPane, setActiveTab, paneStates } =
     useWorkspaceStore();
-  const feedbackCount = useFeedbackStore(
-    (s) => s.items.filter((i) => i.agentId === agentId).length,
-  );
   const [showCompareMenu, setShowCompareMenu] = useState(false);
   const [compareSearch, setCompareSearch] = useState('');
   const compareInputRef = useRef<HTMLInputElement>(null);
@@ -371,9 +371,7 @@ export function AgentView({
         {activeSubTab === 'summary' && (
           <SummaryTab agent={agent} paneId={paneId} />
         )}
-        {activeSubTab === 'feedback' && (
-          <FeedbackTab sessionId={sessionId} agentId={agentId} />
-        )}
+        {activeSubTab === 'feedback' && feedbackTab}
       </div>
 
       {/* Persistent stats footer */}

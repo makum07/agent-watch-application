@@ -4,6 +4,7 @@ import type { SourceStatus } from '@/features/sources/types/source-status';
 import type { ParsedMessage } from '@/lib/parser/jsonl-parser';
 import type { ExecutionAnalysisCycle } from '@/types/analytics';
 import type { ThresholdAlert } from '@/types/events';
+import type { FeedbackItem, ImprovementCycle } from '@/types/feedback';
 import type { SessionHistory } from '@/types/history';
 import type { SearchResult } from '@/types/session';
 
@@ -22,6 +23,14 @@ export type MockDb = {
   analysisCycles: ExecutionAnalysisCycle[];
   /** Bodies POSTed to start an analysis, for asserting what a run was asked to do. */
   analysisRequests: Array<{ model: string; customPrompt?: string }>;
+  feedbackItems: FeedbackItem[];
+  improvementCycles: ImprovementCycle[];
+  /** Bodies POSTed to start an improvement run. */
+  improvementRequests: Array<{
+    model: string;
+    customPrompt?: string;
+    skipPermissions?: boolean;
+  }>;
 };
 
 function initialDb(): MockDb {
@@ -49,6 +58,9 @@ function initialDb(): MockDb {
     searchResults: [],
     analysisCycles: [],
     analysisRequests: [],
+    feedbackItems: [],
+    improvementCycles: [],
+    improvementRequests: [],
   };
 }
 

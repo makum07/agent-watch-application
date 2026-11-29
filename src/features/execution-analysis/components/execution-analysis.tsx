@@ -1,5 +1,6 @@
 'use client';
 
+import type { AddFeedback } from '../types/add-feedback';
 import { useState, useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Sparkles, Play, Loader2, Eye, EyeOff } from 'lucide-react';
@@ -18,9 +19,14 @@ import { CycleCard } from './cycle-card';
 
 interface ExecutionAnalysisProps {
   sessionId: string;
+  /** Records a finding as feedback; supplied by the workspace from the feedback feature. */
+  onAddFeedback: AddFeedback;
 }
 
-export function ExecutionAnalysis({ sessionId }: ExecutionAnalysisProps) {
+export function ExecutionAnalysis({
+  sessionId,
+  onAddFeedback,
+}: ExecutionAnalysisProps) {
   const queryClient = useQueryClient();
   const {
     isAnalyzing,
@@ -270,6 +276,7 @@ export function ExecutionAnalysis({ sessionId }: ExecutionAnalysisProps) {
                 cycle.status === 'analyzing' ? streamEntries : []
               }
               isLive={cycle.status === 'analyzing' && isAnalyzing}
+              onAddFeedback={onAddFeedback}
             />
           ))}
         </div>

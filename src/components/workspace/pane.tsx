@@ -10,6 +10,9 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AgentView } from '@/features/agents/components/agent-view';
+import { useCreateFeedback } from '@/features/feedback/api/create-feedback';
+import { useFeedback } from '@/features/feedback/api/get-feedback';
+import { FeedbackTab } from '@/features/feedback/components/feedback-tab';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay, getStatusDisplay } from '@/lib/agent-display';
@@ -286,7 +289,7 @@ function renderTabContent(
 
   if (tab.type === 'agent') {
     return (
-      <AgentView
+      <AgentViewWithFeedback
         sessionId={sessionId}
         agentId={tab.agentId}
         activeSubTab={tab.activeSubTab || 'conversation'}
@@ -425,7 +428,9 @@ function renderTabContent(
         sessionId={sessionId}
         paneId={paneId}
         isSingleTab={isSingleTab}
-        executionAnalysis={<ExecutionAnalysis sessionId={sessionId} />}
+        executionAnalysis={
+          <ExecutionAnalysisWithFeedback sessionId={sessionId} />
+        }
       />
     );
   }
@@ -603,4 +608,37 @@ function updateTabSubTab(
     };
   }
   return node;
+}
+
+// The workspace puts features together: the agent view and the execution
+// analysis panel get feedback from the feedback feature through props.
+
+function AgentViewWithFeedback(props: React.ComponentProps<typeof AgentView>) {
+  const { data: items = [] } = useFeedback({ sessionId: props.sessionId });
+  return (
+    <AgentView
+      {...props}
+      feedbackCount={items.filter((i) => i.agentId === props.agentId).length}
+      feedbackTab={
+        <FeedbackTab sessionId={props.sessionId} agentId={props.agentId} />
+      }
+    />
+  );
+}
+
+function ExecutionAnalysisWithFeedback({ sessionId }: { sessionId: string }) {
+  const createFeedback = useCreateFeedback();
+  return (
+    <ExecutionAnalysis
+      sessionId={sessionId}
+      onAddFeedback={async ({ sessionId: sid, ...data }) => {
+        try {
+          await createFeedback.mutateAsync({ sessionId: sid, data });
+          return true;
+        } catch {
+          return false;
+        }
+      }}
+    />
+  );
 }

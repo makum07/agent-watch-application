@@ -5,10 +5,11 @@ import { useSearchParams } from 'next/navigation';
 import { useSession } from '@/hooks/use-session';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useWorkspacePersistence } from '@/hooks/use-workspace-persistence';
-import { useFeedbackStore } from '@/store/feedback-store';
+import { useFeedback } from '@/features/feedback/api/get-feedback';
+import { useImprovementRunStore } from '@/features/feedback/stores/improvement-run-store';
 import { AgentSidebar } from '@/features/session-analytics/components/agent-sidebar';
 import { WorkspaceShell } from '@/components/workspace/workspace-shell';
-import { FeedbackPanel } from '@/components/session/feedback-panel';
+import { FeedbackPanel } from '@/features/feedback/components/feedback-panel';
 import { SessionPinToggle } from '@/features/sessions/components/session-pin-toggle';
 import {
   Loader2,
@@ -60,13 +61,8 @@ export default function WorkspacePage({ params }: Props) {
   const { restoreSnapshot } = useWorkspacePersistence(id);
   const [initialized, setInitialized] = useState(false);
   const [showResumeChoice, setShowResumeChoice] = useState(false);
-  const {
-    isPanelOpen,
-    setPanelOpen,
-    items,
-    loadFeedback,
-    reset: resetFeedback,
-  } = useFeedbackStore();
+  const { isPanelOpen, setPanelOpen, clearStream } = useImprovementRunStore();
+  const { data: items = [] } = useFeedback({ sessionId: id });
 
   // Feedback panel resize state
   const [feedbackWidth, setFeedbackWidth] = useState(288);
@@ -142,8 +138,9 @@ export default function WorkspacePage({ params }: Props) {
   useEffect(() => {
     setSessionId(id);
     setLayout(null);
-    resetFeedback();
-    loadFeedback(id);
+    // A new session starts with an empty improvement log and the review panel closed.
+    clearStream();
+    setPanelOpen(false);
   }, [id]);
 
   useEffect(() => {

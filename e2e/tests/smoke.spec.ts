@@ -38,6 +38,31 @@ test('browses from the home page into a session workspace', async ({
   await expect(page.getByText(/chars$/)).toBeVisible({ timeout: 15_000 });
 });
 
+test('adds feedback on an agent and opens the review panel', async ({
+  page,
+}) => {
+  await page.goto(`/session/${sessionId}/workspace`);
+
+  // The earlier test saved a workspace layout; start fresh so the agent view opens.
+  await page.getByRole('button', { name: 'Start fresh' }).click();
+
+  // The agent view's Feedback tab comes from the feedback feature, wired in by the workspace.
+  await page.getByRole('button', { name: 'Feedback', exact: true }).click();
+  await page
+    .getByRole('textbox')
+    .fill('Run the health check against staging too');
+  await page.getByRole('button', { name: /Add Feedback/ }).click();
+  await expect(
+    page.getByText('Run the health check against staging too'),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: /Review/ }).click();
+  await expect(page.getByText('Feedback Review')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /Apply Improvements\s*\(1\)/ }),
+  ).toBeVisible();
+});
+
 test('adds and removes a data source', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Data Sources' }).click();

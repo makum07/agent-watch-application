@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   X,
   Trash2,
@@ -14,105 +15,97 @@ import {
   Check,
   FileText,
   RotateCcw,
-  FileCode2,
-  Clock,
-  ShieldAlert,
-  ShieldCheck,
-  ListChecks,
 } from 'lucide-react';
-import { useFeedbackStore } from '@/store/feedback-store';
 import { useSessionStore } from '@/store/session-store';
-import { useWebSocket } from '@/hooks/use-websocket';
 import {
   FEEDBACK_CATEGORIES,
   type FeedbackCategory,
-  type FileChange,
   type StreamEntry,
 } from '@/types/feedback';
-import type { SessionEvent, ClientMessage } from '@/types/events';
 import { getAgentDisplay, resolveAgentById } from '@/lib/agent-display';
 import { MarkdownRenderer } from '@/components/shared/markdown-renderer';
-import {
-  CollapsibleStreamLog,
-  FileContentViewer,
-  DiffLines,
-} from '@/components/shared/collapsible-stream-log';
 import { ModelSelect } from '@/components/shared/model-select';
 import { StopButton } from '@/components/shared/stop-button';
-import {
-  MetaChip,
-  CycleSectionHeader,
-} from '@/components/shared/cycle-section';
-import { cn, formatDuration } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import type { ImprovementCycle } from '@/types/feedback';
+import { useFeedback } from '../api/get-feedback';
+import { useUpdateFeedback } from '../api/update-feedback';
+import { useDeleteFeedback } from '../api/delete-feedback';
+import { useImprovementCycles } from '../api/get-improvement-cycles';
+import { getImprovementPromptQueryOptions } from '../api/get-improvement-prompt';
+import { useApplyImprovements } from '../api/apply-improvements';
+import { useStopImprovements } from '../api/stop-improvements';
+import { useRewindImprovement } from '../api/rewind-improvement';
+import { useDeleteImprovementCycles } from '../api/delete-improvement-cycles';
+import { useImprovementEvents } from '../hooks/use-improvement-events';
+import { useImprovementRunStore } from '../stores/improvement-run-store';
+import { CycleCard } from './cycle-card';
 
 interface FeedbackPanelProps {
   sessionId: string;
   onClose: () => void;
 }
 
-const STATUS_META: Record<string, { label: string; color: string }> = {
-  applying: { label: 'Applying…', color: 'var(--aw-blue)' },
-  completed: { label: 'Completed', color: 'var(--aw-green)' },
-  failed: { label: 'Failed', color: 'var(--aw-red-bright)' },
-  cancelled: { label: 'Cancelled', color: 'var(--aw-text-3)' },
-  rewound: { label: 'Rewound', color: 'var(--aw-text-3)' },
-};
-
 export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
+  const queryClient = useQueryClient();
   const {
-    items,
-    cycles,
-    isLoading,
-    isApplying,
-    isStopping,
-    lastError,
-    lastCycle,
     streamEntries,
     pendingApprovals,
     model,
-    loadFeedback,
-    loadCycles,
-    deleteFeedback,
-    updateFeedback,
-    previewPrompt,
-    applyImprovements,
-    stopImprovements,
     setModel,
-    rewindCycle,
-    deleteCycle,
-    clearRewoundCycles,
-    clearError,
-    handleStreamEvent,
-  } = useFeedbackStore();
+    isStopping,
+    setStopping,
+    lastError,
+    setError,
+  } = useImprovementRunStore();
   const agentMap = useSessionStore((s) => s.agentMap);
 
   // WebSocket: receive stream events and send approval responses
-  const onWsEvent = useCallback(
-    (event: SessionEvent) => {
-      if (
-        event.type === 'improvement_stream_event' ||
-        event.type === 'improvement_permission_request' ||
-        event.type === 'improvement_permission_resolved' ||
-        event.type === 'improvement_started' ||
-        event.type === 'improvement_complete' ||
-        event.type === 'improvement_failed'
-      ) {
-        handleStreamEvent(event);
-      }
-    },
-    [handleStreamEvent],
-  );
+  const { send: wsSend } = useImprovementEvents(sessionId);
 
-  const { send: wsSend } = useWebSocket(onWsEvent);
+  const feedbackQuery = useFeedback({ sessionId });
+  const items = useMemo(() => feedbackQuery.data ?? [], [feedbackQuery.data]);
+  const isLoading = feedbackQuery.isPending;
+  // Poll while any cycle is applying, in case the WebSocket misses its end.
+  const cyclesQuery = useImprovementCycles({
+    sessionId,
+    queryConfig: {
+      refetchInterval: (query) =>
+        query.state.data?.some((c) => c.status === 'applying') ? 3000 : false,
+    },
+  });
+  const cycles = useMemo(() => cyclesQuery.data ?? [], [cyclesQuery.data]);
+  const shownError =
+    lastError ??
+    feedbackQuery.error?.message ??
+    cyclesQuery.error?.message ??
+    null;
+
+  const showError = { onError: (err: Error) => setError(err.message) };
+  const updateFeedback = useUpdateFeedback({ mutationConfig: showError });
+  const deleteFeedback = useDeleteFeedback({ mutationConfig: showError });
+  const deleteCycles = useDeleteImprovementCycles({
+    mutationConfig: showError,
+  });
+  const applyImprovements = useApplyImprovements();
+  const stopImprovements = useStopImprovements();
+  const rewindImprovement = useRewindImprovement();
+  const isApplying = applyImprovements.isPending;
 
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [activeTab, setActiveTab] = useState<'feedback' | 'history'>(
     'feedback',
   );
 
-  // Which cycle is inline-expanded in the history list
-  const [expandedCycleId, setExpandedCycleId] = useState<string | null>(null);
+  // Which cycle is inline-expanded in the history list; until someone picks,
+  // the latest non-rewound cycle is.
+  const [expandedCycleId, setExpandedCycleId] = useState<
+    string | null | undefined
+  >(undefined);
+  const latestActiveCycleId =
+    cycles.find((c) => c.status !== 'rewound')?.id ?? null;
+  const shownExpandedCycleId =
+    expandedCycleId === undefined ? latestActiveCycleId : expandedCycleId;
 
   // Apply flow
   const [applyStep, setApplyStep] = useState<
@@ -129,7 +122,7 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
   const [rewindConfirm, setRewindConfirm] = useState<ImprovementCycle | null>(
     null,
   );
-  const [isRewinding, setIsRewinding] = useState(false);
+  const isRewinding = rewindImprovement.isPending;
 
   // Inline edit
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -139,37 +132,12 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
   const editTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    loadFeedback(sessionId);
-    loadCycles(sessionId);
-  }, [sessionId]);
+    if (editingId) editTextareaRef.current?.focus();
+  }, [editingId]);
 
-  // Auto-expand the latest non-rewound cycle when history loads
-  useEffect(() => {
-    if (expandedCycleId) return;
-    const latest = cycles.find((c) => c.status !== 'rewound');
-    if (latest) setExpandedCycleId(latest.id);
-  }, [cycles.length]);
-
-  // Switch to history and expand when a new cycle is created
-  useEffect(() => {
-    if (!lastCycle) return;
-    setActiveTab('history');
-    setExpandedCycleId(lastCycle.id);
-  }, [lastCycle?.id]);
-
-  // Poll while any cycle is applying
   const hasApplying = cycles.some((c) => c.status === 'applying');
   const applyingCycleId =
     cycles.find((c) => c.status === 'applying')?.id ?? null;
-  useEffect(() => {
-    if (!hasApplying) return;
-    const t = setInterval(() => loadCycles(sessionId), 3000);
-    return () => clearInterval(t);
-  }, [hasApplying, sessionId]);
-
-  useEffect(() => {
-    if (editingId) editTextareaRef.current?.focus();
-  }, [editingId]);
 
   // Group feedback items by agent
   const byAgent = new Map<string, typeof items>();
@@ -185,14 +153,18 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
     .slice(0, 5);
 
   const rewoundCount = cycles.filter((c) => c.status === 'rewound').length;
-  // Latest cycle that is not rewound (the "current" state)
-  const latestActiveCycleId =
-    cycles.find((c) => c.status !== 'rewound')?.id ?? null;
 
   async function handlePreview() {
     setApplyStep('loading-preview');
     setRewindFromCycle(null);
-    const p = await previewPrompt(sessionId);
+    let p: string | null = null;
+    try {
+      p = await queryClient.fetchQuery(
+        getImprovementPromptQueryOptions({ sessionId }),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
     if (p) {
       setPromptDraft(p);
       setPromptViewMode('preview');
@@ -200,36 +172,58 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
     } else setApplyStep('idle');
   }
 
-  async function handleApply() {
+  function handleApply() {
     setApplyStep('applying');
-    const cycle = await applyImprovements(
-      sessionId,
-      promptDraft,
-      skipPermissions,
+    setError(null);
+    applyImprovements.mutate(
+      { sessionId, model, customPrompt: promptDraft, skipPermissions },
+      {
+        // Switch to history and expand the new cycle.
+        onSuccess: (cycle) => {
+          setActiveTab('history');
+          setExpandedCycleId(cycle.id);
+        },
+        onError: (err) => setError(err.message),
+        onSettled: () => {
+          setApplyStep('idle');
+          setRewindFromCycle(null);
+        },
+      },
     );
-    if (cycle) setExpandedCycleId(cycle.id);
-    setApplyStep('idle');
-    setRewindFromCycle(null);
   }
 
   function handleRewind(cycle: ImprovementCycle) {
     setRewindConfirm(cycle);
   }
 
-  async function confirmRewind() {
-    if (!rewindConfirm) return;
-    setIsRewinding(true);
-    const result = await rewindCycle(sessionId, rewindConfirm.id);
-    setIsRewinding(false);
-    setRewindConfirm(null);
-    if (!result.ok) {
-      useFeedbackStore.setState({ lastError: result.error ?? 'Rewind failed' });
-      return;
-    }
-    setPromptDraft(rewindConfirm.generatedPrompt);
-    setRewindFromCycle(rewindConfirm.cycleNumber);
-    setPromptViewMode('preview');
-    setApplyStep('editing-prompt');
+  function confirmRewind() {
+    const target = rewindConfirm;
+    if (!target) return;
+    rewindImprovement.mutate(
+      { sessionId, cycleId: target.id },
+      {
+        onSuccess: () => {
+          setPromptDraft(target.generatedPrompt);
+          setRewindFromCycle(target.cycleNumber);
+          setPromptViewMode('preview');
+          setApplyStep('editing-prompt');
+        },
+        onError: (err) => setError(err.message || 'Rewind failed'),
+        onSettled: () => setRewindConfirm(null),
+      },
+    );
+  }
+
+  function handleStop() {
+    if (!applyingCycleId) return;
+    setStopping(true);
+    stopImprovements.mutate(
+      { sessionId, cycleId: applyingCycleId },
+      {
+        onError: (err) => setError(err.message),
+        onSettled: () => setStopping(false),
+      },
+    );
   }
 
   function startEdit(id: string, text: string, cat: FeedbackCategory) {
@@ -242,11 +236,12 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
     setEditingId(null);
     setShowEditCatMenu(false);
   }
-  async function saveEdit(id: string) {
+  function saveEdit(id: string) {
     if (!editText.trim()) return;
-    await updateFeedback(sessionId, id, {
-      text: editText.trim(),
-      category: editCategory,
+    updateFeedback.mutate({
+      sessionId,
+      itemId: id,
+      updates: { text: editText.trim(), category: editCategory },
     });
     setEditingId(null);
   }
@@ -356,14 +351,14 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
       </div>
 
       {/* Error banner */}
-      {lastError && (
+      {shownError && (
         <div className="shrink-0 flex items-center gap-2 px-3 py-2 bg-[var(--aw-red-bright)]/10 border-b border-[var(--aw-red-bright)]/30">
           <AlertCircle className="h-3.5 w-3.5 text-[var(--aw-red-bright)] shrink-0" />
           <p className="text-[11px] text-[var(--aw-red-bright)] flex-1 truncate">
-            {lastError}
+            {shownError}
           </p>
           <button
-            onClick={clearError}
+            onClick={() => setError(null)}
             className="text-[11px] text-[var(--aw-red-bright)] hover:text-[var(--aw-diff-del-text)] shrink-0"
           >
             ✕
@@ -709,7 +704,10 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
                                         </button>
                                         <button
                                           onClick={() =>
-                                            deleteFeedback(sessionId, item.id)
+                                            deleteFeedback.mutate({
+                                              sessionId,
+                                              itemId: item.id,
+                                            })
                                           }
                                           className="p-1 rounded text-[var(--aw-text-3)] hover:text-[var(--aw-red-bright)] hover:bg-[var(--aw-red-bright)]/10 transition-colors"
                                           title="Delete"
@@ -740,7 +738,9 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
                     </span>
                     {rewoundCount > 0 && (
                       <button
-                        onClick={() => clearRewoundCycles(sessionId)}
+                        onClick={() =>
+                          deleteCycles.mutate({ sessionId, cycleId: 'rewound' })
+                        }
                         className="flex items-center gap-1 text-[10px] text-[var(--aw-text-4)] hover:text-[var(--aw-red-bright)] transition-colors px-1.5 py-0.5 rounded hover:bg-[var(--aw-red-bright)]/10"
                       >
                         <Trash2 className="h-2.5 w-2.5" />
@@ -756,14 +756,16 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
                     cycle={cycle}
                     sessionId={sessionId}
                     isLatest={cycle.id === latestActiveCycleId}
-                    isExpanded={expandedCycleId === cycle.id}
+                    isExpanded={shownExpandedCycleId === cycle.id}
                     onToggle={() =>
                       setExpandedCycleId(
-                        expandedCycleId === cycle.id ? null : cycle.id,
+                        shownExpandedCycleId === cycle.id ? null : cycle.id,
                       )
                     }
                     onRewind={() => handleRewind(cycle)}
-                    onDelete={() => deleteCycle(sessionId, cycle.id)}
+                    onDelete={() =>
+                      deleteCycles.mutate({ sessionId, cycleId: cycle.id })
+                    }
                     streamEntries={streamEntries}
                     pendingApprovals={pendingApprovals}
                     onApprove={(requestId) =>
@@ -920,775 +922,10 @@ export function FeedbackPanel({ sessionId, onClose }: FeedbackPanelProps) {
               )}
             </button>
             {hasApplying && applyingCycleId && (
-              <StopButton
-                onClick={() => stopImprovements(sessionId, applyingCycleId)}
-                stopping={isStopping}
-              />
+              <StopButton onClick={handleStop} stopping={isStopping} />
             )}
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-// ── CycleCard ──────────────────────────────────────────────────────────────────
-
-interface CycleCardProps {
-  cycle: ImprovementCycle;
-  sessionId: string;
-  isLatest: boolean;
-  isExpanded: boolean;
-  onToggle: () => void;
-  onRewind: () => void;
-  onDelete: () => void;
-  streamEntries: StreamEntry[];
-  pendingApprovals: Map<
-    string,
-    { toolName: string; toolInput: Record<string, unknown> }
-  >;
-  onApprove: (requestId: string) => void;
-  onDeny: (requestId: string) => void;
-}
-
-function CycleCard({
-  cycle,
-  sessionId,
-  isLatest,
-  isExpanded,
-  onToggle,
-  onRewind,
-  onDelete,
-  streamEntries,
-  pendingApprovals,
-  onApprove,
-  onDeny,
-}: CycleCardProps) {
-  const [showPrompt, setShowPrompt] = useState(false);
-  const s = STATUS_META[cycle.status] ?? STATUS_META.completed;
-  const canExpand = cycle.status !== 'rewound';
-  const canRewind = cycle.status === 'completed' || cycle.status === 'failed';
-
-  const date = new Date(cycle.createdAt).toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
-  // At-a-glance stats so the collapsed row is informative on its own —
-  // you shouldn't have to expand a cycle just to see whether it did anything.
-  const touchedPaths = new Set<string>();
-  for (const c of cycle.fileChanges ?? []) touchedPaths.add(c.filePath);
-  for (const e of cycle.streamEntries ?? []) {
-    if (e.kind === 'tool_use' && e.toolInput?.file_path)
-      touchedPaths.add(String(e.toolInput.file_path));
-  }
-  const totalAdd = (cycle.fileChanges ?? []).reduce(
-    (sum, c) => sum + c.additions,
-    0,
-  );
-  const totalDel = (cycle.fileChanges ?? []).reduce(
-    (sum, c) => sum + c.deletions,
-    0,
-  );
-  const durationMs = cycle.completedAt
-    ? new Date(cycle.completedAt).getTime() -
-      new Date(cycle.createdAt).getTime()
-    : null;
-
-  const hasPrompt = cycle.generatedPrompt.length > 0;
-  const hasFileChanges = !!cycle.fileChanges?.length;
-  const hasTouchedFiles = !!cycle.streamEntries?.length;
-  const hasFallbackRefs =
-    !hasFileChanges && !hasTouchedFiles && !!cycle.claudeResponse;
-
-  return (
-    <div
-      className={cn(
-        'rounded border overflow-hidden transition-colors',
-        cycle.status === 'rewound'
-          ? 'border-[var(--aw-bg-2)] bg-[var(--aw-bg-0)] opacity-50'
-          : isLatest
-            ? 'border-[var(--aw-bg-2)] bg-[var(--aw-bg-1)] ring-1 ring-[var(--aw-green)]/20'
-            : 'border-[var(--aw-bg-2)] bg-[var(--aw-bg-1)]',
-      )}
-    >
-      {/* ── Header — actions reveal on hover instead of a permanent extra row ── */}
-      <div
-        className={cn(
-          'group',
-          canExpand &&
-            'cursor-pointer hover:bg-[var(--aw-bg-2)]/30 transition-colors',
-        )}
-        onClick={canExpand ? onToggle : undefined}
-      >
-        <div className="flex items-center gap-2 px-3 pt-2">
-          <span className="text-[11px] font-bold text-[var(--aw-text-0)] shrink-0">
-            #{cycle.cycleNumber}
-          </span>
-
-          <span
-            className="text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0"
-            style={{ color: s.color, background: `${s.color}18` }}
-          >
-            {s.label}
-          </span>
-
-          {isLatest && (
-            <span
-              className="text-[9px] font-bold uppercase tracking-wider shrink-0"
-              style={{ color: 'var(--aw-green)' }}
-            >
-              Current
-            </span>
-          )}
-
-          <span className="flex-1" />
-
-          <span className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-            {canRewind && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onRewind();
-                }}
-                className="p-1 rounded text-[var(--aw-text-3)] hover:text-[var(--aw-orange)] hover:bg-[var(--aw-orange)]/10 transition-colors"
-                title="Rewind — restore conversation to before this cycle"
-              >
-                <RotateCcw className="h-3 w-3" />
-              </button>
-            )}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-              className="p-1 rounded text-[var(--aw-text-3)] hover:text-[var(--aw-red-bright)] hover:bg-[var(--aw-red-bright)]/10 transition-colors"
-              title="Delete this cycle record"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          </span>
-
-          <span className="text-[10px] text-[var(--aw-text-4)] shrink-0">
-            {date}
-          </span>
-
-          {canExpand &&
-            (isExpanded ? (
-              <ChevronDown className="h-3 w-3 text-[var(--aw-text-4)] shrink-0" />
-            ) : (
-              <ChevronRight className="h-3 w-3 text-[var(--aw-text-4)] shrink-0" />
-            ))}
-        </div>
-
-        {/* Meta strip — glanceable summary without expanding */}
-        {canExpand && (
-          <div className="flex items-center gap-3 px-3 pb-2 pt-1 text-[10px] text-[var(--aw-text-3)]">
-            <MetaChip icon={<ListChecks />}>
-              {cycle.feedbackIds.length} feedback item
-              {cycle.feedbackIds.length !== 1 ? 's' : ''}
-            </MetaChip>
-            {touchedPaths.size > 0 && (
-              <MetaChip icon={<FileCode2 />}>
-                {touchedPaths.size} file{touchedPaths.size !== 1 ? 's' : ''}
-              </MetaChip>
-            )}
-            {(totalAdd > 0 || totalDel > 0) && (
-              <span className="flex items-center gap-1.5 font-mono shrink-0">
-                {totalAdd > 0 && (
-                  <span className="text-[var(--aw-green)]">+{totalAdd}</span>
-                )}
-                {totalDel > 0 && (
-                  <span className="text-[var(--aw-red-bright)]">
-                    −{totalDel}
-                  </span>
-                )}
-              </span>
-            )}
-            {durationMs !== null && durationMs > 0 && (
-              <MetaChip icon={<Clock />}>{formatDuration(durationMs)}</MetaChip>
-            )}
-            <span className="flex-1" />
-            <MetaChip
-              icon={
-                cycle.permissionMode === 'skip' ? (
-                  <ShieldAlert />
-                ) : (
-                  <ShieldCheck />
-                )
-              }
-              color={
-                cycle.permissionMode === 'skip' ? 'var(--aw-orange)' : undefined
-              }
-            >
-              {cycle.permissionMode === 'skip'
-                ? 'Permissions skipped'
-                : 'Edit review'}
-            </MetaChip>
-          </div>
-        )}
-      </div>
-
-      {/* ── Expanded content — one consistent section shape throughout ── */}
-      {isExpanded && canExpand && (
-        <div className="border-t border-[var(--aw-bg-2)] divide-y divide-[var(--aw-bg-2)]">
-          {hasPrompt && (
-            <div>
-              <CycleSectionHeader
-                icon={<FileText />}
-                label="Generated Prompt"
-                open={showPrompt}
-                onToggle={() => setShowPrompt((v) => !v)}
-                trailing={`${cycle.generatedPrompt.length.toLocaleString()} chars`}
-              />
-              {showPrompt && (
-                <div className="px-3 pb-3 bg-[var(--aw-bg-0)]/40">
-                  <pre className="text-[10px] text-[var(--aw-text-2)] whitespace-pre-wrap max-h-40 overflow-y-auto font-mono bg-[var(--aw-bg-0)] p-2.5 rounded border border-[var(--aw-bg-2)] leading-relaxed">
-                    {cycle.generatedPrompt}
-                  </pre>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Files touched — extracted from stream entries (reads + writes) */}
-          {hasTouchedFiles && (
-            <TouchedFilesSummary
-              entries={cycle.streamEntries!}
-              sessionId={sessionId}
-            />
-          )}
-
-          {/* File changes — structured diff, the primary payload of a cycle */}
-          {hasFileChanges && (
-            <FileDiffViewer
-              changes={cycle.fileChanges!}
-              sessionId={sessionId}
-            />
-          )}
-
-          {/* Fallback: extract file references from response when no structured data */}
-          {hasFallbackRefs && (
-            <ReferencedFiles
-              sessionId={sessionId}
-              responseText={cycle.claudeResponse!}
-            />
-          )}
-
-          {/* Response — collapsible stream log (live or persisted) */}
-          <CycleResponseView
-            cycle={cycle}
-            sessionId={sessionId}
-            streamEntries={streamEntries}
-            pendingApprovals={pendingApprovals}
-            onApprove={onApprove}
-            onDeny={onDeny}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── FileRow — shared row shape for any "path + badges, expand to view" list ──
-// (Files Touched, Files Referenced). Filename is the primary label; the full
-// path is a muted, independently-truncated subtitle so long paths never blow
-// out the row's layout the way a single truncate-flex-1 span can.
-
-function FileRow({
-  path,
-  isExpanded,
-  onToggle,
-  sessionId,
-  accentColor,
-  badges,
-}: {
-  path: string;
-  isExpanded: boolean;
-  onToggle: () => void;
-  sessionId: string;
-  accentColor: string;
-  badges?: React.ReactNode;
-}) {
-  const fileName = path.split(/[/\\]/).pop() ?? path;
-
-  return (
-    <div
-      className="rounded border overflow-hidden"
-      style={{ borderColor: `${accentColor}30` }}
-    >
-      <button
-        className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-[var(--aw-bg-1)] transition-colors text-left min-w-0"
-        onClick={onToggle}
-        title={path}
-      >
-        <FileCode2
-          className="h-3 w-3 shrink-0"
-          style={{ color: accentColor }}
-        />
-        <span className="flex-1 min-w-0">
-          <span className="block text-[10px] font-medium text-[var(--aw-text-0)] truncate">
-            {fileName}
-          </span>
-          {path !== fileName && (
-            <span className="block text-[9px] font-mono text-[var(--aw-text-4)] truncate">
-              {path}
-            </span>
-          )}
-        </span>
-        <span className="flex items-center gap-1 shrink-0">{badges}</span>
-        <ChevronRight
-          className={cn(
-            'h-2.5 w-2.5 text-[var(--aw-text-4)] shrink-0 transition-transform',
-            isExpanded && 'rotate-90',
-          )}
-        />
-      </button>
-      {isExpanded && (
-        <FileContentViewer sessionId={sessionId} filePath={path} />
-      )}
-    </div>
-  );
-}
-
-// ── TouchedFilesSummary ──────────────────────────────────────────────────────
-
-function TouchedFilesSummary({
-  entries,
-  sessionId,
-}: {
-  entries: StreamEntry[];
-  sessionId: string;
-}) {
-  const [expandedFile, setExpandedFile] = useState<string | null>(null);
-
-  const files: { path: string; toolName: string; approved?: boolean }[] = [];
-  const seen = new Set<string>();
-  for (const e of entries) {
-    if (e.kind === 'tool_use' && e.toolInput?.file_path) {
-      const fp = String(e.toolInput.file_path);
-      if (!seen.has(fp)) {
-        seen.add(fp);
-        files.push({ path: fp, toolName: e.toolName ?? 'Unknown' });
-      }
-    }
-    // Approval results logged as tool_result with filePath
-    const eAny = e as unknown as Record<string, unknown>;
-    if (e.kind === 'tool_result' && eAny.filePath) {
-      const fp = String(eAny.filePath);
-      const approved = eAny.approved as boolean | undefined;
-      if (!seen.has(fp)) {
-        seen.add(fp);
-        files.push({
-          path: fp,
-          toolName: String(eAny.toolName ?? 'Edit'),
-          approved,
-        });
-      }
-    }
-  }
-
-  if (files.length === 0) return null;
-
-  return (
-    <div>
-      <div className="flex items-center gap-1.5 px-3 py-2 text-[11px] font-medium text-[var(--aw-text-1)]">
-        <FileCode2 className="h-3 w-3 text-[var(--aw-text-3)]" />
-        Files Touched
-        <span className="text-[10px] text-[var(--aw-text-4)] font-normal">
-          ({files.length})
-        </span>
-      </div>
-      <div className="space-y-1 px-3 pb-3">
-        {files.map((f) => {
-          const isWrite = f.toolName === 'Edit' || f.toolName === 'Write';
-          const color = isWrite ? 'var(--aw-orange)' : 'var(--aw-blue-light)';
-
-          return (
-            <FileRow
-              key={f.path}
-              path={f.path}
-              sessionId={sessionId}
-              accentColor={color}
-              isExpanded={expandedFile === f.path}
-              onToggle={() =>
-                setExpandedFile(expandedFile === f.path ? null : f.path)
-              }
-              badges={
-                <>
-                  <span
-                    className="text-[9px] px-1.5 py-0.5 rounded shrink-0"
-                    style={{ color, background: `${color}15` }}
-                  >
-                    {f.toolName}
-                  </span>
-                  {f.approved !== undefined && (
-                    <span
-                      className={cn(
-                        'text-[9px] px-1.5 py-0.5 rounded shrink-0',
-                        f.approved
-                          ? 'text-[var(--aw-green)] bg-[var(--aw-green)]/10'
-                          : 'text-[var(--aw-red-bright)] bg-[var(--aw-red-bright)]/10',
-                      )}
-                    >
-                      {f.approved ? 'approved' : 'denied'}
-                    </span>
-                  )}
-                </>
-              }
-            />
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── CycleResponseView (collapsible wrapper for stream log / markdown) ────────
-
-function CycleResponseView({
-  cycle,
-  sessionId,
-  streamEntries,
-  pendingApprovals,
-  onApprove,
-  onDeny,
-}: {
-  cycle: ImprovementCycle;
-  sessionId: string;
-  streamEntries: StreamEntry[];
-  pendingApprovals: Map<
-    string,
-    { toolName: string; toolInput: Record<string, unknown> }
-  >;
-  onApprove: (requestId: string) => void;
-  onDeny: (requestId: string) => void;
-}) {
-  const [showLog, setShowLog] = useState(cycle.status === 'applying');
-  const hasStreamLog =
-    (cycle.streamEntries && cycle.streamEntries.length > 0) ||
-    cycle.status === 'applying';
-  const label =
-    cycle.status === 'applying'
-      ? 'Live Stream'
-      : hasStreamLog
-        ? 'Activity Log'
-        : 'Response';
-  const entryCount =
-    cycle.status === 'applying'
-      ? streamEntries.length
-      : (cycle.streamEntries?.length ?? 0);
-
-  return (
-    <div>
-      <CycleSectionHeader
-        icon={
-          cycle.status === 'applying' ? (
-            <Loader2 className="animate-spin" />
-          ) : (
-            <MessageSquare />
-          )
-        }
-        label={label}
-        open={showLog}
-        onToggle={() => setShowLog((v) => !v)}
-        trailing={
-          entryCount > 0
-            ? `${entryCount} event${entryCount !== 1 ? 's' : ''}`
-            : undefined
-        }
-      />
-      {showLog && (
-        <div className="px-3 pb-3 bg-[var(--aw-bg-0)]/40">
-          {cycle.status === 'applying' ? (
-            <CollapsibleStreamLog
-              entries={streamEntries}
-              sessionId={sessionId}
-              pendingApprovals={pendingApprovals}
-              onApprove={onApprove}
-              onDeny={onDeny}
-              isLive
-            />
-          ) : cycle.streamEntries && cycle.streamEntries.length > 0 ? (
-            <CollapsibleStreamLog
-              entries={cycle.streamEntries}
-              sessionId={sessionId}
-            />
-          ) : cycle.claudeResponse ? (
-            <div className="max-h-[420px] overflow-y-auto pr-0.5">
-              <MarkdownRenderer content={cycle.claudeResponse} size="sm" />
-            </div>
-          ) : (
-            <p className="text-[11px] text-[var(--aw-text-4)]">
-              No response captured
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── ReferencedFiles (fallback for cycles without stream entries) ──────────────
-
-function extractFilePathsFromText(text: string): string[] {
-  const paths = new Set<string>();
-  // Match file paths with extensions (e.g., src/foo/bar.ts, .claude/skills/agent.md)
-  const fileRegex =
-    /(?:^|\s|`|"|\()([a-zA-Z0-9_./-]+\/[a-zA-Z0-9_.-]+\.[a-zA-Z]{1,10})(?:\s|`|"|,|\)|$)/gm;
-  let m;
-  while ((m = fileRegex.exec(text)) !== null) {
-    const fp = m[1].trim();
-    // Filter out URLs and very short matches
-    if (!fp.includes('://') && fp.length > 3 && !fp.startsWith('http')) {
-      paths.add(fp);
-    }
-  }
-  return Array.from(paths);
-}
-
-function ReferencedFiles({
-  sessionId,
-  responseText,
-}: {
-  sessionId: string;
-  responseText: string;
-}) {
-  const [expandedFile, setExpandedFile] = useState<string | null>(null);
-  const filePaths = extractFilePathsFromText(responseText);
-
-  if (filePaths.length === 0) return null;
-
-  return (
-    <div>
-      <div className="flex items-center gap-1.5 px-3 py-2 text-[11px] font-medium text-[var(--aw-text-1)]">
-        <FileCode2 className="h-3 w-3 text-[var(--aw-text-3)]" />
-        Files Referenced
-        <span className="text-[10px] text-[var(--aw-text-4)] font-normal">
-          ({filePaths.length})
-        </span>
-      </div>
-      <div className="space-y-1 px-3 pb-3">
-        {filePaths.map((fp) => (
-          <FileRow
-            key={fp}
-            path={fp}
-            sessionId={sessionId}
-            accentColor="var(--aw-blue-light)"
-            isExpanded={expandedFile === fp}
-            onToggle={() => setExpandedFile(expandedFile === fp ? null : fp)}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// ── FileDiffViewer ─────────────────────────────────────────────────────────────
-
-function detectLang(filePath: string): string {
-  const ext = filePath.split('.').pop()?.toLowerCase() ?? '';
-  const map: Record<string, string> = {
-    ts: 'ts',
-    tsx: 'tsx',
-    js: 'js',
-    jsx: 'jsx',
-    py: 'py',
-    go: 'go',
-    rs: 'rs',
-    rb: 'rb',
-    md: 'md',
-    mdx: 'md',
-    json: 'json',
-    yaml: 'yaml',
-    yml: 'yaml',
-    toml: 'toml',
-    css: 'css',
-    scss: 'scss',
-    html: 'html',
-    sh: 'sh',
-  };
-  return map[ext] || ext || 'txt';
-}
-
-function FileDiffViewer({
-  changes,
-  sessionId,
-}: {
-  changes: FileChange[];
-  sessionId: string;
-}) {
-  const [expandedFiles, setExpandedFiles] = useState<Set<string>>(new Set());
-  const [fileViewMode, setFileViewMode] = useState<
-    Record<string, 'diff' | 'file'>
-  >({});
-
-  const totalAdd = changes.reduce((s, c) => s + c.additions, 0);
-  const totalDel = changes.reduce((s, c) => s + c.deletions, 0);
-
-  const toggle = (fp: string) =>
-    setExpandedFiles((prev) => {
-      const next = new Set(prev);
-      next.has(fp) ? next.delete(fp) : next.add(fp);
-      return next;
-    });
-
-  return (
-    <div>
-      {/* Section header */}
-      <div className="flex items-center gap-1.5 px-3 py-2 text-[11px] font-medium text-[var(--aw-text-1)]">
-        <FileCode2 className="h-3 w-3 text-[var(--aw-text-3)]" />
-        Files Changed
-        <span className="text-[10px] text-[var(--aw-text-4)] font-normal">
-          ({changes.length})
-        </span>
-        <span className="ml-auto flex items-center gap-1.5 text-[10px] font-mono">
-          {totalAdd > 0 && (
-            <span className="text-[var(--aw-green)]">+{totalAdd}</span>
-          )}
-          {totalDel > 0 && (
-            <span className="text-[var(--aw-red-bright)]">−{totalDel}</span>
-          )}
-        </span>
-      </div>
-
-      {/* Per-file rows */}
-      <div className="mx-3 mb-3 rounded border border-[var(--aw-bg-2)] divide-y divide-[var(--aw-bg-2)] overflow-hidden">
-        {changes.map((fc) => {
-          const isExpanded = expandedFiles.has(fc.filePath);
-          const fileName = fc.filePath.split(/[/\\]/).pop() ?? fc.filePath;
-          const lang = detectLang(fc.filePath);
-          const typeColor =
-            fc.type === 'create'
-              ? 'var(--aw-green)'
-              : fc.type === 'delete'
-                ? 'var(--aw-red-bright)'
-                : 'var(--aw-orange)';
-          const typeBg =
-            fc.type === 'create'
-              ? 'var(--aw-green)'
-              : fc.type === 'delete'
-                ? 'var(--aw-red-bright)'
-                : 'var(--aw-orange)';
-          const typeLabel =
-            fc.type === 'create'
-              ? '+ Create'
-              : fc.type === 'delete'
-                ? '✕ Delete'
-                : '✎ Modify';
-
-          return (
-            <div key={fc.filePath}>
-              {/* File header row */}
-              <button
-                onClick={() => toggle(fc.filePath)}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 hover:bg-[var(--aw-bg-1)] transition-colors text-left min-w-0"
-              >
-                {isExpanded ? (
-                  <ChevronDown className="h-2.5 w-2.5 text-[var(--aw-text-4)] shrink-0" />
-                ) : (
-                  <ChevronRight className="h-2.5 w-2.5 text-[var(--aw-text-4)] shrink-0" />
-                )}
-
-                {/* Type badge */}
-                <span
-                  className="shrink-0 text-[9px] font-bold px-1 py-0.5 rounded border"
-                  style={{
-                    color: typeColor,
-                    borderColor: `${typeBg}40`,
-                    backgroundColor: `${typeBg}12`,
-                  }}
-                >
-                  {typeLabel}
-                </span>
-
-                {/* File name + path subtitle */}
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[11px] font-semibold text-[var(--aw-text-0)] truncate">
-                    {fileName}
-                  </span>
-                  {!isExpanded && fc.filePath !== fileName && (
-                    <span
-                      className="block text-[9px] font-mono text-[var(--aw-text-4)] truncate"
-                      title={fc.filePath}
-                    >
-                      {fc.filePath}
-                    </span>
-                  )}
-                </span>
-                <span className="text-[9px] text-[var(--aw-text-4)] font-mono shrink-0">
-                  {lang}
-                </span>
-
-                {/* +/- stats */}
-                <span className="shrink-0 flex items-center gap-1.5 font-mono text-[10px]">
-                  {fc.additions > 0 && (
-                    <span className="text-[var(--aw-green)]">
-                      +{fc.additions}
-                    </span>
-                  )}
-                  {fc.deletions > 0 && (
-                    <span className="text-[var(--aw-red-bright)]">
-                      −{fc.deletions}
-                    </span>
-                  )}
-                </span>
-              </button>
-
-              {/* Expanded: diff or file view */}
-              {isExpanded &&
-                (() => {
-                  const mode = fileViewMode[fc.filePath] ?? 'diff';
-                  return (
-                    <div className="border-t border-[var(--aw-bg-2)]">
-                      <div className="flex items-center gap-1.5 px-3 py-1 bg-[var(--aw-bg-4)] border-b border-[var(--aw-bg-2)] min-w-0">
-                        <span
-                          className="text-[9px] font-mono text-[var(--aw-text-4)] truncate flex-1 min-w-0"
-                          title={fc.filePath}
-                        >
-                          {fc.filePath}
-                        </span>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setFileViewMode((prev) => ({
-                              ...prev,
-                              [fc.filePath]: mode === 'diff' ? 'file' : 'diff',
-                            }));
-                          }}
-                          className={cn(
-                            'text-[9px] flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors',
-                            mode === 'file'
-                              ? 'text-[var(--aw-blue)] bg-[var(--aw-blue)]/10'
-                              : 'text-[var(--aw-text-4)] hover:text-[var(--aw-text-2)]',
-                          )}
-                        >
-                          <FileCode2 className="h-2.5 w-2.5" />{' '}
-                          {mode === 'file' ? 'Diff' : 'View File'}
-                        </button>
-                      </div>
-                      {mode === 'diff' ? (
-                        fc.diff ? (
-                          <DiffLines diff={fc.diff} />
-                        ) : (
-                          <p className="px-3 py-2 text-[10px] text-[var(--aw-text-4)]">
-                            No diff available
-                          </p>
-                        )
-                      ) : (
-                        <FileContentViewer
-                          sessionId={sessionId}
-                          filePath={fc.filePath}
-                        />
-                      )}
-                    </div>
-                  );
-                })()}
-            </div>
-          );
-        })}
       </div>
     </div>
   );

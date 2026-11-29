@@ -1,5 +1,6 @@
 'use client';
 
+import type { AddFeedback } from '../types/add-feedback';
 import { useState } from 'react';
 import {
   Sparkles,
@@ -41,6 +42,7 @@ export function CycleCard({
   onDelete,
   liveStreamEntries,
   isLive,
+  onAddFeedback,
 }: {
   cycle: ExecutionAnalysisCycle;
   sessionId: string;
@@ -49,6 +51,7 @@ export function CycleCard({
   onDelete: () => void;
   liveStreamEntries: import('@/types/feedback').StreamEntry[];
   isLive: boolean;
+  onAddFeedback: AddFeedback;
 }) {
   const [copied, setCopied] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
@@ -319,6 +322,7 @@ export function CycleCard({
                     key={i}
                     rec={rec}
                     sessionId={sessionId}
+                    onAddFeedback={onAddFeedback}
                   />
                 ))}
               </div>
@@ -340,6 +344,7 @@ export function CycleCard({
                     key={i}
                     finding={finding}
                     sessionId={sessionId}
+                    onAddFeedback={onAddFeedback}
                   />
                 ))}
               </div>
@@ -361,6 +366,7 @@ export function CycleCard({
                     key={i}
                     opp={opp}
                     sessionId={sessionId}
+                    onAddFeedback={onAddFeedback}
                   />
                 ))}
               </div>

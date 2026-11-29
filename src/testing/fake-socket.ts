@@ -4,6 +4,8 @@
 
 export class FakeSocket {
   static instances: FakeSocket[] = [];
+  /** Messages the app sent to the server, parsed. */
+  static sent: unknown[] = [];
   static readonly OPEN = 1;
   readyState = FakeSocket.OPEN;
   onmessage: ((event: { data: string }) => void) | null = null;
@@ -14,7 +16,9 @@ export class FakeSocket {
     FakeSocket.instances.push(this);
   }
 
-  send() {}
+  send(data: string) {
+    FakeSocket.sent.push(JSON.parse(data));
+  }
   close() {}
 
   /** Delivers an event to every open socket, as the server's broadcast does. */
@@ -26,5 +30,6 @@ export class FakeSocket {
 
   static reset() {
     FakeSocket.instances = [];
+    FakeSocket.sent = [];
   }
 }

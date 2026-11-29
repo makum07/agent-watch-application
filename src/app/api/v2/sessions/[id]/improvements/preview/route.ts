@@ -3,7 +3,7 @@ import { getDatabase } from '@/lib/db/database';
 import {
   generateImprovementPrompt,
   type FeedbackItem,
-} from '@/lib/services/improvement-prompt';
+} from '@/features/feedback/server/improvement-prompt';
 
 export async function GET(
   req: NextRequest,

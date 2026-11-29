@@ -8,6 +8,7 @@ import { useAnalysisRunStore } from '../stores/analysis-run-store';
 import { ExecutionAnalysis } from './execution-analysis';
 
 const initialRunState = useAnalysisRunStore.getState();
+const addFeedback = vi.fn(async () => true);
 
 beforeEach(() => {
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -26,7 +27,9 @@ function pushEvent(event: Record<string, unknown>) {
 
 describe('execution analysis panel', () => {
   it('runs an analysis, streams its progress, and reloads the cycle when it completes', async () => {
-    const { user } = renderApp(<ExecutionAnalysis sessionId="s1" />);
+    const { user } = renderApp(
+      <ExecutionAnalysis sessionId="s1" onAddFeedback={addFeedback} />,
+    );
 
     await user.click(
       await screen.findByRole('button', { name: /Run AI Analysis/ }),
@@ -80,7 +83,9 @@ describe('execution analysis panel', () => {
   });
 
   it('shows the failure message when a run fails', async () => {
-    const { user } = renderApp(<ExecutionAnalysis sessionId="s1" />);
+    const { user } = renderApp(
+      <ExecutionAnalysis sessionId="s1" onAddFeedback={addFeedback} />,
+    );
     await user.click(
       await screen.findByRole('button', { name: /Run AI Analysis/ }),
     );
@@ -102,7 +107,9 @@ describe('execution analysis panel', () => {
   });
 
   it('previews the prompt and runs an edited version of it', async () => {
-    const { user } = renderApp(<ExecutionAnalysis sessionId="s1" />);
+    const { user } = renderApp(
+      <ExecutionAnalysis sessionId="s1" onAddFeedback={addFeedback} />,
+    );
 
     await user.click(
       await screen.findByRole('button', { name: /Preview Prompt/ }),
@@ -123,7 +130,9 @@ describe('execution analysis panel', () => {
   });
 
   it('stops a running analysis and deletes a finished cycle', async () => {
-    const { user } = renderApp(<ExecutionAnalysis sessionId="s1" />);
+    const { user } = renderApp(
+      <ExecutionAnalysis sessionId="s1" onAddFeedback={addFeedback} />,
+    );
     await user.click(
       await screen.findByRole('button', { name: /Run AI Analysis/ }),
     );

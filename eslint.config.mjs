@@ -23,7 +23,6 @@ const serverOnlyModules = [
 
 // Feature folders that predate src/features/; they count as features for the boundary rules.
 const legacyFeatureFolders = [
-  './src/components/session',
   './src/components/skills',
   './src/components/workspace',
 ];
@@ -95,6 +94,7 @@ const eslintConfig = defineConfig([
               'agents',
               'session-analytics',
               'execution-analysis',
+              'feedback',
             ].map((feature) => ({
               target: './src/features/' + feature,
               from: ['./src/features', ...legacyFeatureFolders],

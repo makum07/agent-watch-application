@@ -1,5 +1,6 @@
 'use client';
 
+import type { AddFeedback } from '../types/add-feedback';
 import { useState } from 'react';
 import {
   ChevronRight,
@@ -8,7 +9,6 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useFeedbackStore } from '@/store/feedback-store';
 import { useSessionStore } from '@/store/session-store';
 import { Field, CalloutField } from '@/components/shared/cycle-section';
 import { resolveAgentById } from '@/lib/agent-display';
@@ -19,11 +19,12 @@ import { humanizeLabel, CONFIDENCE_COLOR } from '../utils/analysis-labels';
 export function EnhancementOpportunityCard({
   opp,
   sessionId,
+  onAddFeedback,
 }: {
   opp: ExecutionEnhancementOpportunity;
   sessionId: string;
+  onAddFeedback: AddFeedback;
 }) {
-  const addFeedback = useFeedbackStore((s) => s.addFeedback);
   const { agentMap } = useSessionStore();
   const [expanded, setExpanded] = useState(false);
   const [feedbackState, setFeedbackState] = useState<
@@ -46,7 +47,7 @@ export function EnhancementOpportunityCard({
   const handleAddFeedback = async () => {
     if (!opp.agentId || !opp.feedbackText || feedbackState !== 'idle') return;
     setFeedbackState('adding');
-    const created = await addFeedback({
+    const created = await onAddFeedback({
       sessionId,
       agentId: targetAgent?.id ?? opp.agentId,
       agentName: targetAgentName,
