@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { Plus, X, CheckCircle2, AlertCircle } from 'lucide-react';
-import * as sourcesApi from '../api/sources';
-import type { SourceStatus } from '../types/source-status';
+import { createSourceInputSchema, useCreateSource, type CreateSourceInput } from '../api/create-source';
+import { useDeleteSource } from '../api/delete-source';
+import { useSources } from '../api/get-sources';
 import { writeActiveSourceCookie } from '../utils/active-source-cookie';
 
 function readSourceCookie(): string | undefined {
@@ -13,68 +16,47 @@ function readSourceCookie(): string | undefined {
 }
 
 export function SourcePathsSettings({ onClose }: { onClose?: () => void }) {
-  const [sources, setSources] = useState<SourceStatus[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [newLabel, setNewLabel] = useState('');
-  const [newPath, setNewPath] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const sourcesQuery = useSources();
+  const sources = sourcesQuery.data ?? [];
   const router = useRouter();
 
-  function load() {
-    return sourcesApi.fetchSources()
-      .then(list => {
-        setSources(list);
-        // Prefill the add-source path with the default/first source's path so
-        // the user only has to tweak it (e.g. swap in a WSL UNC prefix) rather
-        // than type a full path from scratch.
-        setNewPath(prev => prev || list[0]?.path || '');
-        setLoaded(true);
-      })
-      .catch(() => setLoaded(true));
-  }
+  const form = useForm<CreateSourceInput>({
+    resolver: zodResolver(createSourceInputSchema),
+    defaultValues: { label: '', path: '' },
+  });
+  const [newLabel, newPath] = useWatch({ control: form.control, name: ['label', 'path'] });
 
-  useEffect(() => { load(); }, []);
+  // Prefill the add-source path with the default/first source's path so
+  // the user only has to tweak it (e.g. swap in a WSL UNC prefix) rather
+  // than type a full path from scratch.
+  const firstPath = sources[0]?.path;
+  useEffect(() => {
+    if (firstPath && !form.getValues('path')) form.setValue('path', firstPath);
+  }, [firstPath, form]);
 
-  async function addSource() {
-    if (!newLabel.trim() || !newPath.trim()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const list = await sourcesApi.addSource(newLabel, newPath);
-      setSources(list);
-      setNewLabel('');
-      setNewPath(list[0]?.path ?? '');
-      window.dispatchEvent(new CustomEvent('aw-sources-changed'));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  }
+  const createSource = useCreateSource({
+    mutationConfig: {
+      onSuccess: (list) => form.reset({ label: '', path: list[0]?.path ?? '' }),
+    },
+  });
 
-  async function removeSource(id: string) {
-    const wasActive = readSourceCookie() === id;
-    let list: SourceStatus[];
-    try {
-      list = await sourcesApi.removeSource(id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-    setSources(list);
-    window.dispatchEvent(new CustomEvent('aw-sources-changed'));
-    if (wasActive) {
-      const fallbackId = list[0]?.id;
-      if (fallbackId) {
-        writeActiveSourceCookie(fallbackId);
-        window.dispatchEvent(new CustomEvent('aw-source-changed', { detail: fallbackId }));
-      }
-      router.refresh();
-    }
-  }
+  const deleteSource = useDeleteSource({
+    mutationConfig: {
+      onSuccess: (list, { sourceId }) => {
+        if (readSourceCookie() !== sourceId) return;
+        const fallbackId = list[0]?.id;
+        if (fallbackId) {
+          writeActiveSourceCookie(fallbackId);
+          window.dispatchEvent(new CustomEvent('aw-source-changed', { detail: fallbackId }));
+        }
+        router.refresh();
+      },
+    },
+  });
 
-  if (!loaded) return null;
+  const error = createSource.error ?? deleteSource.error;
+
+  if (sourcesQuery.isPending) return null;
 
   return (
     <div className="border border-[var(--aw-bg-3)] rounded-lg p-4 bg-[var(--aw-bg-1)] space-y-3">
@@ -115,7 +97,7 @@ export function SourcePathsSettings({ onClose }: { onClose?: () => void }) {
             )}
             {s.removable && (
               <button
-                onClick={() => removeSource(s.id)}
+                onClick={() => deleteSource.mutate({ sourceId: s.id })}
                 title="Remove source"
                 className="p-1 rounded hover:bg-[var(--aw-bg-2)] text-[var(--aw-text-2)] hover:text-[var(--aw-red-bright)] transition-colors shrink-0"
               >
@@ -126,36 +108,39 @@ export function SourcePathsSettings({ onClose }: { onClose?: () => void }) {
         ))}
       </div>
 
-      <div className="flex items-end gap-2 pt-1">
+      <form
+        onSubmit={form.handleSubmit((data) => createSource.mutate({ data }))}
+        className="flex items-end gap-2 pt-1"
+      >
         <div className="w-40">
-          <label className="text-[10px] text-[var(--aw-text-2)] block mb-1">Label</label>
+          <label htmlFor="source-label" className="text-[10px] text-[var(--aw-text-2)] block mb-1">Label</label>
           <input
-            value={newLabel}
-            onChange={e => setNewLabel(e.target.value)}
+            id="source-label"
+            {...form.register('label')}
             placeholder="WSL Ubuntu"
             className="w-full px-2 py-1.5 text-xs rounded border border-[var(--aw-bg-3)] bg-[var(--aw-bg-0)] text-[var(--aw-text-0)] focus:outline-none focus:ring-1 focus:ring-[var(--aw-blue)]"
           />
         </div>
         <div className="flex-1">
-          <label className="text-[10px] text-[var(--aw-text-2)] block mb-1">Path to `.claude` folder</label>
+          <label htmlFor="source-path" className="text-[10px] text-[var(--aw-text-2)] block mb-1">Path to `.claude` folder</label>
           <input
-            value={newPath}
-            onChange={e => setNewPath(e.target.value)}
+            id="source-path"
+            {...form.register('path')}
             placeholder="//wsl.localhost/Ubuntu-24.04/home/you/.claude"
             className="w-full px-2 py-1.5 text-xs font-mono rounded border border-[var(--aw-bg-3)] bg-[var(--aw-bg-0)] text-[var(--aw-text-0)] focus:outline-none focus:ring-1 focus:ring-[var(--aw-blue)]"
           />
         </div>
         <button
-          onClick={addSource}
-          disabled={saving || !newLabel.trim() || !newPath.trim()}
+          type="submit"
+          disabled={createSource.isPending || !newLabel?.trim() || !newPath?.trim()}
           className="flex items-center gap-1 text-xs px-3 py-1.5 rounded bg-[var(--aw-blue)] hover:opacity-90 text-white transition-opacity disabled:opacity-50 shrink-0"
         >
           <Plus className="h-3.5 w-3.5" />
           Add
         </button>
-      </div>
+      </form>
 
-      {error && <p className="text-[11px] text-[var(--aw-red-bright)]">{error}</p>}
+      {error && <p className="text-[11px] text-[var(--aw-red-bright)]">{error.message}</p>}
     </div>
   );
 }

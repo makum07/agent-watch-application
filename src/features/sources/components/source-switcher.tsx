@@ -1,26 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import * as sourcesApi from '../api/sources';
-import type { SourceStatus } from '../types/source-status';
+import { useSources } from '../api/get-sources';
 import { writeActiveSourceCookie } from '../utils/active-source-cookie';
 
 export function SourceSwitcher({ initialSourceId }: { initialSourceId: string }) {
   const [activeId, setActiveId] = useState(initialSourceId);
-  const [sources, setSources] = useState<SourceStatus[]>([]);
+  const { data: sources = [] } = useSources();
   const router = useRouter();
-
-  useEffect(() => {
-    const load = () => {
-      sourcesApi.fetchSources()
-        .then(setSources)
-        .catch(() => {});
-    };
-    load();
-    window.addEventListener('aw-sources-changed', load);
-    return () => window.removeEventListener('aw-sources-changed', load);
-  }, []);
 
   if (sources.length <= 1) return null;
 
