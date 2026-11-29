@@ -7,15 +7,6 @@ export async function fetchAgentArtifacts(sessionId: string, agentId: string): P
   return d.artifacts ?? [];
 }
 
-export type FileContentResult = { ok: true; content: string } | { ok: false; error: string };
-
-/** Reads a file the session touched; a server error comes back as `{ ok: false }`, a network error rejects. */
-export async function fetchSessionFile(sessionId: string, filePath: string): Promise<FileContentResult> {
-  const r = await fetch(`/api/v2/sessions/${sessionId}/file?path=${encodeURIComponent(filePath)}`);
-  const d = await r.json();
-  return r.ok ? { ok: true, content: d.content } : { ok: false, error: d.error || `HTTP ${r.status}` };
-}
-
 /** Resolves to null when the server returns no graph. */
 export async function fetchContextGraph(sessionId: string): Promise<Record<string, AgentContextEntry> | null> {
   const data = await fetch(`/api/v2/sessions/${sessionId}/context-graph`).then(r => r.json());

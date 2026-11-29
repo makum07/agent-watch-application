@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { cn, formatDuration, formatCost, formatTokens } from '@/lib/utils';
 import type { AgentFacts, ToolTimelineEntry } from '@/types/analytics';
+import * as analyticsApi from '../api/session-analytics';
 
 interface AgentExecutionCardProps {
   agent: AgentFacts;
@@ -32,8 +33,7 @@ export function AgentExecutionCard({ agent, sessionId, onAgentClick }: AgentExec
   useEffect(() => {
     if (!expanded || toolTimeline !== null || timelineLoading) return;
     setTimelineLoading(true);
-    fetch(`/api/v2/sessions/${sessionId}/agents/${agent.agentId}/tool-timeline`)
-      .then(r => r.ok ? r.json() : [])
+    analyticsApi.fetchToolTimeline(sessionId, agent.agentId)
       .then(data => setToolTimeline(data))
       .catch(() => setToolTimeline([]))
       .finally(() => setTimelineLoading(false));

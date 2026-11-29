@@ -11,8 +11,8 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { formatTokens, formatDuration, formatCost, cn } from '@/lib/utils';
 import { getAgentDisplay } from '@/lib/agent-display';
-import { AgentExecutionCard } from '@/components/session/agent-execution-card';
-import { ExecutionAnalysis } from '@/components/session/execution-analysis';
+import { AgentExecutionCard } from './agent-execution-card';
+import * as analyticsApi from '../api/session-analytics';
 import type { ExecutionFacts } from '@/types/analytics';
 import type { PaneTab, LayoutNode } from '@/types/workspace';
 
@@ -20,9 +20,11 @@ interface AnalyticsDashboardProps {
   sessionId: string;
   paneId?: string;
   isSingleTab?: boolean;
+  /** The execution analysis panel, rendered by the workspace (a separate feature). */
+  executionAnalysis?: React.ReactNode;
 }
 
-export function AnalyticsDashboard({ sessionId, paneId }: AnalyticsDashboardProps) {
+export function AnalyticsDashboard({ sessionId, paneId, executionAnalysis }: AnalyticsDashboardProps) {
   const [facts, setFacts] = useState<ExecutionFacts | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -31,11 +33,7 @@ export function AnalyticsDashboard({ sessionId, paneId }: AnalyticsDashboardProp
   useEffect(() => {
     setLoading(true);
     setError(null);
-    fetch(`/api/v2/sessions/${sessionId}/analytics`)
-      .then(r => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.json();
-      })
+    analyticsApi.fetchSessionAnalytics(sessionId)
       .then(data => setFacts(data))
       .catch(err => setError(String(err)))
       .finally(() => setLoading(false));
@@ -252,7 +250,7 @@ export function AnalyticsDashboard({ sessionId, paneId }: AnalyticsDashboardProp
         <section id="analytics-ai">
           <SectionHeader title="AI Analysis" icon={<Sparkles className="h-4 w-4" />} />
 
-          <ExecutionAnalysis sessionId={sessionId} />
+          {executionAnalysis}
         </section>
 
         {/* ── Export ──────────────────────────────────────────── */}

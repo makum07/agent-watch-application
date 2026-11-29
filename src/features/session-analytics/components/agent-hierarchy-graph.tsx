@@ -9,6 +9,7 @@ import { formatTokens, formatDuration, cn } from '@/lib/utils';
 import { ZoomIn, ZoomOut, RotateCcw, GitFork, X } from 'lucide-react';
 import type { Agent } from '@/types/session';
 import type { PaneTab, LayoutNode } from '@/types/workspace';
+import * as analyticsApi from '../api/session-analytics';
 
 const NODE_W = 148;
 const NODE_H = 44;
@@ -115,12 +116,11 @@ export function AgentHierarchyGraph({ sessionId, paneId, isSingleTab, showWorkfl
   // Load workflow phases when toggled on
   useEffect(() => {
     if (!showPhases || phasesLoaded) return;
-    fetch(`/api/v2/sessions/${sessionId}/workflow`)
-      .then(r => r.json())
-      .then(data => {
+    analyticsApi.fetchWorkflows(sessionId)
+      .then(workflows => {
         const phases: WorkflowPhaseData[] = [];
         let colorIdx = 0;
-        for (const wf of data.workflows ?? []) {
+        for (const wf of workflows) {
           for (const phase of wf.phases ?? []) {
             phases.push({
               title: phase.title,

@@ -12,17 +12,11 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay } from '@/lib/agent-display';
 import { InlineMarkdown } from '@/components/shared/inline-markdown';
+import * as analyticsApi from '../api/session-analytics';
+import type { SessionArtifactRow } from '../types/session-artifact';
+import { fetchSessionFile } from '@/lib/session-file-client';
 
-interface ArtifactRow {
-  id: string;
-  file_path: string;
-  tool_name: string;
-  type: string;
-  timestamp: number | null;
-  content_size: number;
-  agent_id: string;
-  content_preview: string | null;
-}
+type ArtifactRow = SessionArtifactRow;
 
 interface FileEntry {
   filePath: string;
@@ -74,9 +68,8 @@ export function SessionArtifactsPane({ sessionId, paneId, isSingleTab }: Session
 
   useEffect(() => {
     setIsLoading(true);
-    fetch(`/api/v2/sessions/${sessionId}/artifacts`)
-      .then(r => r.json())
-      .then(d => setArtifacts(d.artifacts ?? []))
+    analyticsApi.fetchSessionArtifacts(sessionId)
+      .then(setArtifacts)
       .catch(() => setArtifacts([]))
       .finally(() => setIsLoading(false));
   }, [sessionId, refreshToken]);
@@ -386,19 +379,18 @@ function FileViewer({ sessionId, paneId, filePath, lang, contentPreview }: { ses
     setContent(null);
     setError(null);
     setIsPreviewOnly(false);
-    fetch(`/api/v2/sessions/${sessionId}/file?path=${encodeURIComponent(filePath)}`)
-      .then(async r => {
-        const d = await r.json();
+    fetchSessionFile(sessionId, filePath)
+      .then(r => {
         if (!r.ok) {
           // Fall back to stored content preview from JSONL
           if (contentPreview) {
             setContent(contentPreview);
             setIsPreviewOnly(true);
           } else {
-            setError(d.error || `HTTP ${r.status}`);
+            setError(r.error);
           }
         } else {
-          setContent(d.content);
+          setContent(r.content);
         }
       })
       .catch(() => {

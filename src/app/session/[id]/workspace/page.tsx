@@ -6,7 +6,7 @@ import { useSession } from '@/hooks/use-session';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { useWorkspacePersistence } from '@/hooks/use-workspace-persistence';
 import { useFeedbackStore } from '@/store/feedback-store';
-import { AgentSidebar } from '@/components/session/agent-sidebar';
+import { AgentSidebar } from '@/features/session-analytics/components/agent-sidebar';
 import { WorkspaceShell } from '@/components/workspace/workspace-shell';
 import { FeedbackPanel } from '@/components/session/feedback-panel';
 import { SessionPinToggle } from '@/features/sessions/components/session-pin-toggle';

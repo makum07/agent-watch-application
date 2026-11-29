@@ -9,6 +9,7 @@ import { findOtherPane, getFirstPaneId } from '@/lib/workspace-utils';
 import { cn } from '@/lib/utils';
 import type { SearchResult } from '@/types/session';
 import type { PaneTab } from '@/types/workspace';
+import * as analyticsApi from '../api/session-analytics';
 
 interface CrossAgentSearchProps {
   sessionId: string;
@@ -72,16 +73,10 @@ export function CrossAgentSearch({ sessionId, paneId, isSingleTab }: CrossAgentS
     setIsLoading(true);
     setError(null);
 
-    const params = new URLSearchParams({ q: debouncedQuery, limit: '100' });
-    selectedRoles.forEach(r => params.append('roles', r));
-    selectedAgentTypes.forEach(t => params.append('agentTypes', t));
-
-    fetch(`/api/v2/sessions/${sessionId}/search?${params}`)
-      .then(r => r.json())
+    analyticsApi.searchSessionMessages(sessionId, debouncedQuery, { roles: selectedRoles, agentTypes: selectedAgentTypes })
       .then(data => {
-        if (data.error) throw new Error(data.error);
-        setResults(data.results ?? []);
-        setTotal(data.total ?? 0);
+        setResults(data.results);
+        setTotal(data.total);
       })
       .catch(e => setError(e.message))
       .finally(() => setIsLoading(false));

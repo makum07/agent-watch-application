@@ -9,6 +9,7 @@ import { formatDuration, formatTokens, cn } from '@/lib/utils';
 import { ZoomIn, ZoomOut, X, RotateCcw, Activity, Layers, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import type { Agent } from '@/types/session';
 import type { PaneTab, LayoutNode } from '@/types/workspace';
+import * as analyticsApi from '../api/session-analytics';
 
 const LABEL_WIDTH = 168;
 const ROW_HEIGHT = 32;
@@ -121,9 +122,8 @@ export function ExecutionTimeline({ sessionId, paneId, isSingleTab }: ExecutionT
   // Fetch artifact markers lazily (only when markers are enabled)
   useEffect(() => {
     if (!showMarkers || markersLoaded) return;
-    fetch(`/api/v2/sessions/${sessionId}/artifacts`)
-      .then(r => r.json())
-      .then(d => { setArtifacts(d.artifacts ?? []); setMarkersLoaded(true); })
+    analyticsApi.fetchSessionArtifacts(sessionId)
+      .then(rows => { setArtifacts(rows); setMarkersLoaded(true); })
       .catch(() => setMarkersLoaded(true));
   }, [sessionId, showMarkers, markersLoaded]);
 

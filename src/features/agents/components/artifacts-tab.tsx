@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { useWorkspaceStore } from '@/store/workspace-store';
 import { InlineMarkdown } from '@/components/shared/inline-markdown';
 import * as agentsApi from '../api/agents';
+import { fetchSessionFile } from '@/lib/session-file-client';
 import type { ArtifactRow } from '../types/agent-artifact';
 
 interface ArtifactsTabProps {
@@ -177,7 +178,7 @@ function FileViewer({ sessionId, paneId, filePath, lang }: { sessionId: string; 
 
   useEffect(() => {
     setState({ content: null, error: null, loading: true });
-    agentsApi.fetchSessionFile(sessionId, filePath)
+    fetchSessionFile(sessionId, filePath)
       .then(r => {
         if (!r.ok) setState({ content: null, error: r.error, loading: false });
         else setState({ content: r.content, error: null, loading: false });

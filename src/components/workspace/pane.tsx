@@ -8,6 +8,7 @@ import { useWorkspaceStore } from '@/store/workspace-store';
 import { useSessionStore } from '@/store/session-store';
 import { getAgentDisplay, getStatusDisplay } from '@/lib/agent-display';
 import type { PaneTab } from '@/types/workspace';
+import { ExecutionAnalysis } from '@/components/session/execution-analysis';
 
 interface PaneProps {
   paneId: string;
@@ -232,19 +233,19 @@ function renderTabContent(tab: PaneTab, sessionId: string, paneId: string, isSin
   }
   // Execution timeline
   if (tab.type === 'timeline') {
-    const { ExecutionTimeline } = require('@/components/session/execution-timeline');
+    const { ExecutionTimeline } = require('@/features/session-analytics/components/execution-timeline');
     return <ExecutionTimeline sessionId={sessionId} paneId={paneId} isSingleTab={isSingleTab} />;
   }
 
   // Agent hierarchy graph
   if (tab.type === 'graph') {
-    const { AgentHierarchyGraph } = require('@/components/session/agent-hierarchy-graph');
+    const { AgentHierarchyGraph } = require('@/features/session-analytics/components/agent-hierarchy-graph');
     return <AgentHierarchyGraph sessionId={sessionId} paneId={paneId} isSingleTab={isSingleTab} />;
   }
 
   // Session-wide artifact explorer
   if (tab.type === 'artifacts') {
-    const { SessionArtifactsPane } = require('@/components/session/session-artifacts-pane');
+    const { SessionArtifactsPane } = require('@/features/session-analytics/components/session-artifacts-pane');
     return <SessionArtifactsPane sessionId={sessionId} paneId={paneId} isSingleTab={isSingleTab} />;
   }
 
@@ -256,13 +257,13 @@ function renderTabContent(tab: PaneTab, sessionId: string, paneId: string, isSin
 
   // Cross-agent search
   if (tab.type === 'search') {
-    const { CrossAgentSearch } = require('@/components/session/cross-agent-search');
+    const { CrossAgentSearch } = require('@/features/session-analytics/components/cross-agent-search');
     return <CrossAgentSearch sessionId={sessionId} paneId={paneId} isSingleTab={isSingleTab} />;
   }
 
   // Context flow view
   if (tab.type === 'context-flow') {
-    const { ContextFlow } = require('@/components/session/context-flow');
+    const { ContextFlow } = require('@/features/session-analytics/components/context-flow');
     return <ContextFlow sessionId={sessionId} paneId={paneId} isSingleTab={isSingleTab} />;
   }
 
@@ -274,14 +275,21 @@ function renderTabContent(tab: PaneTab, sessionId: string, paneId: string, isSin
 
   // Workflow visualization
   if (tab.type === 'workflow') {
-    const { AgentHierarchyGraph } = require('@/components/session/agent-hierarchy-graph');
+    const { AgentHierarchyGraph } = require('@/features/session-analytics/components/agent-hierarchy-graph');
     return <AgentHierarchyGraph sessionId={sessionId} paneId={paneId} isSingleTab={isSingleTab} showWorkflowPhases />;
   }
 
   // Analytics dashboard
   if (tab.type === 'analytics') {
-    const { AnalyticsDashboard } = require('@/components/session/analytics-dashboard');
-    return <AnalyticsDashboard sessionId={sessionId} paneId={paneId} isSingleTab={isSingleTab} />;
+    const { AnalyticsDashboard } = require('@/features/session-analytics/components/analytics-dashboard');
+    return (
+      <AnalyticsDashboard
+        sessionId={sessionId}
+        paneId={paneId}
+        isSingleTab={isSingleTab}
+        executionAnalysis={<ExecutionAnalysis sessionId={sessionId} />}
+      />
+    );
   }
 
   return (
