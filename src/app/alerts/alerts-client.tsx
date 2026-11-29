@@ -1,7 +1,7 @@
 'use client';
 
 import { NavBar } from '@/components/shared/navbar';
-import { ThresholdAlerts } from '@/components/alerts/threshold-alerts';
+import { ThresholdAlerts } from '@/features/alerts/components/threshold-alerts';
 import {
   SidebarInset, SidebarProvider,
 } from '@/components/ui/sidebar';

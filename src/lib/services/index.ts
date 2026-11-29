@@ -1,5 +1,4 @@
 import { getDatabase } from '@/lib/db/database';
-import { startThresholdMonitor } from './threshold-monitor';
 import { syncModelPricing } from './pricing-sync';
 
 let initialized = false;
@@ -8,7 +7,6 @@ export function initServices() {
   if (initialized) return;
   initialized = true;
   getDatabase();
-  startThresholdMonitor();
 
   // Non-blocking: cost calculation already falls back to the last-synced (or
   // committed baseline) pricebank, so startup shouldn't wait on the network.

@@ -1,4 +1,4 @@
-import { AlertsClient } from '@/components/alerts/alerts-client';
+import { AlertsClient } from './alerts-client';
 
 export const dynamic = 'force-dynamic';
 

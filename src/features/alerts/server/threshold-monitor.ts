@@ -7,6 +7,8 @@ import { getWsServer } from '@/lib/websocket/ws-server';
 import { getPreference } from '@/lib/services/preferences';
 import { computeCostFromJsonl } from '@/lib/session-cost';
 import type { ThresholdAlert } from '@/types/events';
+import { fmtCost, fmtDuration, fmtTokens, stripTags } from '../utils/format';
+import { mapAlertRow } from './alert-store';
 
 const ACTIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 const CHECK_INTERVAL_MS = parseInt(process.env.ALERT_CHECK_INTERVAL_MS || '120000', 10);
@@ -262,37 +264,6 @@ function autoResolveAlerts(db: ReturnType<typeof getDatabase>, activeSessionIds:
   }
 }
 
-export function mapAlertRow(row: Record<string, unknown>): ThresholdAlert {
-  return {
-    id: row.id as string,
-    sessionId: row.session_id as string,
-    source: row.source as string,
-    project: row.project as string,
-    title: row.title as string,
-    thresholdType: row.threshold_type as 'cost' | 'duration',
-    thresholdValue: row.threshold_value as number,
-    actualValue: row.actual_value as number,
-    status: row.status as 'active' | 'resolved' | 'dismissed',
-    createdAt: row.created_at as number,
-    updatedAt: row.updated_at as number,
-    resolvedAt: (row.resolved_at as number) ?? null,
-    sessionCost: row.session_cost as number,
-    sessionTokens: row.session_tokens as number,
-    sessionDurationMs: row.session_duration_ms as number,
-  };
-}
-
-function stripTags(str: string) {
-  return (str || '').replace(/<[^>]*>/g, '').replace(/<[^>]*$/g, '').replace(/\s+/g, ' ').trim();
-}
-
-function fmtCost(n: number) { return `$${n.toFixed(2)}`; }
-function fmtTokens(n: number) { return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n); }
-function fmtDuration(ms: number) {
-  if (ms >= 3_600_000) return `${Math.round(ms / 3_600_000)}h`;
-  if (ms >= 60_000) return `${Math.round(ms / 60_000)}m`;
-  return `${Math.round(ms / 1000)}s`;
-}
 function fmtTime(d: Date) {
   return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
 }

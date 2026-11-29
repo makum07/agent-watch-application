@@ -58,7 +58,7 @@ Catch an error only where there is a sensible fallback, and add a comment saying
 
 - Vitest. Put a test next to the file it covers, named `<file>.test.ts`.
 - Test behaviour through a module's exported functions. For code that reads files, write real temporary files (see `src/lib/parser/jsonl-parser.test.ts`) instead of mocking `fs`.
-- New logic in `src/lib/` or a feature's `server/` comes with tests. Tests use a temporary database (`CLAUDE_DB_PATH` in `vitest.config.ts`), never `data/agentwatch.db`. Bug fixes come with a test that fails without the fix.
+- New logic in `src/lib/` or a feature's `server/` comes with tests. Tests use a temporary database per worker (`src/testing/setup-test-db.ts`), never `data/agentwatch.db`. Bug fixes come with a test that fails without the fix.
 
 ## Lint suppressions
 

@@ -4,6 +4,7 @@ import next from 'next';
 import { WebSocketServer } from 'ws';
 import { initServices } from './src/lib/services/index';
 import { initWsServer } from './src/lib/websocket/ws-server';
+import { startThresholdMonitor } from './src/features/alerts/server/threshold-monitor';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = parseInt(process.env.PORT || '3456', 10);
@@ -49,6 +50,7 @@ app.prepare().then(async () => {
   (globalThis as Record<string, unknown>).__wss = appWss;
 
   initServices();
+  startThresholdMonitor();
 
   server.listen(port, () => {
     console.log(`> AgentWatch ready on http://localhost:${port}`);

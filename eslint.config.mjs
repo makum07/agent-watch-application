@@ -15,12 +15,12 @@ const serverOnlyModules = [
   "@/lib/session-cost",
   "@/lib/pricing/pricebank",
   "@/features/*/server/*",
+  "../server/*",
 ];
 
 // Feature folders that predate src/features/; they count as features for the boundary rules.
 const legacyFeatureFolders = [
   "./src/components/agent",
-  "./src/components/alerts",
   "./src/components/home",
   "./src/components/session",
   "./src/components/skills",
@@ -71,12 +71,12 @@ const eslintConfig = defineConfig([
               message: "components/shared must not depend on a feature folder.",
             },
             // Features never import each other; routes compose them. Add one zone per migrated feature.
-            {
-              target: "./src/features/sources",
+            ...["sources", "alerts"].map((feature) => ({
+              target: "./src/features/" + feature,
               from: ["./src/features", ...legacyFeatureFolders],
-              except: ["./sources"],
+              except: ["./" + feature],
               message: "A feature must not import another feature; compose them in the route instead.",
-            },
+            })),
           ],
         },
       ],
