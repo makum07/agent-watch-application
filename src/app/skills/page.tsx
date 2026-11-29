@@ -1,4 +1,4 @@
-import { SkillsClient } from '@/components/skills/skills-client';
+import { SkillsClient } from './skills-client';
 
 export const dynamic = 'force-dynamic';
 

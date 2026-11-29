@@ -9,7 +9,7 @@ import { useFeedbackStore } from '@/store/feedback-store';
 import { AgentSidebar } from '@/components/session/agent-sidebar';
 import { WorkspaceShell } from '@/components/workspace/workspace-shell';
 import { FeedbackPanel } from '@/components/session/feedback-panel';
-import { SessionPinToggle } from '@/components/shared/session-pin-toggle';
+import { SessionPinToggle } from '@/features/sessions/components/session-pin-toggle';
 import { Loader2, Layers, Home, Clock, LayoutDashboard, Columns2, Rows2, Grid2x2, Square, MessageSquare, Save, ChevronDown, Trash2, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';

@@ -6,6 +6,7 @@ import { Search, Loader2, ArrowRight, Quote } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { formatRelativeTime } from '@/lib/utils';
 import type { SessionSearchResult } from '@/types/history';
+import * as historyApi from '../api/history';
 
 const UUID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
@@ -34,11 +35,8 @@ export function SessionSearch() {
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/v2/history?q=${encodeURIComponent(query)}&limit=10`);
-        if (res.ok) {
-          const data = await res.json();
-          setResults(data.sessions || []);
-        }
+        const found = await historyApi.searchSessionHistory(query, 10);
+        if (found) setResults(found);
       } catch { }
       setLoading(false);
     }, 300);

@@ -21,33 +21,3 @@ export function initServices() {
     .catch((err) => console.warn('> Model pricing sync failed:', err));
 }
 
-export {
-  discoverSessions,
-  ingestSession,
-  getAgentMessages,
-  backfillContentIndex,
-} from './session-ingester';
-
-export {
-  recordSessionOpen,
-  getSessionHistory,
-  listSessionHistory,
-  searchSessionHistory,
-  searchSessions,
-  updateSessionHistory,
-} from './session-history';
-
-export {
-  saveSnapshot,
-  getLatestSnapshot,
-  getAutoSave,
-  listNamedSnapshots,
-  deleteSnapshot,
-  createAutoSaveId,
-} from './workspace-snapshots';
-
-export {
-  getPreferences,
-  getPreference,
-  setPreference,
-} from './preferences';

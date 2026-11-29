@@ -3,14 +3,10 @@
 import { useEffect, useState } from 'react';
 import { Pin, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import * as historyApi from '../api/history';
 
 interface SessionPinToggleProps {
   sessionId: string;
-}
-
-function sourceCookie(): string | undefined {
-  return document.cookie.split(';').map(c => c.trim())
-    .find(c => c.startsWith('aw-source='))?.split('=')[1];
 }
 
 /** Star/Pin toggle for the session detail header — mirrors the same controls on the Home session cards. */
@@ -20,10 +16,7 @@ export function SessionPinToggle({ sessionId }: SessionPinToggleProps) {
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    const sourceId = sourceCookie();
-    const url = `/api/v2/history/${sessionId}${sourceId ? `?source=${sourceId}` : ''}`;
-    fetch(url)
-      .then(res => res.ok ? res.json() : null)
+    historyApi.fetchSessionHistory(sessionId)
       .then(data => {
         if (data) { setIsPinned(!!data.isPinned); setIsFavorite(!!data.isFavorite); }
         setLoaded(true);
@@ -35,13 +28,7 @@ export function SessionPinToggle({ sessionId }: SessionPinToggleProps) {
     const next = field === 'isPinned' ? !isPinned : !isFavorite;
     if (field === 'isPinned') setIsPinned(next); else setIsFavorite(next);
     try {
-      const sourceId = sourceCookie();
-      const url = `/api/v2/history/${sessionId}${sourceId ? `?source=${sourceId}` : ''}`;
-      await fetch(url, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [field]: next }),
-      });
+      await historyApi.setSessionFlag(sessionId, field, next);
     } catch {
       if (field === 'isPinned') setIsPinned(!next); else setIsFavorite(!next);
     }

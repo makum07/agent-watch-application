@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { Wand2, Bell, Home } from 'lucide-react';
 import Link from 'next/link';
-import { SessionSearch } from '@/components/home/session-search';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +10,8 @@ type ActivePage = 'home' | 'skills' | 'alerts';
 
 interface NavBarTabsProps {
   activePage: ActivePage;
+  /** Search box shown in the middle of the bar; pages pass the session search. */
+  search?: React.ReactNode;
   rightSlot?: React.ReactNode;
 }
 
@@ -18,7 +19,7 @@ interface NavBarTabsProps {
  * The tabs/search/actions half of the top bar — rendered as the header of the main content
  * column, so it starts exactly where the sidebar ends instead of spanning the full page width.
  */
-export function NavBarTabs({ activePage, rightSlot }: NavBarTabsProps) {
+export function NavBarTabs({ activePage, search, rightSlot }: NavBarTabsProps) {
   const [unreadAlerts, setUnreadAlerts] = useState(0);
 
   useEffect(() => {
@@ -65,7 +66,7 @@ export function NavBarTabs({ activePage, rightSlot }: NavBarTabsProps) {
       {/* Search — flexes to fill remaining space, never overlaps neighbors */}
       <div className="flex-1 min-w-0 flex justify-center">
         <div className="w-full min-w-0 max-w-md">
-          <SessionSearch />
+          {search}
         </div>
       </div>
 

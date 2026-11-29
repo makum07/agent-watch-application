@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listSessionHistory, searchSessions } from '@/lib/services/session-history';
+import { listSessionHistory, searchSessions } from '@/features/sessions/server/session-history';
 
 export async function GET(req: NextRequest) {
   try {

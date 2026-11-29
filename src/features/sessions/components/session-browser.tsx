@@ -2,23 +2,15 @@
 
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Pin, Clock, Layers, TerminalSquare, MessageSquare, Settings } from 'lucide-react';
-import { SessionCard } from './session-card';
-import { LocalDate } from './local-date';
-import { SourcePathsSettings } from '@/features/sources/components/source-paths-settings';
-import { SourceSwitcher } from '@/features/sources/components/source-switcher';
+import { Pin, Clock, Layers, Settings } from 'lucide-react';
 import { NavBarBrand } from '@/components/shared/navbar-brand';
 import { NavBarTabs } from '@/components/shared/navbar-tabs';
 import { SidebarNavItem } from '@/components/shared/sidebar-nav-item';
-import Link from 'next/link';
-import { shortenProjectPath, projectColorVar, parseSessionTitle, MIN_TITLE_LEN } from '@/lib/utils';
+import { shortenProjectPath, projectColorVar } from '@/lib/utils';
 import type { SessionHistory } from '@/types/history';
 import { Group, Panel, Separator, usePanelRef } from 'react-resizable-panels';
-import type { PanelImperativeHandle } from 'react-resizable-panels';
-
-type PanelSession =
-  | { kind: 'history'; data: SessionHistory }
-  | { kind: 'discovered'; id: string; lastModified: string; label: string; isCommand: boolean };
+import { SessionSearch } from './session-search';
+import { SessionGroup, getTimestamp, groupByRecency, type FirstUserMessageInfo, type PanelSession } from './session-group';
 
 interface DiscoveredSession {
   id: string;
@@ -27,12 +19,7 @@ interface DiscoveredSession {
   projectDisplayName?: string;
 }
 
-interface FirstUserMessageInfo {
-  title: string | null;
-  isCommand: boolean;
-}
-
-interface Props {
+export interface SessionBrowserProps {
   pinned: SessionHistory[];
   recent: SessionHistory[];
   byProject: [string, DiscoveredSession[]][];
@@ -40,121 +27,15 @@ interface Props {
   firstUserMessages: [string, FirstUserMessageInfo][];
   projectNames: [string, string][];
   totalSessions: number;
-  sourceId: string;
+  /** Shown at the right of the top bar (the data source switcher). */
+  navbarRight?: React.ReactNode;
+  /** Content of the "Data Sources" panel the sidebar footer toggles. */
+  renderSourceSettings: (close: () => void) => React.ReactNode;
 }
 
 type Selection = 'pinned' | 'recent' | string;
 
-function getTimestamp(s: PanelSession): number {
-  return s.kind === 'history'
-    ? new Date(s.data.lastOpened).getTime()
-    : new Date(s.lastModified).getTime();
-}
-
-function groupByRecency(sessions: PanelSession[]) {
-  const now = Date.now();
-  const DAY = 86_400_000;
-  const today: PanelSession[] = [];
-  const week: PanelSession[] = [];
-  const older: PanelSession[] = [];
-  for (const s of sessions) {
-    const diff = now - getTimestamp(s);
-    if (diff < DAY) today.push(s);
-    else if (diff < 7 * DAY) week.push(s);
-    else older.push(s);
-  }
-  return { today, week, older };
-}
-
-function PanelSessionCard({
-  session, msgMap, projectNameMap,
-}: {
-  session: PanelSession;
-  msgMap: Map<string, FirstUserMessageInfo>;
-  projectNameMap: Map<string, string>;
-}) {
-  if (session.kind === 'history') {
-    const info = msgMap.get(session.data.sessionId);
-    // Old history rows can have a title that was truncated mid-XML-tag by a since-fixed
-    // bug (raw <command-name>/<local-command-caveat> wrappers cut off before their closing
-    // tag), or a stale bare `/model`/`/clear` cached before the too-short-title skip-ahead
-    // existed — neither can be cleanly recovered after the fact. Re-derive from the JSONL
-    // instead — it's already recomputed fresh on every page load for the sidebar list.
-    const isTainted = session.data.title.includes('<');
-    const isTooShort = session.data.title.trim().length < MIN_TITLE_LEN;
-    const titleOverride = (isTainted || isTooShort) ? info?.title : undefined;
-    // Same story for project names: rows ingested before real-cwd resolution was added
-    // still have the lossy dash-decoded slug baked into session_history.project.
-    const projectOverride = projectNameMap.get(session.data.sessionId);
-    return (
-      <SessionCard
-        session={session.data}
-        titleOverride={titleOverride ?? undefined}
-        projectOverride={projectOverride}
-        // The displayed title can be an AI-generated summary of the whole session (or a
-        // later message, if the first was too short) — whether this was a slash-command
-        // session must come from the actual first message, not from that display text.
-        isCommandOverride={info?.isCommand}
-      />
-    );
-  }
-  const { text: title } = parseSessionTitle(session.label);
-  const isCommand = session.isCommand;
-  return (
-    <Link href={`/session/${session.id}/workspace`}>
-      <div className="p-4 rounded-md border border-[var(--aw-bg-3)] bg-card hover:bg-[var(--aw-bg-5)] transition-colors cursor-pointer group">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-start gap-1.5 min-w-0 flex-1">
-            {isCommand
-              ? <TerminalSquare className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[var(--aw-purple)]" />
-              : <MessageSquare className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[var(--aw-text-3)]" />}
-            <div className="text-sm font-medium leading-tight line-clamp-2 group-hover:text-foreground text-[var(--aw-text-1)]">
-              {title || 'Untitled session'}
-            </div>
-          </div>
-          {isCommand && (
-            <span className="shrink-0 text-[10px] uppercase tracking-wide font-medium text-[var(--aw-purple)] bg-[var(--aw-purple)]/10 px-1.5 py-0.5 rounded">
-              Command
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-1.5 mt-2 text-[11px] text-[var(--aw-text-3)]">
-          <LocalDate iso={session.lastModified} />
-          <span>·</span>
-          <span>not opened yet</span>
-        </div>
-      </div>
-    </Link>
-  );
-}
-
-function SessionGroup({
-  label, sessions, msgMap, projectNameMap,
-}: {
-  label: string;
-  sessions: PanelSession[];
-  msgMap: Map<string, FirstUserMessageInfo>;
-  projectNameMap: Map<string, string>;
-}) {
-  if (sessions.length === 0) return null;
-  return (
-    <div>
-      <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-2">{label}</div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3 mb-6">
-        {sessions.map(s => (
-          <PanelSessionCard
-            key={s.kind === 'history' ? s.data.sessionId : s.id}
-            session={s}
-            msgMap={msgMap}
-            projectNameMap={projectNameMap}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function HomeClient({ pinned, recent, byProject, historyMap: historyMapArr, firstUserMessages, projectNames, totalSessions, sourceId }: Props) {
+export function SessionBrowser({ pinned, recent, byProject, historyMap: historyMapArr, firstUserMessages, projectNames, totalSessions, navbarRight, renderSourceSettings }: SessionBrowserProps) {
   const searchParams = useSearchParams();
   const [selected, setSelected] = useState<Selection>(() => {
     const requestedProject = searchParams.get('project');
@@ -344,7 +225,8 @@ export function HomeClient({ pinned, recent, byProject, historyMap: historyMapAr
         <Panel id="home-main" minSize={300} className="flex flex-col overflow-hidden">
           <NavBarTabs
             activePage="home"
-            rightSlot={<SourceSwitcher initialSourceId={sourceId} />}
+            search={<SessionSearch />}
+            rightSlot={navbarRight}
           />
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-[1800px] mx-auto px-6 py-8">
@@ -352,7 +234,7 @@ export function HomeClient({ pinned, recent, byProject, historyMap: historyMapAr
 
               {showSourceSettings && (
                 <div className="mb-6">
-                  <SourcePathsSettings onClose={() => setShowSourceSettings(false)} />
+                  {renderSourceSettings(() => setShowSourceSettings(false))}
                 </div>
               )}
 

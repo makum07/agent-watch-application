@@ -1,9 +1,9 @@
 import { cookies } from 'next/headers';
-import { listSessionHistory } from '@/lib/services/session-history';
+import { listSessionHistory } from '@/features/sessions/server/session-history';
 import { discoverSessions } from '@/lib/services/session-ingester';
 import { extractFirstUserMessageInfo } from '@/lib/parser/agent-correlator';
 import { getDefaultSource } from '@/lib/sources';
-import { HomeClient } from '@/components/home/home-client';
+import { HomeClient } from './home-client';
 
 export const dynamic = 'force-dynamic';
 

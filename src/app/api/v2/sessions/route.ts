@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { discoverSessions } from '@/lib/services/session-ingester';
-import { listSessionHistory } from '@/lib/services/session-history';
+import { listSessionHistory } from '@/features/sessions/server/session-history';
 
 export async function GET(req: NextRequest) {
   try {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { ingestSession, forceReindex } from '@/lib/services/session-ingester';
-import { recordSessionOpen } from '@/lib/services/session-history';
+import { recordSessionOpen } from '@/features/sessions/server/session-history';
 import { getSources } from '@/lib/sources';
 
 export async function GET(

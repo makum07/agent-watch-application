@@ -5,7 +5,7 @@ import { use } from 'react';
 import Link from 'next/link';
 import { Layers, Wand2, Zap, MessageSquare, Clock, ArrowLeft, FolderOpen } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
-import { SessionSearch } from '@/components/home/session-search';
+import { SessionSearch } from '@/features/sessions/components/session-search';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { useSkillStore } from '@/store/skill-store';
 import { useWebSocket } from '@/hooks/use-websocket';

@@ -9,6 +9,7 @@ import {
   parseSessionTitle, shortenProjectPath, projectColorVar,
 } from '@/lib/utils';
 import type { SessionHistory } from '@/types/history';
+import * as historyApi from '../api/history';
 
 interface SessionCardProps {
   session: SessionHistory;
@@ -38,14 +39,7 @@ export function SessionCard({ session, titleOverride, projectOverride, isCommand
     if (field === 'isPinned') setIsPinned(next);
     else setIsFavorite(next);
     try {
-      const sourceId = document.cookie.split(';').map(c => c.trim())
-        .find(c => c.startsWith('aw-source='))?.split('=')[1];
-      const url = `/api/v2/history/${session.sessionId}${sourceId ? `?source=${sourceId}` : ''}`;
-      await fetch(url, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [field]: next }),
-      });
+      await historyApi.setSessionFlag(session.sessionId, field, next);
       if (field === 'isPinned') router.refresh();
     } catch {
       if (field === 'isPinned') setIsPinned(!next);

@@ -3,9 +3,10 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { Wand2, RefreshCw, ArrowUpDown } from 'lucide-react';
 import { useSkillStore } from '@/store/skill-store';
-import { SkillCard } from './skill-card';
-import { ProjectContextDocuments } from './project-context-documents';
+import { SkillCard } from '@/components/skills/skill-card';
+import { ProjectContextDocuments } from '@/components/skills/project-context-documents';
 import { SourceSwitcher } from '@/features/sources/components/source-switcher';
+import { SessionSearch } from '@/features/sessions/components/session-search';
 import { NavBarBrand } from '@/components/shared/navbar-brand';
 import { NavBarTabs } from '@/components/shared/navbar-tabs';
 import { SidebarNavItem } from '@/components/shared/sidebar-nav-item';
@@ -179,7 +180,7 @@ export function SkillsClient() {
 
         {/* Main content */}
         <Panel id="skills-main" minSize={300} className="flex flex-col overflow-hidden">
-          <NavBarTabs activePage="skills" rightSlot={<SourceSwitcher initialSourceId={sourceId ?? ''} />} />
+          <NavBarTabs activePage="skills" search={<SessionSearch />} rightSlot={<SourceSwitcher initialSourceId={sourceId ?? ''} />} />
           <div className="flex-1 overflow-y-auto">
           <div className="max-w-[1800px] mx-auto px-6 py-8">
             <div className="flex items-center justify-between mb-5">

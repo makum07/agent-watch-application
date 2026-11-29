@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionHistory, updateSessionHistory } from '@/lib/services/session-history';
+import { getSessionHistory, updateSessionHistory } from '@/features/sessions/server/session-history';
 
 export async function GET(
   req: NextRequest,

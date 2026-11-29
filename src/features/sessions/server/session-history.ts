@@ -2,7 +2,7 @@ import { getDatabase } from '@/lib/db/database';
 import type { SessionHistory, SessionHistoryUpdate, SessionSearchResult } from '@/types/history';
 import type { Session } from '@/types/session';
 import { extractAiTitle, extractFirstUserMessage } from '@/lib/parser/agent-correlator';
-import { discoverSessions, backfillContentIndex } from './session-ingester';
+import { discoverSessions, backfillContentIndex } from '@/lib/services/session-ingester';
 
 function rowToHistory(row: Record<string, unknown>): SessionHistory {
   return {
