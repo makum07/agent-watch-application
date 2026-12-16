@@ -68,3 +68,9 @@ data/model-pricing.json
 .claude/worktrees/
 .claude/settings.local.json
 app/globals.css.bak
+
+# end-to-end test output
+/.next-e2e/
+/e2e/.tmp/
+/test-results/
+/playwright-report/

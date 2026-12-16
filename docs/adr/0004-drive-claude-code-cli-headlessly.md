@@ -1,0 +1,3 @@
+# AI features drive the Claude Code CLI, not the Anthropic API
+
+Execution analysis, skill analysis and improvements spawn `claude -p --output-format stream-json` (through `wsl -d <distro>` for WSL data sources) instead of calling the Anthropic API. The CLI brings what these features need for free: `--resume` gives an improvement the full context of the original session, `--add-dir` grants access to skills in other projects, it uses the user's existing Claude login and billing, and its tools can read and edit the real skill files. The cost is a dependency on a `claude` binary being installed and signed in, and on its stream-json protocol.
