@@ -108,10 +108,20 @@ _Avoid_: dashboard, session page
 One resizable region of a workspace that holds tabs (agent detail, timeline, artifacts, analytics).
 _Avoid_: panel, window
 
+### Accounts
+
+**User**:
+A person signed in to AgentWatch. The app knows a user by `id`, `email` and `name` only; how they signed in (today email and password, later EG single sign-on) stays inside `src/lib/auth/` (ADR-0008). Email addresses are stored in lower case and are not verified.
+_Avoid_: account, member, login
+
+**Local User**:
+The user last signed in on this machine, kept as `localUserId` in its local settings. Work the server does with no request behind it, such as the threshold monitor, runs as this user, and waits until someone has signed in.
+_Avoid_: default user, machine user
+
 ### Storage
 
 **Local Settings**:
-Settings that describe one machine rather than the user, such as the folders of its data sources. Kept in `data/local-settings.json` on that machine, never in the shared database.
+Settings that describe one machine rather than the user, such as the folders of its data sources and the local user. Kept in `data/local-settings.json` on that machine, never in the shared database.
 _Avoid_: machine config, local preferences
 
 **Migration**:

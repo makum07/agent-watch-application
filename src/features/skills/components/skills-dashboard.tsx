@@ -16,15 +16,12 @@ import { SkillCard } from './skill-card';
 type SortKey = 'name' | 'executions' | 'feedback' | 'lastAnalysis';
 
 type SkillsDashboardProps = {
-  /** The source switcher and session search, composed in by the route. */
-  sourceSwitcher: React.ReactNode;
+  /** The top bar's right-hand controls (source switcher, account menu) and session search, composed in by the route. */
+  navbarRight: React.ReactNode;
   search: React.ReactNode;
 };
 
-export function SkillsDashboard({
-  sourceSwitcher,
-  search,
-}: SkillsDashboardProps) {
+export function SkillsDashboard({ navbarRight, search }: SkillsDashboardProps) {
   // Skills are per-source, like every other page; the source switcher's choice re-keys the queries.
   const sourceId = useActiveSourceId();
   const skillsQuery = useSkills({ sourceId });
@@ -219,7 +216,7 @@ export function SkillsDashboard({
           <NavBarTabs
             activePage="skills"
             search={search}
-            rightSlot={sourceSwitcher}
+            rightSlot={navbarRight}
           />
           <div className="flex-1 overflow-y-auto">
             <div className="max-w-[1800px] mx-auto px-6 py-8">

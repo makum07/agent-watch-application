@@ -20,4 +20,17 @@ export const paths = {
   sessionCompare: {
     getHref: () => '/session/compare',
   },
+  /** `next` is where to go after signing in; omitted when it is Home. */
+  signIn: {
+    getHref: (next?: string) =>
+      next && next !== '/'
+        ? `/sign-in?next=${encodeURIComponent(next)}`
+        : '/sign-in',
+  },
+  signUp: {
+    getHref: (next?: string) =>
+      next && next !== '/'
+        ? `/sign-up?next=${encodeURIComponent(next)}`
+        : '/sign-up',
+  },
 } as const;

@@ -10,10 +10,11 @@ import {
   saveContextDocument,
 } from '@/features/skills/server/context-document-upload';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
+import { withUser } from '@/lib/auth/current-user';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest) {
+export const GET = withUser(async (req: NextRequest) => {
   try {
     const project = req.nextUrl.searchParams.get('project');
     if (!project) {
@@ -33,9 +34,9 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
-}
+});
 
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req: NextRequest) => {
   try {
     const sourceId = await resolveSourceFromRequest(req);
 
@@ -77,4 +78,4 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
-}
+});

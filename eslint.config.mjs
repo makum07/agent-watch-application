@@ -13,6 +13,11 @@ const serverOnlyModules = [
   '@/lib/websocket/*',
   '@/lib/api/*',
   '@/lib/hooks/*',
+  // Sign-in on the server; the browser side is @/lib/auth/auth-client.
+  '@/lib/auth/auth',
+  '@/lib/auth/current-user',
+  '@/lib/auth/local-user',
+  '@/lib/auth/session',
   '@/lib/sources',
   '@/lib/session-cost',
   '@/lib/pricing/pricebank',
@@ -91,6 +96,7 @@ const eslintConfig = defineConfig([
               'feedback',
               'skills',
               'workspace',
+              'auth',
             ].map((feature) => ({
               target: './src/features/' + feature,
               from: './src/features',

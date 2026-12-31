@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listAgentArtifacts } from '@/features/agents/server/agent-artifacts';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string; agentId: string }> },
-) {
-  const { agentId } = await params;
-  try {
-    return NextResponse.json({ artifacts: await listAgentArtifacts(agentId) });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+export const GET = withUser(
+  async (
+    _req: NextRequest,
+    { params }: { params: Promise<{ id: string; agentId: string }> },
+  ) => {
+    const { agentId } = await params;
+    try {
+      return NextResponse.json({
+        artifacts: await listAgentArtifacts(agentId),
+      });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
+    }
+  },
+);

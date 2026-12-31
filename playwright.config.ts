@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+import { SIGNED_IN_STATE } from './e2e/auth-helpers';
 
 // End-to-end tests run the real server against the fixture `.claude` folder in e2e/fixtures,
 // on its own port and databases, so they never touch a developer's sessions or a running dev server.
@@ -21,7 +22,15 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}`,
     trace: 'on-first-retry',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    // Signs up a fresh user once; every other test starts signed in as them.
+    { name: 'setup', testMatch: /.*\.setup\.ts/ },
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'], storageState: SIGNED_IN_STATE },
+      dependencies: ['setup'],
+    },
+  ],
   webServer: {
     command: 'node e2e/reset-data.mjs && npx tsx server.ts',
     url: `http://localhost:${PORT}/api/health`,
@@ -35,6 +44,13 @@ export default defineConfig({
       // Keep the threshold monitor quiet during tests.
       ALERT_CHECK_INTERVAL_MS: '3600000',
       NEXT_DIST_DIR: '.next-e2e',
+      // Sign-in (ADR-0008). A fixed secret is fine: the e2e database is thrown away each run.
+      BETTER_AUTH_SECRET:
+        process.env.BETTER_AUTH_SECRET ??
+        'e2e-only-secret-not-used-anywhere-else',
+      BETTER_AUTH_URL: `http://localhost:${PORT}`,
+      // Let the tests' example.com addresses sign up whatever .env.local allows.
+      AGENTWATCH_ALLOWED_EMAIL_DOMAINS: '',
     },
   },
 });

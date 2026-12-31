@@ -3,7 +3,8 @@
 AgentWatch keeps all its data in one Postgres database, and reaches it through [Drizzle](https://orm.drizzle.team) (ADR-0007). It holds two kinds of data:
 
 - an index built from the `.claude` records (sessions, agents, artifacts, timelines, search), which can be rebuilt at any time;
-- data only AgentWatch has (feedback items, improvement cycles, skill analysis, threshold alerts, preferences), which cannot.
+- data only AgentWatch has (feedback items, improvement cycles, skill analysis, threshold alerts, preferences), which cannot;
+- the people who can sign in, in Better Auth's tables (see "Sign-in tables" below).
 
 The app needs Postgres to start: run the steps below once before `npm run dev:server`.
 
@@ -123,6 +124,25 @@ The first migration, `0000_baseline`, creates the tables in their final shape, r
 - **Dropped.**
   - `digest_runs`: nothing reads or writes it.
   - `schema_version`: Drizzle's migrations table replaces it.
+
+## Sign-in tables
+
+Sign-in (ADR-0008) uses [Better Auth](https://www.better-auth.com), which keeps its data in four tables, created by the `0001_auth` migration from `src/lib/db/schema/auth.ts`. Only `src/lib/auth/` reads or writes them; the rest of the app refers to a person by `user.id` alone.
+
+| Table | One row per | Notes |
+|---|---|---|
+| `user` | person who can sign in | `email` is unique and lower case. `email_verified` stays false: there is no mail server. |
+| `session` | signed-in browser | `token` is the value of the `agentwatch.session_token` cookie. Deleted on sign-out; expires after 7 days without use. |
+| `account` | way a user signs in | `provider_id` `credential` holds the password hash in `password`. A single sign-on provider would add its own rows. |
+| `verification` | short-lived token, such as for a password reset | Unused for now. |
+
+Unlike the rest of the schema, their times are `timestamptz` rather than epoch milliseconds, because Better Auth reads and writes them as dates. Deleting a user deletes their sessions and accounts (`ON DELETE CASCADE`).
+
+To remove a test user from a local database:
+
+```sql
+DELETE FROM "user" WHERE email = 'someone@example.com';
+```
 
 ## Tests
 

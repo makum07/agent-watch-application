@@ -3,8 +3,9 @@ import {
   listSessionHistory,
   searchSessions,
 } from '@/features/sessions/server/session-history';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function GET(req: NextRequest) {
+export const GET = withUser(async (req: NextRequest) => {
   try {
     const url = new URL(req.url);
     const q = url.searchParams.get('q');
@@ -36,4 +37,4 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
-}
+});

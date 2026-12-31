@@ -10,6 +10,7 @@ import type {
   SessionComparisonData,
 } from '@/types/analytics';
 import type { Session, Agent } from '@/types/session';
+import { withUser } from '@/lib/auth/current-user';
 
 const GAP_MS = 5 * 60 * 1000;
 
@@ -143,7 +144,7 @@ function pctDelta(a: number, b: number): number {
   return ((b - a) / a) * 100;
 }
 
-export async function GET(req: NextRequest) {
+export const GET = withUser(async (req: NextRequest) => {
   try {
     const idA = req.nextUrl.searchParams.get('a');
     const idB = req.nextUrl.searchParams.get('b');
@@ -210,4 +211,4 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
-}
+});

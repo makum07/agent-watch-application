@@ -1,4 +1,4 @@
-import { createServer } from 'http';
+import { createServer, type IncomingHttpHeaders } from 'http';
 import { parse } from 'url';
 import next from 'next';
 import { WebSocketServer } from 'ws';
@@ -8,6 +8,17 @@ import { startThresholdMonitor } from './src/features/alerts/server/threshold-mo
 import { env } from './src/config/env';
 import { getDb } from './src/lib/db/client';
 import { assertDatabaseUpToDate } from './src/lib/db/migration-status';
+import { assertAuthConfigured } from './src/lib/auth/auth';
+import { stampClientAddress } from './src/lib/auth/loopback';
+import { getUserFromHeaders } from './src/lib/auth/session';
+
+// Sign-in cannot work without its secret (ADR-0008), so stop before Next.js starts.
+try {
+  assertAuthConfigured();
+} catch (error) {
+  console.error(`> ${error instanceof Error ? error.message : error}`);
+  process.exit(1);
+}
 
 const dev = env.NODE_ENV !== 'production';
 const port = env.PORT;
@@ -26,6 +37,8 @@ app.prepare().then(async () => {
   }
 
   const server = createServer((req, res) => {
+    // Lets the edit-approval hook route accept callers on this machine only.
+    stampClientAddress(req);
     const parsedUrl = parse(req.url!, true);
     handle(req, res, parsedUrl);
   });
@@ -41,9 +54,25 @@ app.prepare().then(async () => {
     const pathname = req.url?.split('?')[0] ?? '';
 
     if (pathname === '/ws') {
-      rawWss.handleUpgrade(req, socket, head, (client) => {
-        rawWss.emit('connection', client, req);
-      });
+      // The WebSocket carries session data, so it needs a signed-in user
+      // like every API route (ADR-0008).
+      getUserFromHeaders(toHeaders(req.headers))
+        .catch((error) => {
+          // An upgrade has no route handler to report to; refusing it is safe.
+          console.error('[ws] Session check failed:', error);
+          return null;
+        })
+        .then((user) => {
+          if (!user) {
+            socket.end(
+              'HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n',
+            );
+            return;
+          }
+          rawWss.handleUpgrade(req, socket, head, (client) => {
+            rawWss.emit('connection', client, req);
+          });
+        });
     }
   });
 
@@ -83,3 +112,14 @@ app.prepare().then(async () => {
     console.log(`> Mode: ${dev ? 'development' : 'production'}`);
   });
 });
+
+function toHeaders(incoming: IncomingHttpHeaders): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(incoming)) {
+    if (value === undefined) continue;
+    for (const v of Array.isArray(value) ? value : [value]) {
+      headers.append(name, v);
+    }
+  }
+  return headers;
+}

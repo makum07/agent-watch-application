@@ -5,8 +5,18 @@ import {
   getActiveCycleId,
   waitForApproval,
 } from '@/lib/hooks/permission-state';
+import { isLoopbackRequest } from '@/lib/auth/loopback';
 
+// Claude Code's PreToolUse hook calls this with no session cookie, so it is
+// the one /api/v2 route without sign-in. It answers callers on this machine
+// only (ADR-0008).
 export async function POST(req: NextRequest) {
+  if (!isLoopbackRequest(req)) {
+    return NextResponse.json(
+      { error: 'Only callers on this machine may use this route' },
+      { status: 403 },
+    );
+  }
   const input = await req.json();
   const { tool_name, tool_input, session_id } = input;
 

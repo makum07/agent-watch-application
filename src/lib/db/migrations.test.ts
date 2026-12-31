@@ -12,6 +12,7 @@ import {
   readMigrationFiles,
 } from './migration-status';
 import * as analysis from './schema/analysis';
+import * as auth from './schema/auth';
 import * as feedback from './schema/feedback';
 import * as sessions from './schema/sessions';
 import * as settings from './schema/settings';
@@ -27,7 +28,7 @@ beforeAll(async () => {
   await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
 });
 
-const schemaTables = [analysis, feedback, sessions, settings, skills]
+const schemaTables = [analysis, auth, feedback, sessions, settings, skills]
   .flatMap((module) => Object.values(module))
   .filter((value) => is(value, PgTable))
   .map((table) => getTableName(table))

@@ -55,6 +55,7 @@ The schema lives in `src/lib/db/schema/` and changes only through a new migratio
 
 - Code that touches the file system, the database, child processes or the WebSocket server is **server-only**: `src/config/env.ts`; in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
 - Route handlers stay thin: read the request, call a service, and return `NextResponse.json`. Business logic belongs in a service, where it can be tested without HTTP.
+- Every `/api/v2` route handler is wrapped in `withUser` (`src/lib/auth/current-user.ts`), which answers 401 without a signed-in user and passes the user in. Only `src/lib/auth/` imports Better Auth (ADR-0008).
 - A route handler reports failure as `{ error }` with a 4xx or 5xx status.
 
 ## React

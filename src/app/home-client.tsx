@@ -1,5 +1,6 @@
 'use client';
 
+import { AccountMenu } from '@/features/auth/components/account-menu';
 import {
   SessionBrowser,
   type SessionBrowserProps,
@@ -17,7 +18,12 @@ export function HomeClient({ sourceId, ...props }: HomeClientProps) {
   return (
     <SessionBrowser
       {...props}
-      navbarRight={<SourceSwitcher initialSourceId={sourceId} />}
+      navbarRight={
+        <>
+          <SourceSwitcher initialSourceId={sourceId} />
+          <AccountMenu />
+        </>
+      }
       renderSourceSettings={(close) => <SourcePathsSettings onClose={close} />}
     />
   );

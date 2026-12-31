@@ -69,6 +69,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U agentwatch -d agentwatch"
           --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      # Signs the end-to-end server's sign-in cookies (ADR-0008); the e2e database is thrown away.
+      BETTER_AUTH_SECRET: e2e-only-secret-not-used-anywhere-else
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

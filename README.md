@@ -201,11 +201,14 @@ Copy the example settings file:
 cp .env.local.example .env.local
 ```
 
-Then open `.env.local` and uncomment the database's address:
+Then open `.env.local`, uncomment the database's address and set a secret for sign-in cookies (any long random value, for example the output of `openssl rand -base64 32`; the server will not start without it):
 
 ```env
 DATABASE_URL=postgres://agentwatch:agentwatch@localhost:5433/agentwatch
+BETTER_AUTH_SECRET=<a long random value>
 ```
+
+Two more sign-in settings are optional: `BETTER_AUTH_URL`, the address people open AgentWatch at (defaults to `http://localhost:3456`), and `AGENTWATCH_ALLOWED_EMAIL_DOMAINS`, a comma-separated list such as `eg.dk` that limits who can sign up. See [ADR-0008](docs/adr/0008-sign-in-with-better-auth.md).
 
 **Step 2 — Install and start**
 
@@ -236,7 +239,7 @@ Everything else in `.env.local.example` is also optional and commented out — d
 
 To read from **more than one** `.claude` folder (e.g. a WSL distro or Claude Desktop's data dir alongside your default one), skip the env var entirely — use the **Data Sources** panel at the bottom of the Home page sidebar instead. It lists your default path, lets you add others, and shows which ones are actually found on disk.
 
-Open [http://localhost:3456](http://localhost:3456).
+Open [http://localhost:3456](http://localhost:3456). The first time, choose **Sign up** and create an account with your name, email and a password of at least 8 characters; after that, sign in with it. Every page needs you to be signed in, and the account menu at the top right shows who you are and signs you out.
 
 **Reset the database** (local databases only). This erases everything AgentWatch has stored, including feedback items and cycle history, which cannot be rebuilt from `.claude`. Sessions are indexed again the next time you open them:
 
@@ -246,7 +249,7 @@ npm run db:reset
 
 ### What happens on first open
 
-The home page auto-discovers all Claude sessions from your `~/.claude/projects/` directory and lists them sorted by most recent. Click any session to open it. The first open of a session parses it and stores the index in the database, so later opens are served from there instantly.
+You sign up (or sign in), and are taken to the page you asked for. The home page auto-discovers all Claude sessions from your `~/.claude/projects/` directory and lists them sorted by most recent. Click any session to open it. The first open of a session parses it and stores the index in the database, so later opens are served from there instantly.
 
 ---
 
@@ -618,6 +621,7 @@ AgentWatch provides the full progression for Claude-based workflows:
 | **Orchestrator** | The "manager" agent that coordinates the others |
 | **Multi-agent workflow** | A task done by a team of cooperating AI agents |
 | **Session** | One complete run of a workflow |
+| **User** | A person signed in to AgentWatch; every page needs one |
 | **Artifact** | A file or output one agent produces and passes to the next |
 | **Skill** | A reusable, packaged workflow (e.g. "analyse a ticket and produce a deliverable") |
 | **Observability** | Being able to see and understand what happened inside a run |

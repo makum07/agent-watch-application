@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listAlerts } from '@/features/alerts/server/alert-store';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function GET(req: NextRequest) {
+export const GET = withUser(async (req: NextRequest) => {
   const url = new URL(req.url);
   return NextResponse.json(
     await listAlerts({
@@ -10,4 +11,4 @@ export async function GET(req: NextRequest) {
       offset: parseInt(url.searchParams.get('offset') || '0', 10),
     }),
   );
-}
+});

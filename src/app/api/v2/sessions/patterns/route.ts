@@ -5,8 +5,9 @@ import {
 } from '@/lib/services/session-ingester';
 import { detectPatterns } from '@/lib/services/pattern-detector';
 import type { Session } from '@/types/session';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function GET(req: NextRequest) {
+export const GET = withUser(async (req: NextRequest) => {
   try {
     const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
     const discovered = discoverSessions(sourceId).slice(0, 15);
@@ -23,4 +24,4 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
-}
+});

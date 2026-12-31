@@ -16,6 +16,8 @@ fs.mkdirSync(path.join(process.env.CLAUDE_HOME, 'projects'), {
   recursive: true,
 });
 process.env.AGENTWATCH_DATA_DIR = path.join(dir, 'data');
+// Sign-in (src/lib/auth) refuses to start without a secret; any value does here.
+process.env.BETTER_AUTH_SECRET ??= 'test-secret-that-is-at-least-32-characters';
 
 // The database (ADR-0007): an in-memory PGlite,
 // started from the migrated snapshot global-setup-postgres.ts saved, and only

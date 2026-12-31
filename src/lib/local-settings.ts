@@ -15,6 +15,11 @@ export interface LocalSourceEntry {
 
 interface LocalSettings {
   customSources: LocalSourceEntry[];
+  /**
+   * The user last signed in on this machine (ADR-0008). Work the server does
+   * with no request, such as the threshold monitor, runs as this user.
+   */
+  localUserId?: string;
 }
 
 const DEFAULTS: LocalSettings = { customSources: [] };

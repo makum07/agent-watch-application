@@ -21,269 +21,279 @@ import {
   resolveProjectCwd,
   runClaudeResumeAsync,
 } from '@/features/feedback/server/improvement-runner';
+import { withUser } from '@/lib/auth/current-user';
 
 const CYCLE_RUNNING_ERROR =
   'An improvement cycle is already running for this session. Wait for it to finish before starting another.';
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id: sessionId } = await params;
-    return NextResponse.json({
-      cycles: await listImprovementCycles(sessionId),
-    });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
-
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id: sessionId } = await params;
-
-    const items = await listFeedbackItems(sessionId);
-
-    if (items.length === 0) {
-      return NextResponse.json(
-        { error: 'No feedback items to apply' },
-        { status: 400 },
-      );
+export const GET = withUser(
+  async (
+    _req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+  ) => {
+    try {
+      const { id: sessionId } = await params;
+      return NextResponse.json({
+        cycles: await listImprovementCycles(sessionId),
+      });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
     }
+  },
+);
 
-    // The improvement loop streams progress and delivers edit-approval prompts
-    // over WebSocket. Without it the cycle would spawn Claude, hit denied edits,
-    // and block waiting for approvals that can never arrive — hanging forever in
-    // "applying". Fail fast with a clear message instead. (This is the case when
-    // the app is started with `npm run dev` rather than `npm run dev:server`.)
-    if (!getWsServer()) {
-      return NextResponse.json(
-        {
-          error:
-            'WebSocket server is not running, so live streaming and edit approvals cannot be delivered. Start the app with "npm run dev:server" (not "npm run dev"), then try again.',
-        },
-        { status: 503 },
-      );
-    }
+export const POST = withUser(
+  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+    try {
+      const { id: sessionId } = await params;
 
-    // Hard guard against a second cycle starting (or a rewind running) while
-    // one is still applying — the pre-run `git stash` snapshots the whole
-    // working tree, so an overlapping cycle would stash away (and appear to
-    // silently discard) the first cycle's not-yet-committed edits.
-    if (await hasApplyingCycle(sessionId)) {
-      return NextResponse.json({ error: CYCLE_RUNNING_ERROR }, { status: 409 });
-    }
+      const items = await listFeedbackItems(sessionId);
 
-    const rewindCycleId = req.nextUrl.searchParams.get('rewind');
-    if (rewindCycleId) {
-      const targetCycle = await getImprovementCycle(sessionId, rewindCycleId);
-
-      if (!targetCycle)
-        return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
-
-      const cyclesToRewind = await countCyclesToRewind(
-        sessionId,
-        targetCycle.cycleNumber,
-      );
-
-      if (cyclesToRewind === 0) {
+      if (items.length === 0) {
         return NextResponse.json(
-          { error: 'All cycles from this point are already rewound' },
+          { error: 'No feedback items to apply' },
           { status: 400 },
         );
       }
 
-      // Resolve the project working directory (same logic as apply)
-      const projectCwd = await resolveProjectCwd(sessionId);
-
-      // Delegate to Claude Code's built-in /rewind for each cycle.
-      // Each improvement cycle adds exactly one conversation turn, so one
-      // /rewind call per cycle removes it — including the file changes it made.
-      for (let i = 0; i < cyclesToRewind; i++) {
-        try {
-          execSync(
-            `claude --resume ${sessionId} -p "/rewind" --dangerously-skip-permissions`,
-            { cwd: projectCwd, shell: 'cmd.exe', stdio: 'pipe' },
-          );
-        } catch (e) {
-          return NextResponse.json(
-            {
-              error: `Claude Code /rewind failed on turn ${i + 1}/${cyclesToRewind}: ${String(e)}`,
-            },
-            { status: 500 },
-          );
-        }
+      // The improvement loop streams progress and delivers edit-approval prompts
+      // over WebSocket. Without it the cycle would spawn Claude, hit denied edits,
+      // and block waiting for approvals that can never arrive — hanging forever in
+      // "applying". Fail fast with a clear message instead. (This is the case when
+      // the app is started with `npm run dev` rather than `npm run dev:server`.)
+      if (!getWsServer()) {
+        return NextResponse.json(
+          {
+            error:
+              'WebSocket server is not running, so live streaming and edit approvals cannot be delivered. Start the app with "npm run dev:server" (not "npm run dev"), then try again.',
+          },
+          { status: 503 },
+        );
       }
 
-      // Restore any pre-cycle uncommitted changes that AgentWatch stashed before
-      // the cycle ran. Claude Code's /rewind handles reverting its own file edits;
-      // this stash pop restores whatever was already in the working tree beforehand.
-      try {
-        const stashList = execSync('git stash list', {
-          cwd: projectCwd,
-          shell: 'cmd.exe',
-        }).toString('utf8');
-        const line = stashList
-          .split('\n')
-          .find((l) => l.includes(`agentwatch-pre-${rewindCycleId}`));
-        if (line) {
-          const ref = line.split(':')[0].trim(); // e.g. "stash@{2}"
-          execSync(`git stash pop ${ref}`, {
+      // Hard guard against a second cycle starting (or a rewind running) while
+      // one is still applying — the pre-run `git stash` snapshots the whole
+      // working tree, so an overlapping cycle would stash away (and appear to
+      // silently discard) the first cycle's not-yet-committed edits.
+      if (await hasApplyingCycle(sessionId)) {
+        return NextResponse.json(
+          { error: CYCLE_RUNNING_ERROR },
+          { status: 409 },
+        );
+      }
+
+      const rewindCycleId = req.nextUrl.searchParams.get('rewind');
+      if (rewindCycleId) {
+        const targetCycle = await getImprovementCycle(sessionId, rewindCycleId);
+
+        if (!targetCycle)
+          return NextResponse.json(
+            { error: 'Cycle not found' },
+            { status: 404 },
+          );
+
+        const cyclesToRewind = await countCyclesToRewind(
+          sessionId,
+          targetCycle.cycleNumber,
+        );
+
+        if (cyclesToRewind === 0) {
+          return NextResponse.json(
+            { error: 'All cycles from this point are already rewound' },
+            { status: 400 },
+          );
+        }
+
+        // Resolve the project working directory (same logic as apply)
+        const projectCwd = await resolveProjectCwd(sessionId);
+
+        // Delegate to Claude Code's built-in /rewind for each cycle.
+        // Each improvement cycle adds exactly one conversation turn, so one
+        // /rewind call per cycle removes it — including the file changes it made.
+        for (let i = 0; i < cyclesToRewind; i++) {
+          try {
+            execSync(
+              `claude --resume ${sessionId} -p "/rewind" --dangerously-skip-permissions`,
+              { cwd: projectCwd, shell: 'cmd.exe', stdio: 'pipe' },
+            );
+          } catch (e) {
+            return NextResponse.json(
+              {
+                error: `Claude Code /rewind failed on turn ${i + 1}/${cyclesToRewind}: ${String(e)}`,
+              },
+              { status: 500 },
+            );
+          }
+        }
+
+        // Restore any pre-cycle uncommitted changes that AgentWatch stashed before
+        // the cycle ran. Claude Code's /rewind handles reverting its own file edits;
+        // this stash pop restores whatever was already in the working tree beforehand.
+        try {
+          const stashList = execSync('git stash list', {
             cwd: projectCwd,
             shell: 'cmd.exe',
-            stdio: 'pipe',
-          });
+          }).toString('utf8');
+          const line = stashList
+            .split('\n')
+            .find((l) => l.includes(`agentwatch-pre-${rewindCycleId}`));
+          if (line) {
+            const ref = line.split(':')[0].trim(); // e.g. "stash@{2}"
+            execSync(`git stash pop ${ref}`, {
+              cwd: projectCwd,
+              shell: 'cmd.exe',
+              stdio: 'pipe',
+            });
+          }
+        } catch {
+          /* non-fatal — stash may not exist if working tree was clean before the cycle */
+        }
+
+        // Mark this cycle and all later ones as rewound
+        await markCyclesRewound(sessionId, targetCycle.cycleNumber);
+
+        return NextResponse.json({ ok: true, rewoundCycles: cyclesToRewind });
+      }
+
+      // Allow an optional custom prompt and permission mode from the client
+      let body: {
+        customPrompt?: string;
+        skipPermissions?: boolean;
+        model?: string;
+      } = {};
+      try {
+        body = await req.json();
+      } catch {
+        /* no body is fine */
+      }
+      const skipPermissions = body.skipPermissions === true;
+
+      // Query the JSONL path once — used for snapshot size and external skill detection
+      const jsonlPath = await getSessionFilePath(sessionId);
+
+      let snapshotSize = 0;
+      try {
+        if (jsonlPath && fs.existsSync(jsonlPath)) {
+          snapshotSize = fs.statSync(jsonlPath).size;
         }
       } catch {
-        /* non-fatal — stash may not exist if working tree was clean before the cycle */
+        /* non-fatal */
       }
 
-      // Mark this cycle and all later ones as rewound
-      await markCyclesRewound(sessionId, targetCycle.cycleNumber);
+      const projectCwd = await resolveProjectCwd(sessionId);
+      const externalSkillDirs = jsonlPath
+        ? findExternalSkillDirsFromSession(jsonlPath, projectCwd)
+        : [];
+      const prompt =
+        body.customPrompt?.trim() ||
+        generateImprovementPrompt(sessionId, items);
 
-      return NextResponse.json({ ok: true, rewoundCycles: cyclesToRewind });
-    }
-
-    // Allow an optional custom prompt and permission mode from the client
-    let body: {
-      customPrompt?: string;
-      skipPermissions?: boolean;
-      model?: string;
-    } = {};
-    try {
-      body = await req.json();
-    } catch {
-      /* no body is fine */
-    }
-    const skipPermissions = body.skipPermissions === true;
-
-    // Query the JSONL path once — used for snapshot size and external skill detection
-    const jsonlPath = await getSessionFilePath(sessionId);
-
-    let snapshotSize = 0;
-    try {
-      if (jsonlPath && fs.existsSync(jsonlPath)) {
-        snapshotSize = fs.statSync(jsonlPath).size;
-      }
-    } catch {
-      /* non-fatal */
-    }
-
-    const projectCwd = await resolveProjectCwd(sessionId);
-    const externalSkillDirs = jsonlPath
-      ? findExternalSkillDirsFromSession(jsonlPath, projectCwd)
-      : [];
-    const prompt =
-      body.customPrompt?.trim() || generateImprovementPrompt(sessionId, items);
-
-    const cycle = await startImprovementCycle(sessionId, {
-      feedbackIds: items.map((i) => i.id),
-      prompt,
-      snapshotSize: snapshotSize || null,
-      permissionMode: skipPermissions ? 'skip' : 'approve',
-    });
-    // Another request started a cycle while this one was preparing.
-    if (!cycle) {
-      return NextResponse.json({ error: CYCLE_RUNNING_ERROR }, { status: 409 });
-    }
-
-    // Fire-and-forget — client polls GET or listens via WebSocket. The runner
-    // records its own failures; this catch only keeps an unexpected error
-    // from becoming an unhandled rejection.
-    setImmediate(() => {
-      runClaudeResumeAsync(
-        cycle.id,
-        sessionId,
+      const cycle = await startImprovementCycle(sessionId, {
+        feedbackIds: items.map((i) => i.id),
         prompt,
-        projectCwd,
-        externalSkillDirs,
-        skipPermissions,
-        body.model,
-      ).catch((err) => {
-        console.error('Improvement cycle failed:', err);
+        snapshotSize: snapshotSize || null,
+        permissionMode: skipPermissions ? 'skip' : 'approve',
       });
-    });
+      // Another request started a cycle while this one was preparing.
+      if (!cycle) {
+        return NextResponse.json(
+          { error: CYCLE_RUNNING_ERROR },
+          { status: 409 },
+        );
+      }
 
-    return NextResponse.json(cycle, { status: 201 });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+      // Fire-and-forget — client polls GET or listens via WebSocket. The runner
+      // records its own failures; this catch only keeps an unexpected error
+      // from becoming an unhandled rejection.
+      setImmediate(() => {
+        runClaudeResumeAsync(
+          cycle.id,
+          sessionId,
+          prompt,
+          projectCwd,
+          externalSkillDirs,
+          skipPermissions,
+          body.model,
+        ).catch((err) => {
+          console.error('Improvement cycle failed:', err);
+        });
+      });
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id: sessionId } = await params;
+      return NextResponse.json(cycle, { status: 201 });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
+    }
+  },
+);
 
-    let body: { cycleId?: string; action?: string } = {};
+export const PATCH = withUser(
+  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
     try {
-      body = await req.json();
-    } catch {
-      /* no body */
+      const { id: sessionId } = await params;
+
+      let body: { cycleId?: string; action?: string } = {};
+      try {
+        body = await req.json();
+      } catch {
+        /* no body */
+      }
+
+      if (body.action !== 'cancel' || !body.cycleId) {
+        return NextResponse.json(
+          { error: 'Expected { action: "cancel", cycleId }' },
+          { status: 400 },
+        );
+      }
+
+      const cycle = await getImprovementCycle(sessionId, body.cycleId);
+      if (!cycle)
+        return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+
+      if (cycle.status !== 'applying') {
+        return NextResponse.json(
+          { error: 'Cycle is not running' },
+          { status: 400 },
+        );
+      }
+
+      const killed = cancelJob(body.cycleId);
+      if (!killed) {
+        return NextResponse.json(
+          {
+            error:
+              'No running process found for this cycle — it may have just finished',
+          },
+          { status: 409 },
+        );
+      }
+
+      return NextResponse.json({ ok: true, status: 'cancelling' });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
     }
+  },
+);
 
-    if (body.action !== 'cancel' || !body.cycleId) {
-      return NextResponse.json(
-        { error: 'Expected { action: "cancel", cycleId }' },
-        { status: 400 },
-      );
-    }
+export const DELETE = withUser(
+  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+    try {
+      const { id: sessionId } = await params;
 
-    const cycle = await getImprovementCycle(sessionId, body.cycleId);
-    if (!cycle)
-      return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+      if (req.nextUrl.searchParams.get('clearRewound') === 'true') {
+        await deleteRewoundCycles(sessionId);
+        return NextResponse.json({ ok: true });
+      }
 
-    if (cycle.status !== 'applying') {
-      return NextResponse.json(
-        { error: 'Cycle is not running' },
-        { status: 400 },
-      );
-    }
+      const cycleId = req.nextUrl.searchParams.get('cycleId');
+      if (!cycleId)
+        return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
 
-    const killed = cancelJob(body.cycleId);
-    if (!killed) {
-      return NextResponse.json(
-        {
-          error:
-            'No running process found for this cycle — it may have just finished',
-        },
-        { status: 409 },
-      );
-    }
+      if (!(await deleteImprovementCycle(sessionId, cycleId)))
+        return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
-    return NextResponse.json({ ok: true, status: 'cancelling' });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
-
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id: sessionId } = await params;
-
-    if (req.nextUrl.searchParams.get('clearRewound') === 'true') {
-      await deleteRewoundCycles(sessionId);
       return NextResponse.json({ ok: true });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
     }
-
-    const cycleId = req.nextUrl.searchParams.get('cycleId');
-    if (!cycleId)
-      return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
-
-    if (!(await deleteImprovementCycle(sessionId, cycleId)))
-      return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
-
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+  },
+);

@@ -12,6 +12,7 @@ import {
   type Breach,
 } from './alert-store';
 import { env } from '@/config/env';
+import { getLocalUserId } from '@/lib/auth/local-user';
 
 const ACTIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 const CHECK_INTERVAL_MS = env.ALERT_CHECK_INTERVAL_MS;
@@ -64,6 +65,9 @@ interface BreachingSession {
 
 async function checkThresholds() {
   if (checking) return;
+  // Alerts belong to this machine's user (ADR-0008); until someone has
+  // signed in here, there is nobody to file them for.
+  if (!getLocalUserId()) return;
   checking = true;
   try {
     const { costThreshold, durationThresholdMs } = await getThresholds();

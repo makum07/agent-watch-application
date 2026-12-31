@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { listSessionArtifacts } from '@/features/session-analytics/server/session-artifacts';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  const { id: sessionId } = await params;
-  try {
-    return NextResponse.json({
-      artifacts: await listSessionArtifacts(sessionId),
-    });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+export const GET = withUser(
+  async (
+    _req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+  ) => {
+    const { id: sessionId } = await params;
+    try {
+      return NextResponse.json({
+        artifacts: await listSessionArtifacts(sessionId),
+      });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
+    }
+  },
+);
