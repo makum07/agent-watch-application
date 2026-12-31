@@ -2,19 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   discoverSessions,
   ingestSession,
+  visibleDiscoveredSessions,
 } from '@/lib/services/session-ingester';
 import { detectPatterns } from '@/lib/services/pattern-detector';
 import type { Session } from '@/types/session';
 import { withUser } from '@/lib/auth/current-user';
 
-export const GET = withUser(async (req: NextRequest) => {
+export const GET = withUser(async (req: NextRequest, _context, user) => {
   try {
     const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
-    const discovered = discoverSessions(sourceId).slice(0, 15);
+    const discovered = (
+      await visibleDiscoveredSessions(user.id, discoverSessions(sourceId))
+    ).slice(0, 15);
 
     const sessions: Session[] = [];
     for (const s of discovered) {
-      const session = await ingestSession(s.id, sourceId);
+      const session = await ingestSession(user.id, s.id, sourceId);
       if (session) sessions.push(session);
     }
 

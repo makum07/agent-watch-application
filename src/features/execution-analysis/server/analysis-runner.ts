@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type {
   ExecutionEnhancementOpportunity,
   ExecutionFinding,
@@ -36,6 +36,7 @@ type CycleUpdate = {
 };
 
 export async function updateExecutionAnalysisCycle(
+  userId: string,
   cycleId: string,
   updates: CycleUpdate,
 ): Promise<void> {
@@ -70,19 +71,29 @@ export async function updateExecutionAnalysisCycle(
   await getDb()
     .update(executionAnalysisCycles)
     .set(stripNul(set))
-    .where(eq(executionAnalysisCycles.id, cycleId));
+    .where(
+      and(
+        eq(executionAnalysisCycles.id, cycleId),
+        eq(executionAnalysisCycles.userId, userId),
+      ),
+    );
 }
 
 // The run outlives the request that started it, so a failed write has no
 // caller to go to: log it instead of letting it become an unhandled
 // rejection that stops the server.
-function updateInBackground(cycleId: string, updates: CycleUpdate): void {
-  updateExecutionAnalysisCycle(cycleId, updates).catch((err) =>
+function updateInBackground(
+  userId: string,
+  cycleId: string,
+  updates: CycleUpdate,
+): void {
+  updateExecutionAnalysisCycle(userId, cycleId, updates).catch((err) =>
     console.error(`Could not update analysis cycle ${cycleId}:`, err),
   );
 }
 
 export async function runExecutionAnalysis(
+  userId: string,
   cycleId: string,
   sessionId: string,
   prompt: string,
@@ -92,12 +103,14 @@ export async function runExecutionAnalysis(
   model?: string,
 ): Promise<void> {
   const resolvedModel = sanitizeClaudeCliModel(model);
-  const broadcast = createCycleBroadcaster({ sessionId, cycleId });
+  const broadcast = createCycleBroadcaster(userId, { sessionId, cycleId });
   const log = createStreamLogger('ea');
 
   try {
     broadcast('execution_analysis_started', {});
-    await updateExecutionAnalysisCycle(cycleId, { status: 'analyzing' });
+    await updateExecutionAnalysisCycle(userId, cycleId, {
+      status: 'analyzing',
+    });
 
     log.push({
       kind: 'system',
@@ -109,7 +122,7 @@ export async function runExecutionAnalysis(
       const resolvedActualModel = extractResolvedModel(event);
       const cliSessionId = extractCliSessionId(event);
       if (resolvedActualModel || cliSessionId) {
-        updateInBackground(cycleId, {
+        updateInBackground(userId, cycleId, {
           model: resolvedActualModel,
           cliSessionId,
         });
@@ -138,7 +151,7 @@ export async function runExecutionAnalysis(
 
     if (cancelled) {
       log.push({ kind: 'system', text: 'Analysis stopped by user.' });
-      await updateExecutionAnalysisCycle(cycleId, {
+      await updateExecutionAnalysisCycle(userId, cycleId, {
         status: 'cancelled',
         analysisResponse: responseText || null,
         streamEntries: log.entries.length > 0 ? log.entries : null,
@@ -173,7 +186,7 @@ export async function runExecutionAnalysis(
           text: `Salvaged ${salvagedFindings.length} finding(s) from the partial response before the failure.`,
         });
       }
-      await updateExecutionAnalysisCycle(cycleId, {
+      await updateExecutionAnalysisCycle(userId, cycleId, {
         status: 'failed',
         analysisResponse: responseText || null,
         executionFindings: salvagedFindings,
@@ -195,7 +208,7 @@ export async function runExecutionAnalysis(
         kind: 'system',
         text: `Analysis produced no output. ${hint}`,
       });
-      await updateExecutionAnalysisCycle(cycleId, {
+      await updateExecutionAnalysisCycle(userId, cycleId, {
         status: 'failed',
         streamEntries: log.entries.length > 0 ? log.entries : null,
       });
@@ -276,7 +289,7 @@ export async function runExecutionAnalysis(
       text: `Analysis completed. ${executionFindings?.length ?? 0} execution findings, ${outcomeFindings?.length ?? 0} outcome findings, ${enhancementOpportunities?.length ?? 0} enhancement opportunities generated.`,
     });
 
-    await updateExecutionAnalysisCycle(cycleId, {
+    await updateExecutionAnalysisCycle(userId, cycleId, {
       status: 'completed',
       analysisResponse: fullResponse,
       executionFindings,
@@ -292,17 +305,18 @@ export async function runExecutionAnalysis(
     // Fall back to the bare status if the stream log is what failed to save,
     // so the cycle does not stay 'analyzing' forever.
     try {
-      await updateExecutionAnalysisCycle(cycleId, {
+      await updateExecutionAnalysisCycle(userId, cycleId, {
         status: 'failed',
         streamEntries: log.entries.length > 0 ? log.entries : null,
       });
     } catch {
-      await updateExecutionAnalysisCycle(cycleId, { status: 'failed' }).catch(
-        (writeErr) =>
-          console.error(
-            `Could not record the failure of analysis cycle ${cycleId}:`,
-            writeErr,
-          ),
+      await updateExecutionAnalysisCycle(userId, cycleId, {
+        status: 'failed',
+      }).catch((writeErr) =>
+        console.error(
+          `Could not record the failure of analysis cycle ${cycleId}:`,
+          writeErr,
+        ),
       );
     }
     broadcast('execution_analysis_failed', { error: String(err) });

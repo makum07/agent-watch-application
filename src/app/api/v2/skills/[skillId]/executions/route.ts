@@ -8,15 +8,20 @@ export const GET = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ skillId: string }> },
+    user,
   ) => {
     try {
       const { skillId } = await params;
       const url = new URL(req.url);
       const limit = parseInt(url.searchParams.get('limit') ?? '50', 10);
       const offset = parseInt(url.searchParams.get('offset') ?? '0', 10);
-      return NextResponse.json(
-        await listSkillExecutions(skillId, { limit, offset }),
-      );
+      const page = await listSkillExecutions(user.id, skillId, {
+        limit,
+        offset,
+      });
+      if (!page)
+        return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
+      return NextResponse.json(page);
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });
     }

@@ -32,12 +32,16 @@ export type ToolTimelineResult =
   | { found: true; timeline: ToolTimelineEntry[] }
   | { found: false; error: 'Agent not found' | 'Session not found' };
 
-/** Every tool call one agent made, in order, with short input and result previews. */
+/**
+ * Every tool call one agent made, in order, with short input and result
+ * previews. An agent whose session is not `userId`'s is not found.
+ */
 export async function buildToolTimeline(
+  userId: string,
   sessionId: string,
   agentId: string,
 ): Promise<ToolTimelineResult> {
-  const agent = await getAgentFileInfo(agentId);
+  const agent = await getAgentFileInfo(userId, agentId);
 
   if (!agent || agent.sessionId !== sessionId) {
     return { found: false, error: 'Agent not found' };
@@ -47,7 +51,7 @@ export async function buildToolTimeline(
   if (agent.jsonlPath && fs.existsSync(agent.jsonlPath)) {
     convPath = agent.jsonlPath;
   } else {
-    const filePath = await getSessionFilePath(sessionId);
+    const filePath = await getSessionFilePath(userId, sessionId);
     if (!filePath) {
       return { found: false, error: 'Session not found' };
     }

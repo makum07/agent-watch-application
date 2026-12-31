@@ -9,6 +9,7 @@ import {
   markNotifiedInTeams,
   recordBreach,
   resolveEndedSessionAlerts,
+  sessionsOwnedByOthers,
   type Breach,
 } from './alert-store';
 import { env } from '@/config/env';
@@ -17,9 +18,12 @@ import { getLocalUserId } from '@/lib/auth/local-user';
 const ACTIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 const CHECK_INTERVAL_MS = env.ALERT_CHECK_INTERVAL_MS;
 
-async function getThresholds() {
-  const costThreshold = await getPreference('alertCostThreshold');
-  const durationHours = await getPreference('alertDurationThresholdHours');
+async function getThresholds(userId: string) {
+  const costThreshold = await getPreference(userId, 'alertCostThreshold');
+  const durationHours = await getPreference(
+    userId,
+    'alertDurationThresholdHours',
+  );
   return { costThreshold, durationThresholdMs: durationHours * 3_600_000 };
 }
 
@@ -31,11 +35,19 @@ let checking = false;
 export async function startThresholdMonitor() {
   if (intervalHandle) return;
 
-  const { costThreshold, durationThresholdMs } = await getThresholds();
-  const parts = [`cost: $${costThreshold}`];
-  if (durationThresholdMs > 0)
-    parts.push(`duration: ${durationThresholdMs / 3_600_000}h`);
-  else parts.push('duration: disabled');
+  // The thresholds are the local user's preferences; with nobody signed in
+  // yet, there is nothing to check until someone does.
+  const userId = getLocalUserId();
+  const parts: string[] = [];
+  if (userId) {
+    const { costThreshold, durationThresholdMs } = await getThresholds(userId);
+    parts.push(`cost: $${costThreshold}`);
+    if (durationThresholdMs > 0)
+      parts.push(`duration: ${durationThresholdMs / 3_600_000}h`);
+    else parts.push('duration: disabled');
+  } else {
+    parts.push('waiting for the first sign-in');
+  }
   parts.push(`interval: ${CHECK_INTERVAL_MS / 1000}s`);
   console.log(`> Threshold monitor started (${parts.join(', ')})`);
 
@@ -65,12 +77,13 @@ interface BreachingSession {
 
 async function checkThresholds() {
   if (checking) return;
-  // Alerts belong to this machine's user (ADR-0008); until someone has
-  // signed in here, there is nobody to file them for.
-  if (!getLocalUserId()) return;
+  // Alerts belong to this machine's user (ADR-0008, ADR-0009); until someone
+  // has signed in here, there is nobody to file them for.
+  const userId = getLocalUserId();
+  if (!userId) return;
   checking = true;
   try {
-    const { costThreshold, durationThresholdMs } = await getThresholds();
+    const { costThreshold, durationThresholdMs } = await getThresholds(userId);
     if (costThreshold <= 0 && durationThresholdMs <= 0) return;
 
     const sources = getSources();
@@ -151,13 +164,21 @@ async function checkThresholds() {
       }
     }
 
+    // A session another user on this machine indexed is theirs, not the
+    // local user's: leave it alone.
+    const othersSessions = await sessionsOwnedByOthers(
+      userId,
+      breaches.map((b) => b.sessionId),
+    );
+
     const wss = getWsServer();
     const toNotify: BreachingSession[] = [];
     for (const breach of breaches) {
-      const result = await recordBreach(breach);
+      if (othersSessions.has(breach.sessionId)) continue;
+      const result = await recordBreach(userId, breach);
       // A dismissed alert stays quiet in Teams too, until the session ends.
       if (result.outcome === 'dismissed') continue;
-      wss?.broadcast({
+      wss?.sendToUser(userId, {
         type:
           result.outcome === 'created'
             ? 'threshold_alert_created'
@@ -178,14 +199,15 @@ async function checkThresholds() {
       });
     }
 
-    for (const alert of await resolveEndedSessionAlerts([
+    for (const alert of await resolveEndedSessionAlerts(userId, [
       ...activeSessionIds,
     ])) {
-      wss?.broadcast({ type: 'threshold_alert_updated', alert });
+      wss?.sendToUser(userId, { type: 'threshold_alert_updated', alert });
     }
 
     if (toNotify.length > 0) {
       await sendConsolidatedTeamsNotification(
+        userId,
         toNotify,
         costThreshold,
         durationThresholdMs,
@@ -216,11 +238,12 @@ function fmtDate(d: Date) {
 }
 
 async function sendConsolidatedTeamsNotification(
+  userId: string,
   sessions: BreachingSession[],
   costThreshold: number,
   durationThresholdMs: number,
 ) {
-  const webhook = await getPreference('teamsWebhookUrl');
+  const webhook = await getPreference(userId, 'teamsWebhookUrl');
   if (!webhook) return;
 
   const publicUrl = env.AGENTWATCH_PUBLIC_URL || `http://localhost:${env.PORT}`;
@@ -385,7 +408,10 @@ async function sendConsolidatedTeamsNotification(
     });
 
     if (res.ok) {
-      await markNotifiedInTeams(sessions.map((s) => s.sessionId));
+      await markNotifiedInTeams(
+        userId,
+        sessions.map((s) => s.sessionId),
+      );
       console.log(
         `> Teams alert sent — ${deduped.length} session(s), total ${fmtCost(totalCost)}`,
       );

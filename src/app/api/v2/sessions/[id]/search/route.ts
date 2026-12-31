@@ -3,7 +3,11 @@ import { searchSessionMessages } from '@/features/session-analytics/server/sessi
 import { withUser } from '@/lib/auth/current-user';
 
 export const GET = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     const { id } = await params;
     const url = new URL(req.url);
     const q = url.searchParams.get('q')?.trim() ?? '';
@@ -19,7 +23,13 @@ export const GET = withUser(
 
     try {
       return NextResponse.json(
-        await searchSessionMessages(id, { q, agentTypes, roles, page, limit }),
+        await searchSessionMessages(user.id, id, {
+          q,
+          agentTypes,
+          roles,
+          page,
+          limit,
+        }),
       );
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });

@@ -9,7 +9,7 @@ import {
   pgTable,
   text,
 } from 'drizzle-orm/pg-core';
-import { DEFAULT_SOURCE_ID, epochMs, tsvector } from './columns';
+import { DEFAULT_SOURCE_ID, epochMs, ownerId, tsvector } from './columns';
 
 // The index built from a data source's JSONL records (ADR-0001): sessions,
 // their agents, artifacts and timeline, plus the searchable message text.
@@ -20,6 +20,12 @@ export const conversations = pgTable(
   'conversations',
   {
     id: text().primaryKey(),
+    /**
+     * The user who indexed the session. A session id is unique across the
+     * database, so a session another user already indexed is not found for
+     * anyone else (ADR-0009).
+     */
+    userId: ownerId(),
     sourceId: text().notNull().default(DEFAULT_SOURCE_ID),
     project: text().notNull(),
     created: epochMs(),
@@ -27,7 +33,10 @@ export const conversations = pgTable(
     filePath: text().notNull(),
     status: text().default('unknown'),
   },
-  (t) => [index('idx_conversations_source').on(t.sourceId)],
+  (t) => [
+    index('idx_conversations_source').on(t.sourceId),
+    index('idx_conversations_user').on(t.userId),
+  ],
 );
 
 export const agents = pgTable(
@@ -123,6 +132,7 @@ export const sessionHistory = pgTable(
   'session_history',
   {
     sessionId: text().primaryKey(),
+    userId: ownerId(),
     sourceId: text().notNull().default(DEFAULT_SOURCE_ID),
     title: text().notNull(),
     summary: text(),
@@ -151,6 +161,7 @@ export const sessionHistory = pgTable(
   },
   (t) => [
     index('idx_history_source').on(t.sourceId),
+    index('idx_history_user').on(t.userId),
     index('idx_history_last_opened').on(t.lastOpened.desc()),
     index('idx_history_pinned').on(t.isPinned, t.lastOpened.desc()),
     index('idx_history_project').on(t.project),
@@ -189,11 +200,20 @@ export const workspaceSnapshots = pgTable(
     sessionId: text()
       .notNull()
       .references(() => sessionHistory.sessionId, { onDelete: 'cascade' }),
+    /**
+     * The session's owner, copied onto each snapshot: snapshots are saved
+     * with an id the browser chooses and read by session id, so a column of
+     * their own lets every query filter in one condition (ADR-0009).
+     */
+    userId: ownerId(),
     savedAt: epochMs().notNull(),
     isAutoSave: boolean().default(true),
     name: text(),
     snapshotData: jsonb().notNull(),
     snapshotSize: bigint({ mode: 'number' }),
   },
-  (t) => [index('idx_workspace_session').on(t.sessionId, t.savedAt.desc())],
+  (t) => [
+    index('idx_workspace_session').on(t.sessionId, t.savedAt.desc()),
+    index('idx_workspace_user').on(t.userId),
+  ],
 );

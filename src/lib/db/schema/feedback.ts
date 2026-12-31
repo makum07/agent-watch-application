@@ -6,7 +6,7 @@ import {
   pgTable,
   text,
 } from 'drizzle-orm/pg-core';
-import { epochMs } from './columns';
+import { epochMs, ownerId } from './columns';
 
 // Feedback items and improvement cycles. Only AgentWatch holds this data:
 // it cannot be rebuilt from the JSONL records.
@@ -15,6 +15,7 @@ export const feedbackItems = pgTable(
   'feedback_items',
   {
     id: text().primaryKey(),
+    userId: ownerId(),
     sessionId: text().notNull(),
     agentId: text().notNull(),
     messageId: text(),
@@ -27,6 +28,7 @@ export const feedbackItems = pgTable(
   (t) => [
     index('idx_feedback_session').on(t.sessionId),
     index('idx_feedback_agent').on(t.sessionId, t.agentId),
+    index('idx_feedback_user').on(t.userId),
   ],
 );
 
@@ -34,6 +36,7 @@ export const improvementCycles = pgTable(
   'improvement_cycles',
   {
     id: text().primaryKey(),
+    userId: ownerId(),
     sessionId: text().notNull(),
     cycleNumber: integer().notNull(),
     feedbackIds: jsonb().notNull().default([]),
@@ -50,5 +53,6 @@ export const improvementCycles = pgTable(
   },
   (t) => [
     index('idx_improvements_session').on(t.sessionId, t.createdAt.desc()),
+    index('idx_improvements_user').on(t.userId),
   ],
 );

@@ -69,8 +69,10 @@ app.prepare().then(async () => {
             );
             return;
           }
+          // Each connection belongs to the user who opened it, and only
+          // receives that user's events (ADR-0009).
           rawWss.handleUpgrade(req, socket, head, (client) => {
-            rawWss.emit('connection', client, req);
+            appWss.addClient(client, user.id);
           });
         });
     }

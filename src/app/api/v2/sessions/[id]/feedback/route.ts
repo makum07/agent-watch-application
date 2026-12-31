@@ -11,10 +11,13 @@ export const GET = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ id: string }> },
+    user,
   ) => {
     try {
       const { id: sessionId } = await params;
-      return NextResponse.json({ items: await listFeedbackItems(sessionId) });
+      return NextResponse.json({
+        items: await listFeedbackItems(user.id, sessionId),
+      });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });
     }
@@ -22,7 +25,11 @@ export const GET = withUser(
 );
 
 export const POST = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
       const body = await req.json();
@@ -34,7 +41,12 @@ export const POST = withUser(
         );
       }
 
-      const item = await createFeedbackItem(sessionId, body);
+      const item = await createFeedbackItem(user.id, sessionId, body);
+      if (!item)
+        return NextResponse.json(
+          { error: 'Session not found' },
+          { status: 404 },
+        );
       return NextResponse.json(item, { status: 201 });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -43,7 +55,11 @@ export const POST = withUser(
 );
 
 export const PATCH = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
       const itemId = req.nextUrl.searchParams.get('itemId');
@@ -60,7 +76,7 @@ export const PATCH = withUser(
           { status: 400 },
         );
       }
-      const item = await updateFeedbackItem(sessionId, itemId, body);
+      const item = await updateFeedbackItem(user.id, sessionId, itemId, body);
       if (!item)
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       return NextResponse.json(item);
@@ -71,7 +87,11 @@ export const PATCH = withUser(
 );
 
 export const DELETE = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
       const itemId = req.nextUrl.searchParams.get('itemId');
@@ -81,7 +101,8 @@ export const DELETE = withUser(
           { status: 400 },
         );
       }
-      await deleteFeedbackItem(sessionId, itemId);
+      if (!(await deleteFeedbackItem(user.id, sessionId, itemId)))
+        return NextResponse.json({ error: 'Not found' }, { status: 404 });
       return NextResponse.json({ ok: true });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });

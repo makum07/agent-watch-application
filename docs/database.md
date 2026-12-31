@@ -6,6 +6,8 @@ AgentWatch keeps all its data in one Postgres database, and reaches it through [
 - data only AgentWatch has (feedback items, improvement cycles, skill analysis, threshold alerts, preferences), which cannot;
 - the people who can sign in, in Better Auth's tables (see "Sign-in tables" below).
 
+Each row of the first two kinds belongs to one user (see "Who owns each row" below).
+
 The app needs Postgres to start: run the steps below once before `npm run dev:server`.
 
 The app connects through a single setting, `DATABASE_URL`. Locally it points at Postgres in Docker; in the cloud it points at the managed database. Nothing else changes between the two.
@@ -112,7 +114,7 @@ Before ADR-0007, AgentWatch kept one SQLite file per data source (ADR-0003). Thi
 
 The first migration, `0000_baseline`, creates the tables in their final shape, replacing the twenty or so SQLite schema steps and repairs. No data was moved: the Postgres database starts empty, and old `data/*.db` files are no longer read (you can delete them).
 
-- **One database for every data source.** Tables that lived in a per-source file carry a `source_id` column instead: `conversations`, `session_history`, `skills` and `project_context_files`. The other tables belong to one of these through a session or skill id. Preferences and threshold alerts are app-wide.
+- **One database for every data source.** Tables that lived in a per-source file carry a `source_id` column instead: `conversations`, `session_history`, `skills` and `project_context_files`. The other tables belong to one of these through a session or skill id. Preferences and threshold alerts are not tied to a source; since ADR-0009 they belong to a user.
 - **Real types.**
   - Flags are `boolean`, not `0` and `1`.
   - JSON values are `jsonb`, not text.
@@ -138,11 +140,33 @@ Sign-in (ADR-0008) uses [Better Auth](https://www.better-auth.com), which keeps 
 
 Unlike the rest of the schema, their times are `timestamptz` rather than epoch milliseconds, because Better Auth reads and writes them as dates. Deleting a user deletes their sessions and accounts (`ON DELETE CASCADE`).
 
-To remove a test user from a local database:
+To remove a test user who has no data yet from a local database:
 
 ```sql
 DELETE FROM "user" WHERE email = 'someone@example.com';
 ```
+
+A user who owns rows (see "Who owns each row" below) cannot be deleted this way: the owner columns have no `ON DELETE` action, so no one's data disappears with an account by accident. Delete or reassign their rows first.
+
+## Who owns each row
+
+Every record belongs to a user (ADR-0009). The `0002_ownership` migration added a `user_id` column, referencing `"user".id` and indexed, to these tables:
+
+| Table | Owner |
+|---|---|
+| `conversations` | The user who indexed the session first. A session id is unique, so another user's copy of the same session is not found for them. |
+| `session_history` | The user who opened the session. |
+| `workspace_snapshots` | The session's owner, copied onto each snapshot so queries need no join. |
+| `feedback_items`, `improvement_cycles`, `execution_analysis_cycles` | The user who created them, on a session of theirs. |
+| `skill_analysis_cycles`, `skill_context_files`, `project_context_files` | The user who started the analysis or uploaded the document. |
+| `threshold_alerts` | The local user the threshold monitor filed it for. |
+| `user_preferences` | One row per user and key: the primary key is (`user_id`, `key`). |
+
+- Every write sets `user_id` and every read filters by the signed-in user, in the services (`src/lib/db/ownership.ts`). Another user's row is not found: the API answers 404.
+- `agents`, `artifacts`, `timeline_events`, `message_search` and `skill_executions` have no owner column. They are rebuilt from the records and read through their session's `conversations` row.
+- `skills` is not owned yet: a user sees a skill when one of their sessions ran it or they created an analysis cycle or document for it, and sees only their own executions, feedback, cycles and documents of it. Skills get a scope in step 6 (D-11).
+- `user_id` is nullable only for rows written before the migration. The first sign-in on a machine claims them: rows from that machine's data sources where the table has `source_id`, every unowned row in the other tables. Unowned rows are invisible until then, and stay invisible to everyone after it.
+- `unclaimed_preferences` (`key`, `value`, `updated_at`) holds the preferences saved before the migration, because a primary key column cannot be NULL. The first sign-in moves them into that user's preferences and empties it; nothing else writes to it.
 
 ## Tests
 

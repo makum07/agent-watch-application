@@ -6,9 +6,10 @@ export const DELETE = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ sessionId: string; snapshotId: string }> },
+    user,
   ) => {
     const { sessionId, snapshotId } = await params;
-    const deleted = await deleteSnapshot(sessionId, snapshotId);
+    const deleted = await deleteSnapshot(user.id, sessionId, snapshotId);
     if (!deleted)
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json({ ok: true });

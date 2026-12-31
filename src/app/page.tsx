@@ -1,6 +1,11 @@
 import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { listSessionHistory } from '@/features/sessions/server/session-history';
-import { discoverSessions } from '@/lib/services/session-ingester';
+import { getCurrentUser } from '@/lib/auth/current-user';
+import {
+  discoverSessions,
+  visibleDiscoveredSessions,
+} from '@/lib/services/session-ingester';
 import { extractFirstUserMessageInfo } from '@/lib/parser/agent-correlator';
 import { getDefaultSource } from '@/lib/sources';
 import { HomeClient } from './home-client';
@@ -8,6 +13,11 @@ import { HomeClient } from './home-client';
 export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
+  // src/proxy.ts sends signed-out visitors to sign-in; this covers a session
+  // that ended in between.
+  const user = await getCurrentUser();
+  if (!user) redirect('/sign-in');
+
   const cookieStore = await cookies();
   const sourceId = cookieStore.get('aw-source')?.value ?? getDefaultSource().id;
 
@@ -17,11 +27,13 @@ export default async function HomePage() {
   let allDiscovered: Awaited<ReturnType<typeof discoverSessions>> = [];
 
   try {
+    // Only the user's own sessions, and the ones on this machine nobody
+    // has indexed yet (ADR-0009).
     [pinned, recent, allHistory, allDiscovered] = await Promise.all([
-      listSessionHistory({ pinned: true, limit: 20 }, sourceId),
-      listSessionHistory({ limit: 20 }, sourceId),
-      listSessionHistory({ limit: 10000 }, sourceId),
-      discoverSessions(sourceId),
+      listSessionHistory(user.id, { pinned: true, limit: 20 }, sourceId),
+      listSessionHistory(user.id, { limit: 20 }, sourceId),
+      listSessionHistory(user.id, { limit: 10000 }, sourceId),
+      visibleDiscoveredSessions(user.id, discoverSessions(sourceId)),
     ]);
   } catch {
     // DB may not be ready on first run

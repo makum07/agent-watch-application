@@ -1,9 +1,10 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
 import { userPreferences } from '@/lib/db/schema/settings';
 
-// Settings the user changes in the app, kept in Postgres. Settings that
-// describe this machine (its data source folders) are in local-settings.ts.
+// Settings each user changes in the app, kept in Postgres per user
+// (ADR-0009). Settings that describe this machine (its data source folders)
+// are in local-settings.ts.
 
 export interface UserPreferences {
   alwaysResumeWorkspace: boolean;
@@ -32,8 +33,11 @@ export function isPreferenceKey(key: string): key is keyof UserPreferences {
 }
 
 /** Every preference, with the default for any the user has not set. */
-export async function getPreferences(): Promise<UserPreferences> {
-  const rows = await getDb().select().from(userPreferences);
+export async function getPreferences(userId: string): Promise<UserPreferences> {
+  const rows = await getDb()
+    .select()
+    .from(userPreferences)
+    .where(eq(userPreferences.userId, userId));
   const prefs: Record<string, unknown> = { ...DEFAULTS };
   for (const row of rows) {
     if (isPreferenceKey(row.key)) prefs[row.key] = row.value;
@@ -42,25 +46,29 @@ export async function getPreferences(): Promise<UserPreferences> {
 }
 
 export async function getPreference<K extends keyof UserPreferences>(
+  userId: string,
   key: K,
 ): Promise<UserPreferences[K]> {
   const [row] = await getDb()
     .select({ value: userPreferences.value })
     .from(userPreferences)
-    .where(eq(userPreferences.key, key));
+    .where(
+      and(eq(userPreferences.userId, userId), eq(userPreferences.key, key)),
+    );
   return row ? (row.value as UserPreferences[K]) : DEFAULTS[key];
 }
 
 export async function setPreference<K extends keyof UserPreferences>(
+  userId: string,
   key: K,
   value: UserPreferences[K],
 ): Promise<void> {
   const updatedAt = Date.now();
   await getDb()
     .insert(userPreferences)
-    .values({ key, value, updatedAt })
+    .values({ userId, key, value, updatedAt })
     .onConflictDoUpdate({
-      target: userPreferences.key,
+      target: [userPreferences.userId, userPreferences.key],
       set: { value, updatedAt },
     });
 }

@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/lib/db/client';
 import { thresholdAlerts } from '@/lib/db/schema/settings';
+import { createTestUser } from '@/testing/users';
 import {
   listAlerts,
   markNotifiedInTeams,
@@ -10,9 +11,15 @@ import {
   type Breach,
 } from './alert-store';
 
+let me: string;
+beforeAll(async () => {
+  me = await createTestUser();
+});
+
 async function insertAlert(
   id: string,
   fields: {
+    userId?: string;
     sessionId?: string;
     type?: 'cost' | 'duration';
     status?: string;
@@ -23,6 +30,7 @@ async function insertAlert(
     .insert(thresholdAlerts)
     .values({
       id,
+      userId: fields.userId ?? me,
       sessionId: fields.sessionId ?? 's1',
       source: 'default',
       project: 'proj',
@@ -56,7 +64,11 @@ function breach(overrides: Partial<Breach> = {}): Breach {
 }
 
 async function statuses() {
-  const { alerts } = await listAlerts({ status: null, limit: 50, offset: 0 });
+  const { alerts } = await listAlerts(me, {
+    status: null,
+    limit: 50,
+    offset: 0,
+  });
   return Object.fromEntries(alerts.map((a) => [a.id, a.status]));
 }
 
@@ -69,7 +81,7 @@ describe('listAlerts', () => {
     await insertAlert('old', { createdAt: 1, status: 'resolved' });
     await insertAlert('new', { createdAt: 2, sessionId: 's2' });
 
-    const result = await listAlerts({ status: null, limit: 50, offset: 0 });
+    const result = await listAlerts(me, { status: null, limit: 50, offset: 0 });
 
     expect(result.alerts.map((a) => a.id)).toEqual(['new', 'old']);
     expect(result.total).toBe(2);
@@ -92,7 +104,11 @@ describe('listAlerts', () => {
       status: 'dismissed',
     });
 
-    const result = await listAlerts({ status: 'active', limit: 1, offset: 1 });
+    const result = await listAlerts(me, {
+      status: 'active',
+      limit: 1,
+      offset: 1,
+    });
 
     expect(result.alerts.map((a) => a.id)).toEqual(['a']);
     expect(result.total).toBe(2);
@@ -101,7 +117,7 @@ describe('listAlerts', () => {
 
 describe('setAlertStatus', () => {
   it('returns null for an unknown alert', async () => {
-    expect(await setAlertStatus('missing', 'dismissed')).toBeNull();
+    expect(await setAlertStatus(me, 'missing', 'dismissed')).toBeNull();
   });
 
   it('dismisses every active alert for the same session and threshold type', async () => {
@@ -109,7 +125,7 @@ describe('setAlertStatus', () => {
     await insertAlert('duplicate');
     await insertAlert('other-type', { type: 'duration' });
 
-    const alert = await setAlertStatus('first', 'dismissed');
+    const alert = await setAlertStatus(me, 'first', 'dismissed');
 
     expect(alert).toMatchObject({ id: 'first', status: 'dismissed' });
     expect(alert!.resolvedAt).not.toBeNull();
@@ -123,34 +139,43 @@ describe('setAlertStatus', () => {
 
 describe('recordBreach', () => {
   it('creates an alert, then updates the same one while the session runs', async () => {
-    const first = await recordBreach(breach({ actualValue: 6 }));
+    const first = await recordBreach(me, breach({ actualValue: 6 }));
     const second = await recordBreach(
+      me,
       breach({ actualValue: 9, sessionCost: 9 }),
     );
 
     expect(first.outcome).toBe('created');
     expect(second.outcome).toBe('updated');
-    const { alerts } = await listAlerts({ status: null, limit: 50, offset: 0 });
+    const { alerts } = await listAlerts(me, {
+      status: null,
+      limit: 50,
+      offset: 0,
+    });
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ actualValue: 9, sessionCost: 9 });
   });
 
   it('reports a dismissed alert, so the monitor leaves it out of Teams', async () => {
-    const created = await recordBreach(breach());
+    const created = await recordBreach(me, breach());
     if (created.outcome === 'dismissed') throw new Error('unexpected');
-    await setAlertStatus(created.alert.id, 'dismissed');
+    await setAlertStatus(me, created.alert.id, 'dismissed');
 
-    expect(await recordBreach(breach({ actualValue: 12 }))).toEqual({
+    expect(await recordBreach(me, breach({ actualValue: 12 }))).toEqual({
       outcome: 'dismissed',
     });
     expect(Object.values(await statuses())).toEqual(['dismissed']);
   });
 
   it('keeps a cost alert and a duration alert apart', async () => {
-    await recordBreach(breach({ thresholdType: 'cost' }));
-    await recordBreach(breach({ thresholdType: 'duration' }));
+    await recordBreach(me, breach({ thresholdType: 'cost' }));
+    await recordBreach(me, breach({ thresholdType: 'duration' }));
 
-    const { alerts } = await listAlerts({ status: null, limit: 50, offset: 0 });
+    const { alerts } = await listAlerts(me, {
+      status: null,
+      limit: 50,
+      offset: 0,
+    });
     expect(alerts.map((a) => a.thresholdType).sort()).toEqual([
       'cost',
       'duration',
@@ -164,7 +189,7 @@ describe('resolveEndedSessionAlerts', () => {
     await insertAlert('ended', { sessionId: 'finished' });
     await insertAlert('dismissed', { sessionId: 'gone', status: 'dismissed' });
 
-    const resolved = await resolveEndedSessionAlerts(['still-running']);
+    const resolved = await resolveEndedSessionAlerts(me, ['still-running']);
 
     expect(resolved.map((a) => a.id)).toEqual(['ended']);
     expect(await statuses()).toEqual({
@@ -178,7 +203,7 @@ describe('resolveEndedSessionAlerts', () => {
     await insertAlert('a');
     await insertAlert('b', { sessionId: 's2' });
 
-    const resolved = await resolveEndedSessionAlerts([]);
+    const resolved = await resolveEndedSessionAlerts(me, []);
 
     expect(resolved).toHaveLength(2);
   });
@@ -189,7 +214,7 @@ describe('markNotifiedInTeams', () => {
     await insertAlert('told', { sessionId: 's1' });
     await insertAlert('other', { sessionId: 's2' });
 
-    await markNotifiedInTeams(['s1']);
+    await markNotifiedInTeams(me, ['s1']);
 
     const rows = await getDb()
       .select({
@@ -201,5 +226,29 @@ describe('markNotifiedInTeams', () => {
       told: true,
       other: false,
     });
+  });
+});
+
+describe("another user's alerts", () => {
+  it('are not listed, changed, resolved or updated', async () => {
+    const other = await createTestUser();
+    await insertAlert('theirs', { userId: other });
+
+    expect(
+      (await listAlerts(me, { status: null, limit: 50, offset: 0 })).total,
+    ).toBe(0);
+    expect(await setAlertStatus(me, 'theirs', 'dismissed')).toBeNull();
+    expect(await resolveEndedSessionAlerts(me, [])).toEqual([]);
+    // A breach of the same session is filed as the user's own alert.
+    expect((await recordBreach(me, breach())).outcome).toBe('created');
+
+    const { alerts } = await listAlerts(other, {
+      status: null,
+      limit: 50,
+      offset: 0,
+    });
+    expect(alerts.map((a) => [a.id, a.status, a.actualValue])).toEqual([
+      ['theirs', 'active', 7.5],
+    ]);
   });
 });

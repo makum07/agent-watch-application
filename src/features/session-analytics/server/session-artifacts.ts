@@ -1,9 +1,10 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
-import { artifacts } from '@/lib/db/schema/sessions';
+import { sessionOwnedBy } from '@/lib/db/ownership';
+import { artifacts, conversations } from '@/lib/db/schema/sessions';
 
-/** Every file a session's agents wrote, read or ran, oldest first. */
-export function listSessionArtifacts(sessionId: string) {
+/** Every file a session's agents wrote, read or ran, oldest first; empty unless the session is `userId`'s. */
+export function listSessionArtifacts(userId: string, sessionId: string) {
   return getDb()
     .select({
       id: artifacts.id,
@@ -16,6 +17,7 @@ export function listSessionArtifacts(sessionId: string) {
       content_preview: artifacts.contentPreview,
     })
     .from(artifacts)
+    .innerJoin(conversations, sessionOwnedBy(userId, artifacts.sessionId))
     .where(eq(artifacts.sessionId, sessionId))
     .orderBy(sql`${artifacts.timestamp} asc nulls first`, asc(artifacts.id));
 }

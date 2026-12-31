@@ -5,14 +5,35 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   text,
 } from 'drizzle-orm/pg-core';
-import { epochMs } from './columns';
+import { user } from './auth';
+import { epochMs, ownerId } from './columns';
 
-// App-wide data that is not tied to one data source.
+// Data that is not tied to one data source: each user's preferences and
+// threshold alerts.
 
-/** Settings such as alert thresholds, the Teams webhook and custom sources. */
-export const userPreferences = pgTable('user_preferences', {
+/** Each user's settings, such as alert thresholds and the Teams webhook. */
+export const userPreferences = pgTable(
+  'user_preferences',
+  {
+    userId: text()
+      .notNull()
+      .references(() => user.id),
+    key: text().notNull(),
+    value: jsonb().notNull(),
+    updatedAt: epochMs().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
+);
+
+/**
+ * Preferences saved before sign-in existed (ADR-0009). A primary key column
+ * cannot be NULL, so they wait here instead of in user_preferences until the
+ * first sign-in on a machine claims them; nothing else writes here.
+ */
+export const unclaimedPreferences = pgTable('unclaimed_preferences', {
   key: text().primaryKey(),
   value: jsonb().notNull(),
   updatedAt: epochMs().notNull(),
@@ -23,6 +44,8 @@ export const thresholdAlerts = pgTable(
   'threshold_alerts',
   {
     id: text().primaryKey(),
+    /** The local user the threshold monitor filed it for (ADR-0008). */
+    userId: ownerId(),
     sessionId: text().notNull(),
     /** The data source's label, shown in the alert. */
     source: text().notNull(),
@@ -43,5 +66,6 @@ export const thresholdAlerts = pgTable(
   (t) => [
     index('idx_threshold_alerts_session').on(t.sessionId),
     index('idx_threshold_alerts_status').on(t.status, t.createdAt.desc()),
+    index('idx_threshold_alerts_user').on(t.userId),
   ],
 );

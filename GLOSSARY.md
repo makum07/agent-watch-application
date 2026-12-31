@@ -118,6 +118,14 @@ _Avoid_: account, member, login
 The user last signed in on this machine, kept as `localUserId` in its local settings. Work the server does with no request behind it, such as the threshold monitor, runs as this user, and waits until someone has signed in.
 _Avoid_: default user, machine user
 
+**Ownership**:
+Which user a record belongs to, in its `user_id` column (ADR-0009). Every query filters by it, and another user's record is not found. A session belongs to the user who indexed it first. (Not to be confused with a Registered Project's owner, a team role.)
+_Avoid_: author, creator
+
+**Claim**:
+Giving the records written before sign-in existed, which belong to nobody, to the first user who signs in on a machine. Records still unowned after that are invisible to everyone.
+_Avoid_: migrate, adopt
+
 ### Storage
 
 **Local Settings**:

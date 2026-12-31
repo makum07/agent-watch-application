@@ -4,7 +4,11 @@ import { setAlertStatus } from '@/features/alerts/server/alert-store';
 import { withUser } from '@/lib/auth/current-user';
 
 export const PATCH = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     const { id } = await params;
     const body = await req.json();
     const { status } = body;
@@ -16,13 +20,13 @@ export const PATCH = withUser(
       );
     }
 
-    const alert = await setAlertStatus(id, status);
+    const alert = await setAlertStatus(user.id, id, status);
     if (!alert) {
       return NextResponse.json({ error: 'Alert not found' }, { status: 404 });
     }
 
     const wss = getWsServer();
-    wss?.broadcast({ type: 'threshold_alert_updated', alert });
+    wss?.sendToUser(user.id, { type: 'threshold_alert_updated', alert });
 
     return NextResponse.json({ alert });
   },

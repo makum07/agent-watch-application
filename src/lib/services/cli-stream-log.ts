@@ -5,10 +5,17 @@
 
 import { getWsServer } from '@/lib/websocket/ws-server';
 
-/** The `{ type, ...correlation, ...payload }` broadcast shape shared by every cycle-based feature. */
-export function createCycleBroadcaster(correlation: Record<string, unknown>) {
+/**
+ * The `{ type, ...correlation, ...payload }` event shape shared by every
+ * cycle-based feature, sent only to the connections of the user who started
+ * the cycle (ADR-0009).
+ */
+export function createCycleBroadcaster(
+  userId: string,
+  correlation: Record<string, unknown>,
+) {
   const wss = getWsServer();
   return (type: string, payload: Record<string, unknown> = {}) => {
-    wss?.broadcast({ type, ...correlation, ...payload } as never);
+    wss?.sendToUser(userId, { type, ...correlation, ...payload } as never);
   };
 }

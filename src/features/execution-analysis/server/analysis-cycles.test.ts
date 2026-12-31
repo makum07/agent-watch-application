@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/lib/db/client';
 import { feedbackItems, improvementCycles } from '@/lib/db/schema/feedback';
 import {
+  fixtureOwner,
   insertAgent,
   insertSession,
   resetSessions,
 } from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import type { Session } from '@/types/session';
 import {
   buildPromptData,
@@ -16,20 +18,28 @@ import {
 } from './analysis-cycles';
 import { updateExecutionAnalysisCycle } from './analysis-runner';
 
+let me: string;
 beforeEach(async () => {
   await resetSessions();
   await getDb().delete(feedbackItems);
   await getDb().delete(improvementCycles);
+  me = await fixtureOwner();
   await insertSession('s1');
   await insertSession('s2');
 });
 
+async function create(sessionId: string, prompt: string) {
+  const cycle = await createAnalysisCycle(me, sessionId, prompt);
+  if (!cycle) throw new Error(`Session ${sessionId} is not the user's`);
+  return cycle;
+}
+
 describe('analysis cycles', () => {
   it('numbers new cycles per session and lists them newest first', async () => {
-    const first = await createAnalysisCycle('s1', 'prompt one');
+    const first = await create('s1', 'prompt one');
     await new Promise((r) => setTimeout(r, 2));
-    const second = await createAnalysisCycle('s1', 'prompt two');
-    await createAnalysisCycle('s2', 'other session');
+    const second = await create('s1', 'prompt two');
+    await create('s2', 'other session');
 
     expect(first).toMatchObject({
       sessionId: 's1',
@@ -41,7 +51,7 @@ describe('analysis cycles', () => {
       completedAt: null,
     });
     expect(second.cycleNumber).toBe(2);
-    expect((await listAnalysisCycles('s1')).map((c) => c.id)).toEqual([
+    expect((await listAnalysisCycles(me, 's1')).map((c) => c.id)).toEqual([
       second.id,
       first.id,
     ]);
@@ -49,35 +59,35 @@ describe('analysis cycles', () => {
 
   it('gives cycles started at the same time different numbers', async () => {
     const cycles = await Promise.all(
-      Array.from({ length: 5 }, (_, i) => createAnalysisCycle('s1', `p${i}`)),
+      Array.from({ length: 5 }, (_, i) => create('s1', `p${i}`)),
     );
     expect(cycles.map((c) => c.cycleNumber).sort()).toEqual([1, 2, 3, 4, 5]);
   });
 
   it('reports a cycle status, and null for another session’s cycle', async () => {
-    const cycle = await createAnalysisCycle('s1', 'p');
+    const cycle = await create('s1', 'p');
 
-    expect(await getAnalysisCycleStatus('s1', cycle.id)).toBe('analyzing');
-    expect(await getAnalysisCycleStatus('s2', cycle.id)).toBeNull();
+    expect(await getAnalysisCycleStatus(me, 's1', cycle.id)).toBe('analyzing');
+    expect(await getAnalysisCycleStatus(me, 's2', cycle.id)).toBeNull();
   });
 
   it('deletes only within the session', async () => {
-    const cycle = await createAnalysisCycle('s1', 'p');
+    const cycle = await create('s1', 'p');
 
-    expect(await deleteAnalysisCycle('s2', cycle.id)).toBe(false);
-    expect(await deleteAnalysisCycle('s1', cycle.id)).toBe(true);
-    expect(await listAnalysisCycles('s1')).toEqual([]);
+    expect(await deleteAnalysisCycle(me, 's2', cycle.id)).toBe(false);
+    expect(await deleteAnalysisCycle(me, 's1', cycle.id)).toBe(true);
+    expect(await listAnalysisCycles(me, 's1')).toEqual([]);
   });
 
   it('stores findings and stream entries as JSON, without NUL characters', async () => {
-    const cycle = await createAnalysisCycle('s1', 'p');
+    const cycle = await create('s1', 'p');
     const finding = {
       title: 'Skipped\u0000 the tests',
       severity: 'high',
       agentId: 'a1',
     };
 
-    await updateExecutionAnalysisCycle(cycle.id, {
+    await updateExecutionAnalysisCycle(me, cycle.id, {
       status: 'completed',
       analysisResponse: 'done\u0000',
       executionFindings: [finding] as never,
@@ -87,7 +97,7 @@ describe('analysis cycles', () => {
       model: 'claude-test',
     });
 
-    const [stored] = await listAnalysisCycles('s1');
+    const [stored] = await listAnalysisCycles(me, 's1');
     expect(stored).toMatchObject({
       status: 'completed',
       analysisResponse: 'done',
@@ -108,6 +118,7 @@ describe('analysis prompt data', () => {
     });
     await getDb().insert(feedbackItems).values({
       id: 'f1',
+      userId: me,
       sessionId: 's1',
       agentId: 'a1',
       category: 'missing_context',
@@ -119,6 +130,7 @@ describe('analysis prompt data', () => {
       .insert(improvementCycles)
       .values({
         id: 'i1',
+        userId: me,
         sessionId: 's1',
         cycleNumber: 1,
         feedbackIds: ['f1'],
@@ -126,8 +138,8 @@ describe('analysis prompt data', () => {
         status: 'completed',
         createdAt: 2,
       });
-    const prior = await createAnalysisCycle('s1', 'p');
-    await updateExecutionAnalysisCycle(prior.id, {
+    const prior = await create('s1', 'p');
+    await updateExecutionAnalysisCycle(me, prior.id, {
       status: 'completed',
       executionFindings: [{ title: 'Old', severity: 'low' }] as never,
     });
@@ -161,7 +173,7 @@ describe('analysis prompt data', () => {
         },
       ],
     } as unknown as Session;
-    const data = await buildPromptData('s1', session);
+    const data = (await buildPromptData(me, 's1', session))!;
 
     expect(data.agentJsonlPaths.get('a1')).toBe('/recorded/a1.jsonl');
     expect(data.feedbackItems).toMatchObject([
@@ -185,5 +197,23 @@ describe('analysis prompt data', () => {
         executionFindings: [{ title: 'Old', severity: 'low' }],
       },
     ]);
+  });
+});
+
+describe("another user's analyses", () => {
+  it('cannot be seen, read or deleted, and their session takes none', async () => {
+    const cycle = await create('s1', 'p');
+    const other = await createTestUser();
+
+    expect(await listAnalysisCycles(other, 's1')).toEqual([]);
+    expect(await getAnalysisCycleStatus(other, 's1', cycle.id)).toBeNull();
+    expect(await deleteAnalysisCycle(other, 's1', cycle.id)).toBe(false);
+    expect(await createAnalysisCycle(other, 's1', 'p')).toBeNull();
+    expect(
+      await buildPromptData(other, 's1', { agents: [] } as unknown as Session),
+    ).toBeNull();
+    await updateExecutionAnalysisCycle(other, cycle.id, { status: 'failed' });
+
+    expect(await getAnalysisCycleStatus(me, 's1', cycle.id)).toBe('analyzing');
   });
 });

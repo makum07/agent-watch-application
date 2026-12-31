@@ -9,7 +9,15 @@ import type { ProjectContextFile } from '@/types/skills';
 
 // Context documents shared by every skill in a project, listed per data
 // source. The files stay on disk under data/; only their rows are in the
-// database.
+// database. Each document is its uploader's (ADR-0009).
+
+/** The condition "this document is `userId`'s". */
+function ownFile(userId: string, fileId: string) {
+  return and(
+    eq(projectContextFiles.id, fileId),
+    eq(projectContextFiles.userId, userId),
+  );
+}
 
 // Deterministic, filesystem-safe slug for a project string — project names
 // can contain slashes/spaces (e.g. "Zeroni Product/ZER-app"), which would
@@ -34,6 +42,7 @@ function mapProjectContextFileRow(
 }
 
 export async function listProjectContextFiles(
+  userId: string,
   project: string,
   sourceId?: string,
 ): Promise<ProjectContextFile[]> {
@@ -42,6 +51,7 @@ export async function listProjectContextFiles(
     .from(projectContextFiles)
     .where(
       and(
+        eq(projectContextFiles.userId, userId),
         eq(projectContextFiles.sourceId, sourceIdFor(sourceId)),
         eq(projectContextFiles.project, project),
       ),
@@ -51,24 +61,26 @@ export async function listProjectContextFiles(
 }
 
 export async function getProjectContextFile(
+  userId: string,
   fileId: string,
 ): Promise<ProjectContextFile | null> {
   const [row] = await getDb()
     .select()
     .from(projectContextFiles)
-    .where(eq(projectContextFiles.id, fileId));
+    .where(ownFile(userId, fileId));
   return row ? mapProjectContextFileRow(row) : null;
 }
 
 // For image context files, "viewing" the file means previewing the raw
 // bytes, not the extracted-text placeholder (see extractContextFileText).
 export async function getProjectContextFileRawBuffer(
+  userId: string,
   fileId: string,
 ): Promise<Buffer | null> {
   const [row] = await getDb()
     .select({ rawPath: projectContextFiles.rawPath })
     .from(projectContextFiles)
-    .where(eq(projectContextFiles.id, fileId));
+    .where(ownFile(userId, fileId));
   if (!row) return null;
   try {
     return fs.readFileSync(row.rawPath);
@@ -78,6 +90,7 @@ export async function getProjectContextFileRawBuffer(
 }
 
 export async function createProjectContextFile(
+  userId: string,
   project: string,
   filename: string,
   mimeType: string,
@@ -91,6 +104,7 @@ export async function createProjectContextFile(
     .insert(projectContextFiles)
     .values({
       id: crypto.randomUUID(),
+      userId,
       sourceId: sourceIdFor(sourceId),
       project,
       filename: stripNul(filename),
@@ -106,10 +120,14 @@ export async function createProjectContextFile(
   return mapProjectContextFileRow(row);
 }
 
-export async function deleteProjectContextFile(fileId: string): Promise<void> {
+/** Returns false when the user has no document with this id. */
+export async function deleteProjectContextFile(
+  userId: string,
+  fileId: string,
+): Promise<boolean> {
   const deleted = await getDb()
     .delete(projectContextFiles)
-    .where(eq(projectContextFiles.id, fileId))
+    .where(ownFile(userId, fileId))
     .returning({
       rawPath: projectContextFiles.rawPath,
       textPath: projectContextFiles.textPath,
@@ -124,4 +142,5 @@ export async function deleteProjectContextFile(fileId: string): Promise<void> {
       }
     }
   }
+  return deleted.length > 0;
 }

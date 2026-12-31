@@ -4,7 +4,7 @@ import { APIError } from 'better-auth/api';
 import { env } from '@/config/env';
 import { getDb } from '@/lib/db/client';
 import { account, session, user, verification } from '@/lib/db/schema/auth';
-import { recordLocalUser } from './local-user';
+import { recordSignIn } from './local-user';
 import { MIN_PASSWORD_LENGTH } from './rules';
 
 // Sign-in (ADR-0008). This folder is the only code that knows Better Auth:
@@ -77,9 +77,11 @@ export function createAuth({
       },
       session: {
         create: {
-          // Every sign-in, including the one right after sign-up.
+          // Every sign-in, including the one right after sign-up. The
+          // first one on this machine claims the data written before
+          // sign-in existed (ADR-0009).
           after: async (newSession) => {
-            recordLocalUser(newSession.userId);
+            await recordSignIn(newSession.userId);
           },
         },
       },

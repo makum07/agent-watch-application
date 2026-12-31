@@ -12,7 +12,16 @@ import {
 import { skillExecutions, skills } from '@/lib/db/schema/skills';
 import { correlateAgents } from '@/lib/parser/agent-correlator';
 import { resetSessions } from '@/testing/session-fixtures';
-import { forceReindex, ingestSession } from './session-ingester';
+import { createTestUser } from '@/testing/users';
+import {
+  discoverSessions,
+  forceReindex,
+  getAgentFileInfo,
+  getAgentMessages,
+  getSessionFilePath,
+  ingestSession,
+  visibleDiscoveredSessions,
+} from './session-ingester';
 
 // Wrapped so a test can count how often a session is actually indexed.
 vi.mock('@/lib/parser/agent-correlator', async (importOriginal) => {
@@ -92,7 +101,9 @@ async function rowCounts() {
   };
 }
 
+let me: string;
 beforeEach(async () => {
+  me = await createTestUser();
   await resetSessions();
   await getDb().delete(skills);
   writeSession(transcript);
@@ -101,7 +112,7 @@ beforeEach(async () => {
 
 describe('ingestSession', () => {
   it('indexes a session from its transcript', async () => {
-    const session = await ingestSession(SESSION_ID);
+    const session = await ingestSession(me, SESSION_ID);
 
     expect(session).toMatchObject({
       id: SESSION_ID,
@@ -126,6 +137,7 @@ describe('ingestSession', () => {
 
     const [conversation] = await getDb().select().from(conversations);
     expect(conversation.sourceId).toBe('default');
+    expect(conversation.userId).toBe(me);
     const texts = await getDb()
       .select({ text: messageSearch.text })
       .from(messageSearch)
@@ -140,8 +152,8 @@ describe('ingestSession', () => {
 
   it('indexes the same session once when asked twice at the same time', async () => {
     const [a, b] = await Promise.all([
-      ingestSession(SESSION_ID),
-      ingestSession(SESSION_ID),
+      ingestSession(me, SESSION_ID),
+      ingestSession(me, SESSION_ID),
     ]);
 
     expect(a?.totalAgents).toBe(1);
@@ -156,12 +168,12 @@ describe('ingestSession', () => {
   });
 
   it('re-indexes without duplicates while another index of the session runs', async () => {
-    await ingestSession(SESSION_ID);
+    await ingestSession(me, SESSION_ID);
 
     const results = await Promise.all([
-      forceReindex(SESSION_ID),
-      forceReindex(SESSION_ID),
-      ingestSession(SESSION_ID),
+      forceReindex(me, SESSION_ID),
+      forceReindex(me, SESSION_ID),
+      ingestSession(me, SESSION_ID),
     ]);
 
     expect(results.map((s) => s?.totalAgents)).toEqual([1, 1, 1]);
@@ -175,6 +187,50 @@ describe('ingestSession', () => {
   });
 
   it('returns null for a session in no data source', async () => {
-    expect(await ingestSession('missing')).toBeNull();
+    expect(await ingestSession(me, 'missing')).toBeNull();
+  });
+});
+
+describe('a session another user indexed', () => {
+  it('is not found, re-indexed or taken over by a second user', async () => {
+    const first = await ingestSession(me, SESSION_ID);
+    const other = await createTestUser();
+
+    expect(await ingestSession(other, SESSION_ID)).toBeNull();
+    expect(await forceReindex(other, SESSION_ID)).toBeNull();
+    expect(await getSessionFilePath(other, SESSION_ID)).toBeNull();
+    const agentId = first!.agents[0].id;
+    expect(await getAgentFileInfo(other, agentId)).toBeNull();
+    expect(await getAgentMessages(other, SESSION_ID, agentId)).toBeNull();
+
+    const [row] = await getDb().select().from(conversations);
+    expect(row.userId).toBe(me);
+    expect(correlateAgents).toHaveBeenCalledTimes(1);
+    expect(await ingestSession(me, SESSION_ID)).toMatchObject({
+      totalAgents: 1,
+    });
+    expect(await getAgentFileInfo(me, agentId)).toMatchObject({
+      sessionId: SESSION_ID,
+    });
+  });
+
+  it('is left out of the sessions found on disk for the second user', async () => {
+    await ingestSession(me, SESSION_ID);
+    const other = await createTestUser();
+    const onDisk = discoverSessions();
+
+    expect(onDisk.map((s) => s.id)).toEqual([SESSION_ID]);
+    expect(
+      (await visibleDiscoveredSessions(me, onDisk)).map((s) => s.id),
+    ).toEqual([SESSION_ID]);
+    expect(await visibleDiscoveredSessions(other, onDisk)).toEqual([]);
+  });
+
+  it('is not found for anyone while it has no owner', async () => {
+    await ingestSession(me, SESSION_ID);
+    await getDb().update(conversations).set({ userId: null });
+
+    expect(await ingestSession(me, SESSION_ID)).toBeNull();
+    expect(await visibleDiscoveredSessions(me, discoverSessions())).toEqual([]);
   });
 });

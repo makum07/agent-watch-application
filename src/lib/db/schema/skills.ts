@@ -8,11 +8,15 @@ import {
   text,
   unique,
 } from 'drizzle-orm/pg-core';
-import { DEFAULT_SOURCE_ID, epochMs } from './columns';
+import { DEFAULT_SOURCE_ID, epochMs, ownerId } from './columns';
 import { conversations } from './sessions';
 
 // The skill registry, built from the skills sessions actually ran, plus
 // skill analysis cycles and the context documents analysis reads.
+//
+// A skill row itself has no owner yet: it is shared by everyone whose
+// sessions ran it, and each user sees only their own executions, cycles and
+// documents of it (ADR-0009). Step 6 (D-11) gives skills a proper scope.
 
 export const skills = pgTable(
   'skills',
@@ -69,6 +73,7 @@ export const skillAnalysisCycles = pgTable(
   'skill_analysis_cycles',
   {
     id: text().primaryKey(),
+    userId: ownerId(),
     skillId: text()
       .notNull()
       .references(() => skills.id),
@@ -92,13 +97,17 @@ export const skillAnalysisCycles = pgTable(
     createdAt: epochMs().notNull(),
     completedAt: epochMs(),
   },
-  (t) => [index('idx_skill_analysis_skill').on(t.skillId, t.createdAt.desc())],
+  (t) => [
+    index('idx_skill_analysis_skill').on(t.skillId, t.createdAt.desc()),
+    index('idx_skill_analysis_user').on(t.userId),
+  ],
 );
 
 export const skillContextFiles = pgTable(
   'skill_context_files',
   {
     id: text().primaryKey(),
+    userId: ownerId(),
     skillId: text()
       .notNull()
       .references(() => skills.id),
@@ -110,7 +119,10 @@ export const skillContextFiles = pgTable(
     extractedText: text().notNull(),
     createdAt: epochMs().notNull(),
   },
-  (t) => [index('idx_context_files_skill').on(t.skillId, t.createdAt.desc())],
+  (t) => [
+    index('idx_context_files_skill').on(t.skillId, t.createdAt.desc()),
+    index('idx_context_files_user').on(t.userId),
+  ],
 );
 
 /** Context documents shared by every skill in a project, uploaded once. */
@@ -118,6 +130,7 @@ export const projectContextFiles = pgTable(
   'project_context_files',
   {
     id: text().primaryKey(),
+    userId: ownerId(),
     sourceId: text().notNull().default(DEFAULT_SOURCE_ID),
     project: text().notNull(),
     filename: text().notNull(),
@@ -134,5 +147,6 @@ export const projectContextFiles = pgTable(
       t.project,
       t.createdAt.desc(),
     ),
+    index('idx_project_context_files_user').on(t.userId),
   ],
 );

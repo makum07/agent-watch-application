@@ -1,5 +1,5 @@
 import { index, integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
-import { epochMs } from './columns';
+import { epochMs, ownerId } from './columns';
 import { conversations } from './sessions';
 
 // Execution analysis cycles: Claude Code judging every agent of a session
@@ -9,6 +9,7 @@ export const executionAnalysisCycles = pgTable(
   'execution_analysis_cycles',
   {
     id: text().primaryKey(),
+    userId: ownerId(),
     sessionId: text()
       .notNull()
       .references(() => conversations.id),
@@ -29,5 +30,6 @@ export const executionAnalysisCycles = pgTable(
   },
   (t) => [
     index('idx_exec_analysis_session').on(t.sessionId, t.createdAt.desc()),
+    index('idx_exec_analysis_user').on(t.userId),
   ],
 );

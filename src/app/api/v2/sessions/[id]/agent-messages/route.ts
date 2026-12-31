@@ -5,7 +5,11 @@ import { withUser } from '@/lib/auth/current-user';
 // Flat route: GET /api/v2/sessions/:id/agent-messages?agentId=...&page=0&limit=50
 // Avoids double dynamic segments which Turbopack doesn't handle well
 export const GET = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id } = await params;
       const url = new URL(req.url);
@@ -21,6 +25,7 @@ export const GET = withUser(
       }
 
       const result = await getAgentMessages(
+        user.id,
         id,
         agentId,
         page,

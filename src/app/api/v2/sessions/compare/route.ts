@@ -144,7 +144,7 @@ function pctDelta(a: number, b: number): number {
   return ((b - a) / a) * 100;
 }
 
-export const GET = withUser(async (req: NextRequest) => {
+export const GET = withUser(async (req: NextRequest, _context, user) => {
   try {
     const idA = req.nextUrl.searchParams.get('a');
     const idB = req.nextUrl.searchParams.get('b');
@@ -157,8 +157,8 @@ export const GET = withUser(async (req: NextRequest) => {
     }
 
     const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
-    const sessionA = await ingestSession(idA, sourceId);
-    const sessionB = await ingestSession(idB, sourceId);
+    const sessionA = await ingestSession(user.id, idA, sourceId);
+    const sessionB = await ingestSession(user.id, idB, sourceId);
 
     if (!sessionA)
       return NextResponse.json(

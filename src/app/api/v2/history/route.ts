@@ -5,7 +5,7 @@ import {
 } from '@/features/sessions/server/session-history';
 import { withUser } from '@/lib/auth/current-user';
 
-export const GET = withUser(async (req: NextRequest) => {
+export const GET = withUser(async (req: NextRequest, _context, user) => {
   try {
     const url = new URL(req.url);
     const q = url.searchParams.get('q');
@@ -17,11 +17,12 @@ export const GET = withUser(async (req: NextRequest) => {
     const sourceId = url.searchParams.get('source') ?? undefined;
 
     if (q) {
-      const results = await searchSessions(q, limit, sourceId);
+      const results = await searchSessions(user.id, q, limit, sourceId);
       return NextResponse.json({ sessions: results, total: results.length });
     }
 
     const sessions = await listSessionHistory(
+      user.id,
       {
         limit,
         offset,

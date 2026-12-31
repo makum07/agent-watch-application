@@ -2,6 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
+import { sessionOwnedBy } from '@/lib/db/ownership';
 import { conversations } from '@/lib/db/schema/sessions';
 import { skillExecutions } from '@/lib/db/schema/skills';
 import {
@@ -61,7 +62,9 @@ export function resolveSkillProjectCwd(
 // from the JSONL of every session that has executed this skill and pass them
 // back via `--add-dir` — otherwise Edit/Write on the real definition file is
 // blocked by Claude Code's workspace boundary regardless of hook approval.
+// Only the user's own sessions are read (ADR-0009).
 export async function resolveExternalSkillDirs(
+  userId: string,
   skillId: string,
   cwd: string,
 ): Promise<string[]> {
@@ -69,7 +72,10 @@ export async function resolveExternalSkillDirs(
     const rows = await getDb()
       .selectDistinct({ filePath: conversations.filePath })
       .from(skillExecutions)
-      .innerJoin(conversations, eq(conversations.id, skillExecutions.sessionId))
+      .innerJoin(
+        conversations,
+        sessionOwnedBy(userId, skillExecutions.sessionId),
+      )
       .where(eq(skillExecutions.skillId, skillId));
     const jsonlPaths = rows.map((r) => r.filePath).filter(Boolean);
     return findExternalSkillDirsForSessions(jsonlPaths, cwd);

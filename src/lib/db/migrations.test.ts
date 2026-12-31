@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { getTableName, is, sql } from 'drizzle-orm';
 import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
@@ -85,6 +88,67 @@ describe('database migrations', () => {
     expect(await find('zeron')).toEqual(['s1']);
     expect(await find('payment')).toEqual(['s1']);
     expect(await find('invoice')).toEqual([]);
+  });
+});
+
+describe('the ownership migration (0002)', () => {
+  /** A copy of db/migrations holding only the migrations up to `tag`. */
+  function migrationsUpTo(tag: string): string {
+    const dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'agentwatch-migrations-'),
+    );
+    const journal = JSON.parse(
+      fs.readFileSync(
+        path.join(MIGRATIONS_FOLDER, 'meta/_journal.json'),
+        'utf8',
+      ),
+    ) as { entries: { tag: string }[] };
+    const keep = journal.entries.slice(
+      0,
+      journal.entries.findIndex((e) => e.tag === tag) + 1,
+    );
+    fs.mkdirSync(path.join(dir, 'meta'));
+    fs.writeFileSync(
+      path.join(dir, 'meta/_journal.json'),
+      JSON.stringify({ ...journal, entries: keep }),
+    );
+    for (const entry of keep) {
+      fs.copyFileSync(
+        path.join(MIGRATIONS_FOLDER, `${entry.tag}.sql`),
+        path.join(dir, `${entry.tag}.sql`),
+      );
+    }
+    return dir;
+  }
+
+  it('keeps the rows written before it, with no owner, and sets preferences aside', async () => {
+    const db = drizzle({ client: new PGlite(), casing: 'snake_case' });
+    await migrate(db, { migrationsFolder: migrationsUpTo('0001_auth') });
+    await db.execute(
+      sql`INSERT INTO conversations (id, project, file_path) VALUES ('s1', 'proj', '/x/s1.jsonl')`,
+    );
+    await db.execute(
+      sql`INSERT INTO feedback_items (id, session_id, agent_id, category, text, created_at) VALUES ('f1', 's1', 'a1', 'other', 'Old note', 1)`,
+    );
+    await db.execute(
+      sql`INSERT INTO user_preferences (key, value, updated_at) VALUES ('alertCostThreshold', '12', 1)`,
+    );
+
+    await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+
+    const owners = await db.execute<{ id: string; user_id: string | null }>(
+      sql`SELECT id, user_id FROM conversations UNION ALL SELECT id, user_id FROM feedback_items`,
+    );
+    expect(owners.rows).toEqual([
+      { id: 's1', user_id: null },
+      { id: 'f1', user_id: null },
+    ]);
+    const unclaimed = await db.execute<{ key: string; value: unknown }>(
+      sql`SELECT key, value FROM unclaimed_preferences`,
+    );
+    expect(unclaimed.rows).toEqual([{ key: 'alertCostThreshold', value: 12 }]);
+    const preferences = await db.execute(sql`SELECT * FROM user_preferences`);
+    expect(preferences.rows).toEqual([]);
   });
 });
 

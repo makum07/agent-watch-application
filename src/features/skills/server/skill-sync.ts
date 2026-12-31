@@ -42,7 +42,9 @@ import { singleFlight } from '@/lib/services/single-flight';
 import type { SkillInvocation } from '@/types/session';
 
 // Finds the skills sessions ran: re-indexes sessions that call skills and reads each
-// skill's SKILL.md description. Each data source has its own skills.
+// skill's SKILL.md description. Each data source has its own skills. A sync
+// works on the signed-in user's sessions only, and leaves other users'
+// executions and cycles alone (ADR-0009).
 
 function resolveProjectCwd(projectDir: string): string | null {
   try {
@@ -131,6 +133,16 @@ function skillIdsOf(db: Db, source: string) {
     .where(eq(skills.sourceId, source));
 }
 
+/** The user's sessions in the source, as a subquery. */
+function sessionIdsOf(db: Db, userId: string, source: string) {
+  return db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(
+      and(eq(conversations.userId, userId), eq(conversations.sourceId, source)),
+    );
+}
+
 /**
  * Serialises the writers of one source's skill registry (a full sync and the
  * registration listSkills does) across requests and processes.
@@ -142,19 +154,24 @@ async function lockRegistry(tx: Db, source: string): Promise<void> {
 }
 
 /**
- * Rebuilds a source's skill registry from its sessions and returns the
- * number of executions found. Only the rebuildable index is replaced
- * (agents, artifacts, timeline, message text and skill executions); analysis
- * cycles, context documents and feedback are kept.
+ * Rebuilds the skill registry from the user's sessions in a source and
+ * returns the number of executions found. Sessions nobody has indexed yet
+ * become the user's. Only the rebuildable index is replaced (agents,
+ * artifacts, timeline, message text and skill executions); analysis cycles,
+ * context documents and feedback are kept.
  */
-export function syncSkillRegistry(sourceId?: string): Promise<number> {
+export function syncSkillRegistry(
+  userId: string,
+  sourceId?: string,
+): Promise<number> {
   const source = sourceIdFor(sourceId);
-  return singleFlight(`skill-sync:${source}`, () =>
-    runSkillSync(source, sourceId),
+  return singleFlight(`skill-sync:${userId}:${source}`, () =>
+    runSkillSync(userId, source, sourceId),
   );
 }
 
 async function runSkillSync(
+  userId: string,
   source: string,
   sourceId: string | undefined,
 ): Promise<number> {
@@ -179,7 +196,7 @@ async function runSkillSync(
     if (!hasSkillToolUse && !hasInvokedSkills && !hasAttributionSkill) continue;
 
     const [cached] = await db
-      .select({ id: conversations.id })
+      .select({ id: conversations.id, userId: conversations.userId })
       .from(conversations)
       .where(
         and(
@@ -187,6 +204,8 @@ async function runSkillSync(
           eq(conversations.sourceId, source),
         ),
       );
+    // Another user's session is theirs to sync.
+    if (cached && cached.userId !== userId) continue;
     if (!cached) {
       sessionsToIndex.push(discovered.id);
       continue;
@@ -209,7 +228,7 @@ async function runSkillSync(
   // rebuilt below.
   for (const sessionId of sessionsToIndex) {
     try {
-      await forceReindex(sessionId, sourceId);
+      await forceReindex(userId, sessionId, sourceId);
     } catch (err) {
       console.error(`Failed to re-index session ${sessionId}:`, err);
     }
@@ -248,7 +267,12 @@ async function runSkillSync(
         filePath: conversations.filePath,
       })
       .from(conversations)
-      .where(eq(conversations.sourceId, source));
+      .where(
+        and(
+          eq(conversations.userId, userId),
+          eq(conversations.sourceId, source),
+        ),
+      );
     const sessionProjects = new Map<string, string>();
     for (const row of convRows) {
       const slug = dirSlugOf(row.filePath);
@@ -267,13 +291,19 @@ async function runSkillSync(
       }
     }
 
-    // Step 2: Clear the source's skill_executions for a clean rebuild.
+    // Step 2: Clear the executions of the user's sessions in the source for
+    // a clean rebuild.
     await tx
       .delete(skillExecutions)
-      .where(inArray(skillExecutions.skillId, skillIdsOf(tx, source)));
+      .where(
+        and(
+          inArray(skillExecutions.skillId, skillIdsOf(tx, source)),
+          inArray(skillExecutions.sessionId, sessionIdsOf(tx, userId, source)),
+        ),
+      );
 
-    // Step 3: Register execution data from all of the source's agents
-    // (fresh, consistent project names).
+    // Step 3: Register execution data from all of the user's agents in the
+    // source (fresh, consistent project names).
     const agentRows = await tx
       .select({
         id: agents.id,
@@ -282,7 +312,13 @@ async function runSkillSync(
       })
       .from(agents)
       .innerJoin(conversations, eq(conversations.id, agents.sessionId))
-      .where(and(eq(conversations.sourceId, source), hasSkillInvocations));
+      .where(
+        and(
+          eq(conversations.userId, userId),
+          eq(conversations.sourceId, source),
+          hasSkillInvocations,
+        ),
+      );
 
     const bySession = new Map<
       string,
@@ -311,9 +347,9 @@ async function runSkillSync(
       );
     }
 
-    // Step 4: Migrate analysis cycles from orphaned skill entries to their active replacements.
-    // Orphaned entries exist when the skill was re-registered under a corrected project name
-    // (new ID), leaving the old entry with cycles but no executions.
+    // Step 4: Migrate the user's analysis cycles from orphaned skill entries to their active
+    // replacements. Orphaned entries exist when the skill was re-registered under a corrected
+    // project name (new ID), leaving the old entry with cycles but no executions.
     const executed = tx
       .selectDistinct({ id: skillExecutions.skillId })
       .from(skillExecutions);
@@ -321,7 +357,13 @@ async function runSkillSync(
       .selectDistinct({ oldId: skillAnalysisCycles.skillId, name: skills.name })
       .from(skillAnalysisCycles)
       .innerJoin(skills, eq(skills.id, skillAnalysisCycles.skillId))
-      .where(and(eq(skills.sourceId, source), notInArray(skills.id, executed)));
+      .where(
+        and(
+          eq(skillAnalysisCycles.userId, userId),
+          eq(skills.sourceId, source),
+          notInArray(skills.id, executed),
+        ),
+      );
 
     for (const orphan of orphanedWithCycles) {
       const [replacement] = await tx
@@ -337,7 +379,12 @@ async function runSkillSync(
         await tx
           .update(skillAnalysisCycles)
           .set({ skillId: replacement.id })
-          .where(eq(skillAnalysisCycles.skillId, orphan.oldId));
+          .where(
+            and(
+              eq(skillAnalysisCycles.skillId, orphan.oldId),
+              eq(skillAnalysisCycles.userId, userId),
+            ),
+          );
       }
     }
 
@@ -381,17 +428,22 @@ async function runSkillSync(
 }
 
 /**
- * Registers the skill executions of agents indexed since the last sync. The
- * skills list calls this on every load, so concurrent calls share one run.
+ * Registers the skill executions of the user's agents indexed since the last
+ * sync. The skills list calls this on every load, so concurrent calls share
+ * one run.
  */
-export function autoRegisterFromSessions(sourceId?: string): Promise<void> {
+export function autoRegisterFromSessions(
+  userId: string,
+  sourceId?: string,
+): Promise<void> {
   const source = sourceIdFor(sourceId);
-  return singleFlight(`skill-auto-register:${source}`, () =>
-    runAutoRegister(source, sourceId),
+  return singleFlight(`skill-auto-register:${userId}:${source}`, () =>
+    runAutoRegister(userId, source, sourceId),
   );
 }
 
 async function runAutoRegister(
+  userId: string,
   source: string,
   sourceId: string | undefined,
 ): Promise<void> {
@@ -408,6 +460,7 @@ async function runAutoRegister(
     .innerJoin(conversations, eq(conversations.id, agents.sessionId))
     .where(
       and(
+        eq(conversations.userId, userId),
         eq(conversations.sourceId, source),
         hasSkillInvocations,
         notExists(

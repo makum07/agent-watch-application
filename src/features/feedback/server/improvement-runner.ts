@@ -2,8 +2,8 @@
 // improvement prompt, relays Edit/Write approvals to the browser, records the
 // stream log and the files it changed. Moved from the improvements route.
 
-import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
+import { sessionOwnedBy } from '@/lib/db/ownership';
 import { conversations } from '@/lib/db/schema/sessions';
 import { getSessionFilePath } from '@/lib/services/session-ingester';
 import { getWslDistro } from '@/lib/sources';
@@ -164,8 +164,11 @@ export function captureFileChanges(
 // Claude Code was run from (the "cwd" field on its first line) — read that
 // directly rather than guessing the project's location from its Claude
 // Code slug, which breaks for any project outside the user's home directory.
-export async function resolveProjectCwd(sessionId: string): Promise<string> {
-  const filePath = await getSessionFilePath(sessionId);
+export async function resolveProjectCwd(
+  userId: string,
+  sessionId: string,
+): Promise<string> {
+  const filePath = await getSessionFilePath(userId, sessionId);
   if (filePath && fs.existsSync(filePath)) {
     const cwd = readCwdFromJsonl(filePath);
     if (cwd) return cwd;
@@ -178,6 +181,7 @@ type WslCtx = { distro: string; wslCwd: string };
 // A session indexed from a WSL source has to run `claude` inside that
 // distro, from the working directory its own transcript records.
 async function resolveWslContext(
+  userId: string,
   sessionId: string,
 ): Promise<WslCtx | undefined> {
   const [conv] = await getDb()
@@ -186,7 +190,7 @@ async function resolveWslContext(
       filePath: conversations.filePath,
     })
     .from(conversations)
-    .where(eq(conversations.id, sessionId));
+    .where(sessionOwnedBy(userId, sessionId));
   const distro = conv ? getWslDistro(conv.sourceId) : null;
   if (!conv || !distro) return undefined;
   // The cwd is optional: without it, claude starts in the home directory.
@@ -196,8 +200,8 @@ async function resolveWslContext(
 // The runner works long after the request that started it has returned, so
 // there is no caller to report to: log a failed write rather than let it
 // become an unhandled rejection that stops the server.
-async function recordFailure(cycleId: string, error: string) {
-  await failImprovementCycle(cycleId, error).catch((writeErr) =>
+async function recordFailure(userId: string, cycleId: string, error: string) {
+  await failImprovementCycle(userId, cycleId, error).catch((writeErr) =>
     console.error(
       `Could not record the failure of improvement cycle ${cycleId}:`,
       writeErr,
@@ -206,6 +210,7 @@ async function recordFailure(cycleId: string, error: string) {
 }
 
 export async function runClaudeResumeAsync(
+  userId: string,
   cycleId: string,
   sessionId: string,
   prompt: string,
@@ -217,15 +222,16 @@ export async function runClaudeResumeAsync(
   const resolvedModel = sanitizeClaudeCliModel(model);
   const wss = getWsServer();
 
-  const broadcast = createCycleBroadcaster({ sessionId, cycleId });
+  const broadcast = createCycleBroadcaster(userId, { sessionId, cycleId });
 
   let wslCtx: WslCtx | undefined;
   let projectCwd: string;
   try {
-    wslCtx = await resolveWslContext(sessionId);
-    projectCwd = resolvedProjectCwd ?? (await resolveProjectCwd(sessionId));
+    wslCtx = await resolveWslContext(userId, sessionId);
+    projectCwd =
+      resolvedProjectCwd ?? (await resolveProjectCwd(userId, sessionId));
   } catch (err) {
-    await recordFailure(cycleId, String(err));
+    await recordFailure(userId, cycleId, String(err));
     broadcast('improvement_failed', { error: String(err) });
     return;
   }
@@ -264,7 +270,7 @@ export async function runClaudeResumeAsync(
     settingsPath = hookSettings.settingsPath;
     cleanupSettings = hookSettings.cleanup;
     // Register this cycle so the hook endpoint knows which session is active
-    registerActiveCycle(sessionId, cycleId);
+    registerActiveCycle(sessionId, cycleId, userId);
   }
 
   try {
@@ -290,9 +296,14 @@ export async function runClaudeResumeAsync(
 
     writeUserTurn(child, prompt);
 
-    // Route browser approval responses to the shared permission state
-    const unsubscribe = wss?.onClientMessage((msg) => {
-      if (msg.type === 'permission_response' && msg.cycleId === cycleId) {
+    // Route browser approval responses to the shared permission state; only
+    // the user who started the cycle may answer (ADR-0009).
+    const unsubscribe = wss?.onClientMessage((msg, fromUserId) => {
+      if (
+        fromUserId === userId &&
+        msg.type === 'permission_response' &&
+        msg.cycleId === cycleId
+      ) {
         resolveApproval(msg.requestId, msg.approved);
       }
     });
@@ -503,7 +514,7 @@ export async function runClaudeResumeAsync(
           : `Process exited with code ${exitCode}`;
     }
 
-    await finishImprovementCycle(cycleId, {
+    await finishImprovementCycle(userId, cycleId, {
       response,
       status,
       fileChanges,
@@ -520,7 +531,7 @@ export async function runClaudeResumeAsync(
     }
   } catch (err) {
     const errMsg = String(err);
-    await recordFailure(cycleId, errMsg);
+    await recordFailure(userId, cycleId, errMsg);
     broadcast('improvement_failed', { error: errMsg });
   } finally {
     unregisterJob(cycleId);

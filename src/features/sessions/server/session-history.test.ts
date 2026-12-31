@@ -2,7 +2,12 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/lib/db/client';
 import { messageSearch } from '@/lib/db/schema/sessions';
 import { addCustomSource } from '@/lib/sources';
-import { insertSession, resetSessions } from '@/testing/session-fixtures';
+import {
+  fixtureOwner,
+  insertSession,
+  resetSessions,
+} from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import type { Session } from '@/types/session';
 import {
   buildPrefixQuery,
@@ -44,13 +49,22 @@ beforeAll(() => {
   addCustomSource('WSL', '/nonexistent/wsl/.claude');
 });
 
+let me: string;
 beforeEach(async () => {
   await resetSessions();
+  me = await fixtureOwner();
 });
+
+/** Records an open by the fixture owner, who opens every session in these tests. */
+async function open(s: Session, sourceId?: string) {
+  const history = await recordSessionOpen(me, s, sourceId);
+  if (!history) throw new Error(`${s.id} is another user's`);
+  return history;
+}
 
 describe('recordSessionOpen', () => {
   it('creates a history row on first open, titled from the project when the session file is not found', async () => {
-    const history = await recordSessionOpen(session('s1'));
+    const history = await open(session('s1'));
 
     expect(history).toMatchObject({
       sessionId: 's1',
@@ -63,92 +77,90 @@ describe('recordSessionOpen', () => {
   });
 
   it('counts later opens and refreshes the stats', async () => {
-    await recordSessionOpen(session('s1'));
-    const history = await recordSessionOpen(
-      session('s1', { totalTokens: 9000 }),
-    );
+    await open(session('s1'));
+    const history = await open(session('s1', { totalTokens: 9000 }));
 
     expect(history.openCount).toBe(2);
     expect(history.totalTokens).toBe(9000);
   });
 
   it('counts two first opens at once as two opens', async () => {
-    await Promise.all([
-      recordSessionOpen(session('s1')),
-      recordSessionOpen(session('s1')),
-    ]);
+    await Promise.all([open(session('s1')), open(session('s1'))]);
 
-    expect((await getSessionHistory('s1'))?.openCount).toBe(2);
+    expect((await getSessionHistory(me, 's1'))?.openCount).toBe(2);
   });
 
   it('keeps a title the user set', async () => {
-    await recordSessionOpen(session('s1'));
-    await updateSessionHistory('s1', { title: 'Release notes run' });
+    await open(session('s1'));
+    await updateSessionHistory(me, 's1', { title: 'Release notes run' });
 
-    expect((await recordSessionOpen(session('s1'))).title).toBe(
-      'Release notes run',
-    );
+    expect((await open(session('s1'))).title).toBe('Release notes run');
   });
 });
 
 describe('updateSessionHistory', () => {
   it('sets pinned and favorite flags', async () => {
-    await recordSessionOpen(session('s1'));
+    await open(session('s1'));
 
     expect(
-      await updateSessionHistory('s1', { isPinned: true, isFavorite: true }),
+      await updateSessionHistory(me, 's1', {
+        isPinned: true,
+        isFavorite: true,
+      }),
     ).toMatchObject({ isPinned: true, isFavorite: true });
-    expect(await getSessionHistory('s1')).toMatchObject({
+    expect(await getSessionHistory(me, 's1')).toMatchObject({
       isPinned: true,
       isFavorite: true,
     });
   });
 
   it('strips NUL characters, which Postgres text cannot hold', async () => {
-    await recordSessionOpen(session('s1'));
+    await open(session('s1'));
 
     expect(
-      (await updateSessionHistory('s1', { notes: 'a\u0000b' }))?.notes,
+      (await updateSessionHistory(me, 's1', { notes: 'a\u0000b' }))?.notes,
     ).toBe('ab');
   });
 
   it('returns null for a session with no history', async () => {
     expect(
-      await updateSessionHistory('missing', { isPinned: true }),
+      await updateSessionHistory(me, 'missing', { isPinned: true }),
     ).toBeNull();
   });
 });
 
 describe('listSessionHistory', () => {
   it('lists pinned sessions first and filters by pinned', async () => {
-    await recordSessionOpen(session('older'));
-    await recordSessionOpen(session('newer'));
-    await updateSessionHistory('older', { isPinned: true });
+    await open(session('older'));
+    await open(session('newer'));
+    await updateSessionHistory(me, 'older', { isPinned: true });
 
-    expect((await listSessionHistory({})).map((h) => h.sessionId)[0]).toBe(
+    expect((await listSessionHistory(me, {})).map((h) => h.sessionId)[0]).toBe(
       'older',
     );
     expect(
-      (await listSessionHistory({ pinned: true })).map((h) => h.sessionId),
+      (await listSessionHistory(me, { pinned: true })).map((h) => h.sessionId),
     ).toEqual(['older']);
     expect(
-      (await listSessionHistory({ pinned: false })).map((h) => h.sessionId),
+      (await listSessionHistory(me, { pinned: false })).map((h) => h.sessionId),
     ).toEqual(['newer']);
   });
 
   it('lists only the sessions of the requested source', async () => {
-    await recordSessionOpen(session('s1'));
-    await recordSessionOpen(session('s2'), 'wsl');
+    await open(session('s1'));
+    await open(session('s2'), 'wsl');
 
     expect(
-      (await listSessionHistory({}, 'wsl')).map((h) => h.sessionId),
+      (await listSessionHistory(me, {}, 'wsl')).map((h) => h.sessionId),
     ).toEqual(['s2']);
-    expect((await listSessionHistory({})).map((h) => h.sessionId)).toEqual([
+    expect((await listSessionHistory(me, {})).map((h) => h.sessionId)).toEqual([
       's1',
     ]);
     // An unknown source id means the default source, as before.
     expect(
-      (await listSessionHistory({}, 'not-a-source')).map((h) => h.sessionId),
+      (await listSessionHistory(me, {}, 'not-a-source')).map(
+        (h) => h.sessionId,
+      ),
     ).toEqual(['s1']);
   });
 });
@@ -164,12 +176,14 @@ describe('buildPrefixQuery', () => {
 describe('searchSessions', () => {
   beforeEach(async () => {
     await insertSession('s1');
-    await recordSessionOpen(session('s1'));
-    await updateSessionHistory('s1', { title: 'Release notes for billing' });
+    await open(session('s1'));
+    await updateSessionHistory(me, 's1', {
+      title: 'Release notes for billing',
+    });
   });
 
   it('matches a title word by its prefix', async () => {
-    const results = await searchSessions('notes bill');
+    const results = await searchSessions(me, 'notes bill');
 
     expect(results).toEqual([
       expect.objectContaining({
@@ -187,7 +201,7 @@ describe('searchSessions', () => {
     words[20] = 'flakyretry';
     await indexMessage('s2', words.join(' '));
 
-    const [result] = await searchSessions('flakyret');
+    const [result] = await searchSessions(me, 'flakyret');
 
     expect(result).toMatchObject({
       sessionId: 's2',
@@ -203,7 +217,7 @@ describe('searchSessions', () => {
     await insertSession('s2');
     await indexMessage('s2', 'billing was slow');
 
-    const results = await searchSessions('billing');
+    const results = await searchSessions(me, 'billing');
 
     expect(results.map((r) => [r.sessionId, r.matchType])).toEqual([
       ['s1', 'title'],
@@ -217,7 +231,7 @@ describe('searchSessions', () => {
       await indexMessage(id, 'billing');
     }
 
-    expect(await searchSessions('billing', 2)).toHaveLength(2);
+    expect(await searchSessions(me, 'billing', 2)).toHaveLength(2);
   });
 
   it('searches only the requested source', async () => {
@@ -225,19 +239,47 @@ describe('searchSessions', () => {
     await indexMessage('wsl-1', 'billing');
 
     expect(
-      (await searchSessions('billing')).map((r) => r.sessionId),
+      (await searchSessions(me, 'billing')).map((r) => r.sessionId),
     ).not.toContain('wsl-1');
     expect(
-      (await searchSessions('billing', 10, 'wsl')).map((r) => r.sessionId),
+      (await searchSessions(me, 'billing', 10, 'wsl')).map((r) => r.sessionId),
     ).toEqual(['wsl-1']);
   });
 
   it('ignores input with nothing searchable in it', async () => {
     for (const query of ['', '   ', '***', '& | !', "'''", '<->', '\\']) {
-      expect(await searchSessions(query)).toEqual([]);
+      expect(await searchSessions(me, query)).toEqual([]);
     }
     expect(
-      (await searchSessions('"billing"  (notes')).map((r) => r.sessionId),
+      (await searchSessions(me, '"billing"  (notes')).map((r) => r.sessionId),
+    ).toEqual(['s1']);
+  });
+});
+
+describe("another user's history", () => {
+  it('is not listed, read, updated, reopened or found by search', async () => {
+    await insertSession('s1');
+    await open(session('s1'));
+    await updateSessionHistory(me, 's1', {
+      title: 'Release notes for billing',
+    });
+    await indexMessage('s1', 'billing came up again');
+    const other = await createTestUser();
+
+    expect(await listSessionHistory(other, {})).toEqual([]);
+    expect(await getSessionHistory(other, 's1')).toBeNull();
+    expect(
+      await updateSessionHistory(other, 's1', { isPinned: true }),
+    ).toBeNull();
+    expect(await recordSessionOpen(other, session('s1'))).toBeNull();
+    expect(await searchSessions(other, 'billing')).toEqual([]);
+
+    expect(await getSessionHistory(me, 's1')).toMatchObject({
+      openCount: 1,
+      isPinned: false,
+    });
+    expect(
+      (await searchSessions(me, 'billing')).map((r) => r.sessionId),
     ).toEqual(['s1']);
   });
 });

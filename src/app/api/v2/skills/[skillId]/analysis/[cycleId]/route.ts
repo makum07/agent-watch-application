@@ -15,11 +15,12 @@ export const GET = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ skillId: string; cycleId: string }> },
+    user,
   ) => {
     try {
-      const { cycleId } = await params;
-      const cycle = await getAnalysisCycle(cycleId);
-      if (!cycle) {
+      const { skillId, cycleId } = await params;
+      const cycle = await getAnalysisCycle(user.id, cycleId);
+      if (!cycle || cycle.skillId !== skillId) {
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
       }
       return NextResponse.json(cycle);
@@ -33,13 +34,14 @@ export const POST = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ skillId: string; cycleId: string }> },
+    user,
   ) => {
     try {
       const { skillId, cycleId } = await params;
       const sourceId = await resolveSourceFromRequest(req);
-      const cycle = await getAnalysisCycle(cycleId);
+      const cycle = await getAnalysisCycle(user.id, cycleId);
 
-      if (!cycle) {
+      if (!cycle || cycle.skillId !== skillId) {
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
       }
 
@@ -67,14 +69,22 @@ export const POST = withUser(
         );
       }
 
-      await updateAnalysisCycle(cycleId, { fixPrompt, status: 'applying' });
+      await updateAnalysisCycle(user.id, cycleId, {
+        fixPrompt,
+        status: 'applying',
+      });
 
       setImmediate(() => {
-        applySkillFix(cycleId, skillId, fixPrompt!, sourceId, model).catch(
-          (err) => {
-            console.error('Fix application failed:', err);
-          },
-        );
+        applySkillFix(
+          user.id,
+          cycleId,
+          skillId,
+          fixPrompt!,
+          sourceId,
+          model,
+        ).catch((err) => {
+          console.error('Fix application failed:', err);
+        });
       });
 
       return NextResponse.json({ status: 'applying' });
@@ -88,9 +98,10 @@ export const PATCH = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ skillId: string; cycleId: string }> },
+    user,
   ) => {
     try {
-      const { cycleId } = await params;
+      const { skillId, cycleId } = await params;
 
       let action: string | undefined;
       try {
@@ -107,8 +118,8 @@ export const PATCH = withUser(
         );
       }
 
-      const cycle = await getAnalysisCycle(cycleId);
-      if (!cycle)
+      const cycle = await getAnalysisCycle(user.id, cycleId);
+      if (!cycle || cycle.skillId !== skillId)
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
       if (cycle.status !== 'analyzing' && cycle.status !== 'applying') {
@@ -140,10 +151,12 @@ export const DELETE = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ skillId: string; cycleId: string }> },
+    user,
   ) => {
     try {
       const { cycleId } = await params;
-      await deleteAnalysisCycle(cycleId);
+      if (!(await deleteAnalysisCycle(user.id, cycleId)))
+        return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
       return NextResponse.json({ ok: true });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });

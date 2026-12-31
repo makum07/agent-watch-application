@@ -16,7 +16,8 @@ import {
   feedbackItems as feedbackItemsTable,
   improvementCycles as improvementCyclesTable,
 } from '@/lib/db/schema/feedback';
-import { agents } from '@/lib/db/schema/sessions';
+import { agents, conversations } from '@/lib/db/schema/sessions';
+import { sessionOwnedBy } from '@/lib/db/ownership';
 import {
   skillAnalysisCycles,
   skillExecutions,
@@ -38,8 +39,12 @@ import type {
 import { autoRegisterFromSessions } from './skill-sync';
 import { mapAnalysisCycleRow } from './skill-analysis-cycles';
 import { listContextFiles } from './skill-documents';
+import { isSkillVisible, skillVisibleTo } from './skill-visibility';
 
-// Reads skills and their executions, feedback and settings for the skills pages.
+// Reads skills and their executions, feedback and settings for the skills
+// pages. Every function takes the signed-in user's id: a user sees only the
+// skills they can see (skill-visibility.ts), and of those only their own
+// executions, feedback, cycles and documents (ADR-0009).
 
 type SkillRow = typeof skills.$inferSelect;
 
@@ -85,12 +90,16 @@ async function rawRows(query: SQL): Promise<Record<string, unknown>[]> {
   return result.rows;
 }
 
-/** The skills of one data source, with their execution, feedback and analysis statistics. */
+/**
+ * The skills of one data source `userId` can see, with statistics from their
+ * own executions, feedback and analyses.
+ */
 export async function listSkills(
+  userId: string,
   opts?: { project?: string },
   sourceId?: string,
 ): Promise<SkillSummary[]> {
-  await autoRegisterFromSessions(sourceId);
+  await autoRegisterFromSessions(userId, sourceId);
 
   const projectFilter = opts?.project
     ? sql`AND project = ${opts.project}`
@@ -104,6 +113,16 @@ export async function listSkills(
     WITH s AS (
       SELECT * FROM skills
       WHERE source_id = ${sourceIdFor(sourceId)} ${projectFilter}
+        AND ${skillVisibleTo(userId, skills.id)}
+    ),
+    my_exec AS (
+      SELECT se.* FROM skill_executions se
+      JOIN conversations c ON c.id = se.session_id AND c.user_id = ${userId}
+      WHERE se.skill_id IN (SELECT id FROM s)
+    ),
+    my_cycles AS (
+      SELECT * FROM skill_analysis_cycles
+      WHERE user_id = ${userId} AND skill_id IN (SELECT id FROM s)
     )
     SELECT
       s.*,
@@ -123,39 +142,36 @@ export async function listSkills(
         COUNT(DISTINCT session_id)::int AS total_sessions,
         AVG(duration_ms)::float8 AS avg_duration_ms,
         MAX(timestamp) AS last_execution_at
-      FROM skill_executions
-      WHERE skill_id IN (SELECT id FROM s)
+      FROM my_exec
       GROUP BY skill_id
     ) exec_stats ON exec_stats.skill_id = s.id
     LEFT JOIN (
       SELECT
         skill_id,
         MAX(created_at) AS last_analysis_at,
-        (SELECT status FROM skill_analysis_cycles sac2
+        (SELECT status FROM my_cycles sac2
          WHERE sac2.skill_id = sac.skill_id
          ORDER BY sac2.created_at DESC LIMIT 1) AS last_analysis_status
-      FROM skill_analysis_cycles sac
-      WHERE skill_id IN (SELECT id FROM s)
+      FROM my_cycles sac
       GROUP BY skill_id
     ) cycle_stats ON cycle_stats.skill_id = s.id
     LEFT JOIN (
       SELECT se.skill_id, COUNT(DISTINCT fi.id)::int AS total_feedback
-      FROM skill_executions se
-      INNER JOIN feedback_items fi ON fi.session_id = se.session_id
-      WHERE se.skill_id IN (SELECT id FROM s)
+      FROM my_exec se
+      INNER JOIN feedback_items fi
+        ON fi.session_id = se.session_id AND fi.user_id = ${userId}
       GROUP BY se.skill_id
     ) fb_stats ON fb_stats.skill_id = s.id
     LEFT JOIN (
       SELECT se.skill_id, COUNT(*)::int AS execs_since_cycle
-      FROM skill_executions se
+      FROM my_exec se
       LEFT JOIN (
         SELECT skill_id, MAX(completed_at) AS last_completed
-        FROM skill_analysis_cycles
+        FROM my_cycles
         WHERE status IN ('completed', 'failed')
         GROUP BY skill_id
       ) lc ON lc.skill_id = se.skill_id
-      WHERE se.skill_id IN (SELECT id FROM s)
-        AND (lc.last_completed IS NULL OR se.timestamp > lc.last_completed)
+      WHERE (lc.last_completed IS NULL OR se.timestamp > lc.last_completed)
       GROUP BY se.skill_id
     ) since_cycle ON since_cycle.skill_id = s.id
     ORDER BY s.project COLLATE "C", s.name COLLATE "C"
@@ -188,11 +204,13 @@ export async function listSkills(
   }));
 }
 
-/** Feedback items left anywhere in a session, per execution row. */
-const liveFeedbackCount = sql<number>`(
-  SELECT COUNT(*) FROM feedback_items fi
-  WHERE fi.session_id = ${skillExecutions.sessionId}
-)`.mapWith(Number);
+/** The user's feedback items anywhere in a session, per execution row. */
+const liveFeedbackCount = (userId: string) =>
+  sql<number>`(
+    SELECT COUNT(*) FROM feedback_items fi
+    WHERE fi.session_id = ${skillExecutions.sessionId}
+      AND fi.user_id = ${userId}
+  )`.mapWith(Number);
 
 /** The name a feedback item is shown under: its own, else its agent's. */
 const feedbackAgentName = sql<string>`COALESCE(${feedbackItemsTable.agentName}, ${agents.description}, ${feedbackItemsTable.agentId})`;
@@ -220,7 +238,12 @@ function mapFeedbackItem(row: {
   };
 }
 
+/**
+ * A skill with the user's own executions, feedback, cycles and documents of
+ * it; null when `userId` cannot see the skill.
+ */
 export async function getSkillDetail(
+  userId: string,
   skillId: string,
   sourceId?: string,
 ): Promise<SkillDetailData | null> {
@@ -229,19 +252,28 @@ export async function getSkillDetail(
   const [skillRow] = await db
     .select({ project: skills.project })
     .from(skills)
-    .where(eq(skills.id, skillId));
+    .where(and(eq(skills.id, skillId), skillVisibleTo(userId, skills.id)));
   if (!skillRow) return null;
 
-  const skillList = await listSkills({ project: skillRow.project }, sourceId);
+  const skillList = await listSkills(
+    userId,
+    { project: skillRow.project },
+    sourceId,
+  );
   const skillSummary = skillList.find((s) => s.id === skillId);
   if (!skillSummary) return null;
 
   // Feedback is gathered per session, so feedback on the skill's sub-agents
-  // in the same session counts too.
+  // in the same session counts too. Only the user's own sessions count.
   const skillSessions = db
     .selectDistinct({ sessionId: skillExecutions.sessionId })
     .from(skillExecutions)
+    .innerJoin(conversations, sessionOwnedBy(userId, skillExecutions.sessionId))
     .where(eq(skillExecutions.skillId, skillId));
+  const myFeedback = and(
+    eq(feedbackItemsTable.userId, userId),
+    inArray(feedbackItemsTable.sessionId, skillSessions),
+  );
 
   const feedbackColumns = {
     id: feedbackItemsTable.id,
@@ -268,9 +300,13 @@ export async function getSkillDetail(
       .select({
         ...getTableColumns(skillExecutions),
         agentName: agents.description,
-        liveFeedbackCount,
+        liveFeedbackCount: liveFeedbackCount(userId),
       })
       .from(skillExecutions)
+      .innerJoin(
+        conversations,
+        sessionOwnedBy(userId, skillExecutions.sessionId),
+      )
       .leftJoin(agents, eq(agents.id, skillExecutions.agentId))
       .where(eq(skillExecutions.skillId, skillId))
       .orderBy(desc(skillExecutions.timestamp), asc(skillExecutions.id))
@@ -278,14 +314,14 @@ export async function getSkillDetail(
     db
       .select({ category: feedbackItemsTable.category, count: count() })
       .from(feedbackItemsTable)
-      .where(inArray(feedbackItemsTable.sessionId, skillSessions))
+      .where(myFeedback)
       .groupBy(feedbackItemsTable.category)
       .orderBy(desc(count()), asc(feedbackItemsTable.category)),
     db
       .select({ agentName: feedbackAgentName, count: count() })
       .from(feedbackItemsTable)
       .leftJoin(agents, eq(agents.id, feedbackItemsTable.agentId))
-      .where(inArray(feedbackItemsTable.sessionId, skillSessions))
+      .where(myFeedback)
       .groupBy(feedbackAgentName)
       .orderBy(desc(count()), asc(feedbackAgentName))
       .limit(20),
@@ -293,23 +329,33 @@ export async function getSkillDetail(
       .select(feedbackColumns)
       .from(feedbackItemsTable)
       .leftJoin(agents, eq(agents.id, feedbackItemsTable.agentId))
-      .where(inArray(feedbackItemsTable.sessionId, skillSessions))
+      .where(myFeedback)
       .orderBy(desc(feedbackItemsTable.createdAt), asc(feedbackItemsTable.id))
       .limit(200),
     db
       .select()
       .from(skillAnalysisCycles)
-      .where(eq(skillAnalysisCycles.skillId, skillId))
+      .where(
+        and(
+          eq(skillAnalysisCycles.skillId, skillId),
+          eq(skillAnalysisCycles.userId, userId),
+        ),
+      )
       .orderBy(desc(skillAnalysisCycles.createdAt)),
     // Improvement cycles from sessions that executed this skill
     db
       .select()
       .from(improvementCyclesTable)
-      .where(inArray(improvementCyclesTable.sessionId, skillSessions))
+      .where(
+        and(
+          eq(improvementCyclesTable.userId, userId),
+          inArray(improvementCyclesTable.sessionId, skillSessions),
+        ),
+      )
       .orderBy(desc(improvementCyclesTable.createdAt))
       .limit(100),
-    listProjectContextFiles(skillRow.project, sourceId),
-    listContextFiles(skillId),
+    listProjectContextFiles(userId, skillRow.project, sourceId),
+    listContextFiles(userId, skillId),
   ]);
 
   const recentExecutions: SkillExecution[] = execRows
@@ -368,7 +414,12 @@ export async function getSkillDetail(
       .select(feedbackColumns)
       .from(feedbackItemsTable)
       .leftJoin(agents, eq(agents.id, feedbackItemsTable.agentId))
-      .where(inArray(feedbackItemsTable.id, missingFbIds));
+      .where(
+        and(
+          eq(feedbackItemsTable.userId, userId),
+          inArray(feedbackItemsTable.id, missingFbIds),
+        ),
+      );
     feedbackItems.push(...extraFbRows.map(mapFeedbackItem));
   }
 
@@ -396,7 +447,13 @@ export async function getSkillDetail(
   };
 }
 
+/**
+ * Changes a skill's settings; null when `userId` cannot see it. The settings
+ * are on the shared skill row, so everyone who can see the skill shares them
+ * until skills get a scope (step 6, D-11).
+ */
 export async function updateSkillConfig(
+  userId: string,
   skillId: string,
   updates: Partial<
     Pick<
@@ -420,14 +477,17 @@ export async function updateSkillConfig(
   const [updated] = await getDb()
     .update(skills)
     .set(set)
-    .where(eq(skills.id, skillId))
+    .where(and(eq(skills.id, skillId), skillVisibleTo(userId, skills.id)))
     .returning();
   return updated ? mapSkillRow(updated) : null;
 }
 
+/** Whether the user's executions since their last analysis reached the skill's threshold. */
 export async function checkSelfHealingThreshold(
+  userId: string,
   skillId: string,
 ): Promise<boolean> {
+  if (!(await isSkillVisible(userId, skillId))) return false;
   const db = getDb();
   const [skill] = await db
     .select({
@@ -444,6 +504,7 @@ export async function checkSelfHealingThreshold(
     .where(
       and(
         eq(skillAnalysisCycles.skillId, skillId),
+        eq(skillAnalysisCycles.userId, userId),
         inArray(skillAnalysisCycles.status, ['completed', 'failed']),
       ),
     );
@@ -451,6 +512,7 @@ export async function checkSelfHealingThreshold(
   const [{ c }] = await db
     .select({ c: count() })
     .from(skillExecutions)
+    .innerJoin(conversations, sessionOwnedBy(userId, skillExecutions.sessionId))
     .where(
       and(
         eq(skillExecutions.skillId, skillId),
@@ -463,25 +525,38 @@ export async function checkSelfHealingThreshold(
   return c >= (skill.threshold ?? 5);
 }
 
-/** One page of a skill's executions, newest first, with the total for paging. */
+/**
+ * One page of the user's executions of a skill, newest first, with the total
+ * for paging; null when `userId` cannot see the skill.
+ */
 export async function listSkillExecutions(
+  userId: string,
   skillId: string,
   { limit, offset }: { limit: number; offset: number },
-): Promise<{ executions: SkillExecution[]; total: number }> {
+): Promise<{ executions: SkillExecution[]; total: number } | null> {
+  if (!(await isSkillVisible(userId, skillId))) return null;
   const db = getDb();
 
   const [[totalRow], rows] = await Promise.all([
     db
       .select({ count: count() })
       .from(skillExecutions)
+      .innerJoin(
+        conversations,
+        sessionOwnedBy(userId, skillExecutions.sessionId),
+      )
       .where(eq(skillExecutions.skillId, skillId)),
     db
       .select({
         ...getTableColumns(skillExecutions),
         agentName: agents.description,
-        liveFeedbackCount,
+        liveFeedbackCount: liveFeedbackCount(userId),
       })
       .from(skillExecutions)
+      .innerJoin(
+        conversations,
+        sessionOwnedBy(userId, skillExecutions.sessionId),
+      )
       .leftJoin(agents, eq(agents.id, skillExecutions.agentId))
       .where(eq(skillExecutions.skillId, skillId))
       .orderBy(desc(skillExecutions.timestamp), asc(skillExecutions.id))
@@ -505,10 +580,17 @@ export async function listSkillExecutions(
   return { executions, total: totalRow.count };
 }
 
-/** Ids of the feedback left on agents that ran the skill; an analysis cycle records them. */
-export async function listSkillFeedbackIds(skillId: string): Promise<string[]> {
+/**
+ * Ids of the user's feedback left on agents that ran the skill; an analysis
+ * cycle records them.
+ */
+export async function listSkillFeedbackIds(
+  userId: string,
+  skillId: string,
+): Promise<string[]> {
+  // Distinct: an agent that ran the skill twice would list its feedback twice.
   const rows = await getDb()
-    .select({ id: feedbackItemsTable.id })
+    .selectDistinct({ id: feedbackItemsTable.id })
     .from(feedbackItemsTable)
     .innerJoin(
       skillExecutions,
@@ -517,6 +599,11 @@ export async function listSkillFeedbackIds(skillId: string): Promise<string[]> {
         eq(feedbackItemsTable.agentId, skillExecutions.agentId),
       ),
     )
-    .where(eq(skillExecutions.skillId, skillId));
+    .where(
+      and(
+        eq(skillExecutions.skillId, skillId),
+        eq(feedbackItemsTable.userId, userId),
+      ),
+    );
   return rows.map((r) => r.id);
 }

@@ -11,8 +11,26 @@ import type {
   SkillGrowthOpportunity,
 } from '@/types/skills';
 import type { StreamEntry } from '@/types/feedback';
+import { isSkillVisible } from './skill-visibility';
 
-// Stores a skill's analysis cycles.
+// Stores a skill's analysis cycles. Each cycle is the user's who started it,
+// and cycles are numbered per user and skill (ADR-0009).
+
+/** The condition "this cycle is `userId`'s". */
+function ownCycle(userId: string, cycleId: string) {
+  return and(
+    eq(skillAnalysisCycles.id, cycleId),
+    eq(skillAnalysisCycles.userId, userId),
+  );
+}
+
+/** The condition "this cycle is `userId`'s, of this skill". */
+function ownCycles(userId: string, skillId: string) {
+  return and(
+    eq(skillAnalysisCycles.skillId, skillId),
+    eq(skillAnalysisCycles.userId, userId),
+  );
+}
 
 type CycleRow = typeof skillAnalysisCycles.$inferSelect;
 
@@ -47,29 +65,33 @@ export function mapAnalysisCycleRow(row: CycleRow): SkillAnalysisCycle {
 }
 
 /**
- * Records a new cycle in the 'analyzing' state, numbered after the skill's
- * last one. A per-skill lock around the number and the insert keeps two
- * analyses started at once from sharing a number.
+ * Records a new cycle in the 'analyzing' state, numbered after the user's
+ * last one of the skill. A lock around the number and the insert keeps two
+ * analyses started at once from sharing a number. Returns null when
+ * `userId` cannot see the skill.
  */
 export async function createAnalysisCycle(
+  userId: string,
   skillId: string,
   triggerType: 'manual' | 'auto_threshold',
   prompt: string,
   sessionsAnalyzed: string[],
   feedbackAnalyzed: string[],
-): Promise<SkillAnalysisCycle> {
+): Promise<SkillAnalysisCycle | null> {
+  if (!(await isSkillVisible(userId, skillId))) return null;
   return getDb().transaction(async (tx) => {
     await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`skill-analysis-cycle:${skillId}`}))`,
+      sql`select pg_advisory_xact_lock(hashtext(${`skill-analysis-cycle:${userId}:${skillId}`}))`,
     );
     const [last] = await tx
       .select({ n: max(skillAnalysisCycles.cycleNumber) })
       .from(skillAnalysisCycles)
-      .where(eq(skillAnalysisCycles.skillId, skillId));
+      .where(ownCycles(userId, skillId));
     const [row] = await tx
       .insert(skillAnalysisCycles)
       .values({
         id: crypto.randomUUID(),
+        userId,
         skillId,
         cycleNumber: (last?.n ?? 0) + 1,
         triggerType,
@@ -101,6 +123,7 @@ export type AnalysisCycleUpdate = Partial<
 >;
 
 export async function updateAnalysisCycle(
+  userId: string,
   cycleId: string,
   updates: AnalysisCycleUpdate,
 ): Promise<void> {
@@ -139,27 +162,36 @@ export async function updateAnalysisCycle(
   await getDb()
     .update(skillAnalysisCycles)
     .set(stripNul(set))
-    .where(eq(skillAnalysisCycles.id, cycleId));
+    .where(ownCycle(userId, cycleId));
 }
 
-export async function deleteAnalysisCycle(cycleId: string): Promise<void> {
-  await getDb()
+/** Returns false when the user has no cycle with this id. */
+export async function deleteAnalysisCycle(
+  userId: string,
+  cycleId: string,
+): Promise<boolean> {
+  const deleted = await getDb()
     .delete(skillAnalysisCycles)
-    .where(eq(skillAnalysisCycles.id, cycleId));
+    .where(ownCycle(userId, cycleId))
+    .returning({ id: skillAnalysisCycles.id });
+  return deleted.length > 0;
 }
 
+/** The cycle, or null when the user has no cycle with this id. */
 export async function getAnalysisCycle(
+  userId: string,
   cycleId: string,
 ): Promise<SkillAnalysisCycle | null> {
   const [row] = await getDb()
     .select()
     .from(skillAnalysisCycles)
-    .where(eq(skillAnalysisCycles.id, cycleId));
+    .where(ownCycle(userId, cycleId));
   return row ? mapAnalysisCycleRow(row) : null;
 }
 
-/** A skill's cycles, newest first, after failing runs that went stale. */
+/** The user's cycles of a skill, newest first, after failing runs that went stale. */
 export async function listAnalysisCycles(
+  userId: string,
   skillId: string,
 ): Promise<SkillAnalysisCycle[]> {
   const db = getDb();
@@ -171,7 +203,7 @@ export async function listAnalysisCycles(
     .set({ status: 'failed', completedAt: now })
     .where(
       and(
-        eq(skillAnalysisCycles.skillId, skillId),
+        ownCycles(userId, skillId),
         inArray(skillAnalysisCycles.status, ['analyzing', 'applying']),
         lt(skillAnalysisCycles.createdAt, now - STALE_THRESHOLD_MS),
       ),
@@ -180,7 +212,7 @@ export async function listAnalysisCycles(
   const rows = await db
     .select()
     .from(skillAnalysisCycles)
-    .where(eq(skillAnalysisCycles.skillId, skillId))
+    .where(ownCycles(userId, skillId))
     .orderBy(desc(skillAnalysisCycles.createdAt));
   return rows.map(mapAnalysisCycleRow);
 }

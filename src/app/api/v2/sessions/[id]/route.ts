@@ -6,7 +6,11 @@ import { getSources } from '@/lib/sources';
 import { withUser } from '@/lib/auth/current-user';
 
 export const GET = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id } = await params;
       // Prefer explicit ?source= param, then cookie, then search all sources
@@ -15,14 +19,14 @@ export const GET = withUser(
       const cookieSource = cookieStore.get('aw-source')?.value ?? undefined;
 
       let sourceId = paramSource ?? cookieSource;
-      let session = await ingestSession(id, sourceId);
+      let session = await ingestSession(user.id, id, sourceId);
 
       // If not found under resolved source, try all other sources
       if (!session) {
         const allSources = getSources();
         for (const src of allSources) {
           if (src.id === sourceId) continue;
-          const s = await ingestSession(id, src.id);
+          const s = await ingestSession(user.id, id, src.id);
           if (s) {
             session = s;
             sourceId = src.id;
@@ -38,7 +42,7 @@ export const GET = withUser(
         );
       }
 
-      await recordSessionOpen(session, sourceId);
+      await recordSessionOpen(user.id, session, sourceId);
 
       return NextResponse.json(session);
     } catch (err) {
@@ -48,11 +52,15 @@ export const GET = withUser(
 );
 
 export const DELETE = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id } = await params;
       const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
-      const session = await forceReindex(id, sourceId);
+      const session = await forceReindex(user.id, id, sourceId);
 
       if (!session) {
         return NextResponse.json(

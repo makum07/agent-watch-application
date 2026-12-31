@@ -14,7 +14,7 @@ import { withUser } from '@/lib/auth/current-user';
 
 export const dynamic = 'force-dynamic';
 
-export const GET = withUser(async (req: NextRequest) => {
+export const GET = withUser(async (req: NextRequest, _context, user) => {
   try {
     const project = req.nextUrl.searchParams.get('project');
     if (!project) {
@@ -24,19 +24,19 @@ export const GET = withUser(async (req: NextRequest) => {
       );
     }
     const sourceId = await resolveSourceFromRequest(req);
-    const files = (await listProjectContextFiles(project, sourceId)).map(
-      ({ extractedText, ...summary }) => {
-        void extractedText;
-        return summary;
-      },
-    );
+    const files = (
+      await listProjectContextFiles(user.id, project, sourceId)
+    ).map(({ extractedText, ...summary }) => {
+      void extractedText;
+      return summary;
+    });
     return NextResponse.json({ files });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
 });
 
-export const POST = withUser(async (req: NextRequest) => {
+export const POST = withUser(async (req: NextRequest, _context, user) => {
   try {
     const sourceId = await resolveSourceFromRequest(req);
 
@@ -59,6 +59,7 @@ export const POST = withUser(async (req: NextRequest) => {
     );
 
     const record = await createProjectContextFile(
+      user.id,
       project,
       saved.filename,
       saved.mimeType,

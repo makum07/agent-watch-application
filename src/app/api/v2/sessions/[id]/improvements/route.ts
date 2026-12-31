@@ -22,6 +22,7 @@ import {
   runClaudeResumeAsync,
 } from '@/features/feedback/server/improvement-runner';
 import { withUser } from '@/lib/auth/current-user';
+import { ownsSession } from '@/lib/db/ownership';
 
 const CYCLE_RUNNING_ERROR =
   'An improvement cycle is already running for this session. Wait for it to finish before starting another.';
@@ -30,11 +31,12 @@ export const GET = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ id: string }> },
+    user,
   ) => {
     try {
       const { id: sessionId } = await params;
       return NextResponse.json({
-        cycles: await listImprovementCycles(sessionId),
+        cycles: await listImprovementCycles(user.id, sessionId),
       });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -43,11 +45,22 @@ export const GET = withUser(
 );
 
 export const POST = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
 
-      const items = await listFeedbackItems(sessionId);
+      if (!(await ownsSession(user.id, sessionId))) {
+        return NextResponse.json(
+          { error: 'Session not found' },
+          { status: 404 },
+        );
+      }
+
+      const items = await listFeedbackItems(user.id, sessionId);
 
       if (items.length === 0) {
         return NextResponse.json(
@@ -75,7 +88,7 @@ export const POST = withUser(
       // one is still applying — the pre-run `git stash` snapshots the whole
       // working tree, so an overlapping cycle would stash away (and appear to
       // silently discard) the first cycle's not-yet-committed edits.
-      if (await hasApplyingCycle(sessionId)) {
+      if (await hasApplyingCycle(user.id, sessionId)) {
         return NextResponse.json(
           { error: CYCLE_RUNNING_ERROR },
           { status: 409 },
@@ -84,7 +97,11 @@ export const POST = withUser(
 
       const rewindCycleId = req.nextUrl.searchParams.get('rewind');
       if (rewindCycleId) {
-        const targetCycle = await getImprovementCycle(sessionId, rewindCycleId);
+        const targetCycle = await getImprovementCycle(
+          user.id,
+          sessionId,
+          rewindCycleId,
+        );
 
         if (!targetCycle)
           return NextResponse.json(
@@ -93,6 +110,7 @@ export const POST = withUser(
           );
 
         const cyclesToRewind = await countCyclesToRewind(
+          user.id,
           sessionId,
           targetCycle.cycleNumber,
         );
@@ -105,7 +123,7 @@ export const POST = withUser(
         }
 
         // Resolve the project working directory (same logic as apply)
-        const projectCwd = await resolveProjectCwd(sessionId);
+        const projectCwd = await resolveProjectCwd(user.id, sessionId);
 
         // Delegate to Claude Code's built-in /rewind for each cycle.
         // Each improvement cycle adds exactly one conversation turn, so one
@@ -150,7 +168,7 @@ export const POST = withUser(
         }
 
         // Mark this cycle and all later ones as rewound
-        await markCyclesRewound(sessionId, targetCycle.cycleNumber);
+        await markCyclesRewound(user.id, sessionId, targetCycle.cycleNumber);
 
         return NextResponse.json({ ok: true, rewoundCycles: cyclesToRewind });
       }
@@ -169,7 +187,7 @@ export const POST = withUser(
       const skipPermissions = body.skipPermissions === true;
 
       // Query the JSONL path once — used for snapshot size and external skill detection
-      const jsonlPath = await getSessionFilePath(sessionId);
+      const jsonlPath = await getSessionFilePath(user.id, sessionId);
 
       let snapshotSize = 0;
       try {
@@ -180,7 +198,7 @@ export const POST = withUser(
         /* non-fatal */
       }
 
-      const projectCwd = await resolveProjectCwd(sessionId);
+      const projectCwd = await resolveProjectCwd(user.id, sessionId);
       const externalSkillDirs = jsonlPath
         ? findExternalSkillDirsFromSession(jsonlPath, projectCwd)
         : [];
@@ -188,7 +206,7 @@ export const POST = withUser(
         body.customPrompt?.trim() ||
         generateImprovementPrompt(sessionId, items);
 
-      const cycle = await startImprovementCycle(sessionId, {
+      const cycle = await startImprovementCycle(user.id, sessionId, {
         feedbackIds: items.map((i) => i.id),
         prompt,
         snapshotSize: snapshotSize || null,
@@ -207,6 +225,7 @@ export const POST = withUser(
       // from becoming an unhandled rejection.
       setImmediate(() => {
         runClaudeResumeAsync(
+          user.id,
           cycle.id,
           sessionId,
           prompt,
@@ -227,7 +246,11 @@ export const POST = withUser(
 );
 
 export const PATCH = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
 
@@ -245,7 +268,7 @@ export const PATCH = withUser(
         );
       }
 
-      const cycle = await getImprovementCycle(sessionId, body.cycleId);
+      const cycle = await getImprovementCycle(user.id, sessionId, body.cycleId);
       if (!cycle)
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
@@ -275,12 +298,16 @@ export const PATCH = withUser(
 );
 
 export const DELETE = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
 
       if (req.nextUrl.searchParams.get('clearRewound') === 'true') {
-        await deleteRewoundCycles(sessionId);
+        await deleteRewoundCycles(user.id, sessionId);
         return NextResponse.json({ ok: true });
       }
 
@@ -288,7 +315,7 @@ export const DELETE = withUser(
       if (!cycleId)
         return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
 
-      if (!(await deleteImprovementCycle(sessionId, cycleId)))
+      if (!(await deleteImprovementCycle(user.id, sessionId, cycleId)))
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
       return NextResponse.json({ ok: true });

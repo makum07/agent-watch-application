@@ -7,10 +7,11 @@ export const GET = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ id: string }> },
+    user,
   ) => {
     try {
       const { id: sessionId } = await params;
-      const items = await listFeedbackItems(sessionId);
+      const items = await listFeedbackItems(user.id, sessionId);
 
       if (items.length === 0) {
         return NextResponse.json(

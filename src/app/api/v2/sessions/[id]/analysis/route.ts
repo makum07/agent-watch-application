@@ -15,27 +15,32 @@ import { withUser } from '@/lib/auth/current-user';
 export const dynamic = 'force-dynamic';
 
 export const GET = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
-      const sourceId = await resolveSessionSource(req, sessionId);
+      const sourceId = await resolveSessionSource(req, user.id, sessionId);
 
       const preview = req.nextUrl.searchParams.get('preview');
       if (preview === '1') {
-        const session = await ingestSession(sessionId, sourceId);
-        if (!session)
+        const session = await ingestSession(user.id, sessionId, sourceId);
+        const promptData =
+          session &&
+          (await buildPromptData(user.id, sessionId, session, sourceId));
+        if (!promptData)
           return NextResponse.json(
             { error: 'Session not found' },
             { status: 404 },
           );
-
-        const promptData = await buildPromptData(sessionId, session, sourceId);
         const prompt = generateExecutionAnalysisPrompt(promptData);
         return NextResponse.json({ prompt });
       }
 
       return NextResponse.json({
-        cycles: await listAnalysisCycles(sessionId),
+        cycles: await listAnalysisCycles(user.id, sessionId),
       });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -44,12 +49,16 @@ export const GET = withUser(
 );
 
 export const POST = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
-      const sourceId = await resolveSessionSource(req, sessionId);
+      const sourceId = await resolveSessionSource(req, user.id, sessionId);
 
-      const session = await ingestSession(sessionId, sourceId);
+      const session = await ingestSession(user.id, sessionId, sourceId);
       if (!session) {
         return NextResponse.json(
           { error: 'Session not found' },
@@ -77,14 +86,27 @@ export const POST = withUser(
         /* no body is fine */
       }
 
-      const promptData = await buildPromptData(sessionId, session, sourceId);
+      const promptData = await buildPromptData(
+        user.id,
+        sessionId,
+        session,
+        sourceId,
+      );
       const prompt =
-        customPrompt?.trim() || generateExecutionAnalysisPrompt(promptData);
-
-      const cycle = await createAnalysisCycle(sessionId, prompt);
+        promptData &&
+        (customPrompt?.trim() || generateExecutionAnalysisPrompt(promptData));
+      const cycle =
+        prompt && (await createAnalysisCycle(user.id, sessionId, prompt));
+      if (!promptData || !prompt || !cycle) {
+        return NextResponse.json(
+          { error: 'Session not found' },
+          { status: 404 },
+        );
+      }
 
       setImmediate(() => {
         runExecutionAnalysis(
+          user.id,
           cycle.id,
           sessionId,
           prompt,
@@ -105,14 +127,18 @@ export const POST = withUser(
 );
 
 export const DELETE = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
       const cycleId = req.nextUrl.searchParams.get('cycleId');
       if (!cycleId)
         return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
 
-      if (!(await deleteAnalysisCycle(sessionId, cycleId)))
+      if (!(await deleteAnalysisCycle(user.id, sessionId, cycleId)))
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
       return NextResponse.json({ ok: true });
     } catch (err) {

@@ -12,12 +12,16 @@ import {
 import { withUser } from '@/lib/auth/current-user';
 
 export const GET = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id } = await params;
       const format = req.nextUrl.searchParams.get('format') || 'json';
       const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
-      const session = await ingestSession(id, sourceId);
+      const session = await ingestSession(user.id, id, sourceId);
 
       if (!session) {
         return NextResponse.json(
@@ -28,7 +32,7 @@ export const GET = withUser(
 
       const alerts = analyzeSession(session);
       const criticalPath = findCriticalPath(session);
-      const facts = await computeExecutionFacts(session);
+      const facts = await computeExecutionFacts(user.id, session);
 
       if (format === 'markdown') {
         const md = generateMarkdown(session, alerts, criticalPath);

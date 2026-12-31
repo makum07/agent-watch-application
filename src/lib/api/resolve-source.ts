@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import type { NextRequest } from 'next/server';
-import { eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
+import { sessionOwnedBy } from '@/lib/db/ownership';
 import { conversations } from '@/lib/db/schema/sessions';
 
 /**
@@ -20,18 +20,19 @@ export async function resolveSourceFromRequest(
 }
 
 /**
- * Resolve which source a session belongs to: the source it was indexed
- * from, or, for a session not indexed yet, the ?source= param, then the
- * aw-source cookie.
+ * Resolve which source a session belongs to: the source the user indexed
+ * it from, or, for a session they have not indexed, the ?source= param,
+ * then the aw-source cookie.
  */
 export async function resolveSessionSource(
   req: NextRequest,
+  userId: string,
   sessionId: string,
 ): Promise<string | undefined> {
   const [indexed] = await getDb()
     .select({ sourceId: conversations.sourceId })
     .from(conversations)
-    .where(eq(conversations.id, sessionId));
+    .where(sessionOwnedBy(userId, sessionId));
   if (indexed) return indexed.sourceId;
 
   const paramSource = req.nextUrl.searchParams.get('source') ?? undefined;

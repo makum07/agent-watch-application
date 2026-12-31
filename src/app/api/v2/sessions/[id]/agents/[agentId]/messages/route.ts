@@ -6,6 +6,7 @@ export const GET = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ id: string; agentId: string }> },
+    user,
   ) => {
     try {
       const { id, agentId } = await params;
@@ -14,6 +15,7 @@ export const GET = withUser(
       const limit = parseInt(url.searchParams.get('limit') || '50', 10);
 
       const result = await getAgentMessages(
+        user.id,
         id,
         agentId,
         page,

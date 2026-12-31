@@ -1,14 +1,23 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
 import { skillContextFiles } from '@/lib/db/schema/skills';
 import { stripNul } from '@/lib/db/write-helpers';
 import type { SkillContextFile } from '@/types/skills';
+import { isSkillVisible } from './skill-visibility';
 
 // Stores the documents attached to one skill (project-wide ones are in
 // project-context.ts). The files stay on disk under data/; only their rows
-// are in the database.
+// are in the database. Each document is its uploader's (ADR-0009).
+
+/** The condition "this document is `userId`'s". */
+function ownFile(userId: string, fileId: string) {
+  return and(
+    eq(skillContextFiles.id, fileId),
+    eq(skillContextFiles.userId, userId),
+  );
+}
 
 function mapContextFileRow(
   row: typeof skillContextFiles.$inferSelect,
@@ -26,35 +35,43 @@ function mapContextFileRow(
 }
 
 export async function listContextFiles(
+  userId: string,
   skillId: string,
 ): Promise<SkillContextFile[]> {
   const rows = await getDb()
     .select()
     .from(skillContextFiles)
-    .where(eq(skillContextFiles.skillId, skillId))
+    .where(
+      and(
+        eq(skillContextFiles.skillId, skillId),
+        eq(skillContextFiles.userId, userId),
+      ),
+    )
     .orderBy(desc(skillContextFiles.createdAt));
   return rows.map(mapContextFileRow);
 }
 
 export async function getContextFile(
+  userId: string,
   fileId: string,
 ): Promise<SkillContextFile | null> {
   const [row] = await getDb()
     .select()
     .from(skillContextFiles)
-    .where(eq(skillContextFiles.id, fileId));
+    .where(ownFile(userId, fileId));
   return row ? mapContextFileRow(row) : null;
 }
 
 // For image context files, "viewing" the file means previewing the raw
 // bytes, not the extracted-text placeholder (see extractContextFileText).
 export async function getContextFileRawBuffer(
+  userId: string,
   fileId: string,
 ): Promise<Buffer | null> {
   const [row] = await getDb()
     .select({ rawPath: skillContextFiles.rawPath })
     .from(skillContextFiles)
-    .where(eq(skillContextFiles.id, fileId));
+    .where(ownFile(userId, fileId));
   if (!row) return null;
   try {
     return fs.readFileSync(row.rawPath);
@@ -63,7 +80,9 @@ export async function getContextFileRawBuffer(
   }
 }
 
+/** Returns null when `userId` cannot see the skill. */
 export async function createContextFile(
+  userId: string,
   skillId: string,
   filename: string,
   mimeType: string,
@@ -71,11 +90,13 @@ export async function createContextFile(
   rawPath: string,
   textPath: string,
   extractedText: string,
-): Promise<SkillContextFile> {
+): Promise<SkillContextFile | null> {
+  if (!(await isSkillVisible(userId, skillId))) return null;
   const [row] = await getDb()
     .insert(skillContextFiles)
     .values({
       id: crypto.randomUUID(),
+      userId,
       skillId,
       filename: stripNul(filename),
       mimeType,
@@ -90,10 +111,14 @@ export async function createContextFile(
   return mapContextFileRow(row);
 }
 
-export async function deleteContextFile(fileId: string): Promise<void> {
+/** Returns false when the user has no document with this id. */
+export async function deleteContextFile(
+  userId: string,
+  fileId: string,
+): Promise<boolean> {
   const deleted = await getDb()
     .delete(skillContextFiles)
-    .where(eq(skillContextFiles.id, fileId))
+    .where(ownFile(userId, fileId))
     .returning({
       rawPath: skillContextFiles.rawPath,
       textPath: skillContextFiles.textPath,
@@ -108,4 +133,5 @@ export async function deleteContextFile(fileId: string): Promise<void> {
       }
     }
   }
+  return deleted.length > 0;
 }

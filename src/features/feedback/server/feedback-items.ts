@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
+import { ownsSession } from '@/lib/db/ownership';
 import { feedbackItems } from '@/lib/db/schema/feedback';
 import { stripNul } from '@/lib/db/write-helpers';
 import type { FeedbackCategory, FeedbackItem } from '@/types/feedback';
@@ -21,14 +22,23 @@ function mapItem(row: FeedbackRow): FeedbackItem {
   };
 }
 
-/** A session's feedback items, oldest first. */
+/** The condition "this feedback item is `userId`'s, on this session". */
+function ownItems(userId: string, sessionId: string) {
+  return and(
+    eq(feedbackItems.userId, userId),
+    eq(feedbackItems.sessionId, sessionId),
+  );
+}
+
+/** The user's feedback items on a session, oldest first. */
 export async function listFeedbackItems(
+  userId: string,
   sessionId: string,
 ): Promise<FeedbackItem[]> {
   const rows = await getDb()
     .select()
     .from(feedbackItems)
-    .where(eq(feedbackItems.sessionId, sessionId))
+    .where(ownItems(userId, sessionId))
     .orderBy(asc(feedbackItems.createdAt));
   return rows.map(mapItem);
 }
@@ -42,10 +52,13 @@ export type NewFeedbackItem = {
   artifactId?: string | null;
 };
 
+/** Returns null when the session is not `userId`'s. */
 export async function createFeedbackItem(
+  userId: string,
   sessionId: string,
   input: NewFeedbackItem,
-): Promise<FeedbackItem> {
+): Promise<FeedbackItem | null> {
+  if (!(await ownsSession(userId, sessionId))) return null;
   // Feedback text is often copied from an analysis finding, which is
   // Claude's output and may carry NUL characters Postgres rejects.
   const [row] = await getDb()
@@ -53,6 +66,7 @@ export async function createFeedbackItem(
     .values(
       stripNul({
         id: randomUUID(),
+        userId,
         sessionId,
         agentId: input.agentId,
         messageId: input.messageId ?? null,
@@ -67,8 +81,9 @@ export async function createFeedbackItem(
   return mapItem(row);
 }
 
-/** Updates the given fields; returns null when the session has no item with this id. */
+/** Updates the given fields; returns null when the user has no item with this id on the session. */
 export async function updateFeedbackItem(
+  userId: string,
   sessionId: string,
   itemId: string,
   updates: { text?: string; category?: string },
@@ -77,10 +92,7 @@ export async function updateFeedbackItem(
   if (updates.text?.trim()) set.text = stripNul(updates.text.trim());
   if (updates.category) set.category = updates.category;
 
-  const where = and(
-    eq(feedbackItems.id, itemId),
-    eq(feedbackItems.sessionId, sessionId),
-  );
+  const where = and(eq(feedbackItems.id, itemId), ownItems(userId, sessionId));
   const [row] =
     Object.keys(set).length > 0
       ? await getDb().update(feedbackItems).set(set).where(where).returning()
@@ -88,13 +100,15 @@ export async function updateFeedbackItem(
   return row ? mapItem(row) : null;
 }
 
+/** Returns false when the user has no item with this id on the session. */
 export async function deleteFeedbackItem(
+  userId: string,
   sessionId: string,
   itemId: string,
-): Promise<void> {
-  await getDb()
+): Promise<boolean> {
+  const deleted = await getDb()
     .delete(feedbackItems)
-    .where(
-      and(eq(feedbackItems.id, itemId), eq(feedbackItems.sessionId, sessionId)),
-    );
+    .where(and(eq(feedbackItems.id, itemId), ownItems(userId, sessionId)))
+    .returning({ id: feedbackItems.id });
+  return deleted.length > 0;
 }

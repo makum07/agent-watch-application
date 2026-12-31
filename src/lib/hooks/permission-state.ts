@@ -1,21 +1,35 @@
 // Shared state for the Claude Code PreToolUse hook permission flow.
 // Used by both the hook API endpoint and the improvement loop runner.
 
-const activeCycles = new Map<string, string>();
+/** A cycle waiting on edit approvals, and the user who started it. */
+export interface ActiveCycle {
+  cycleId: string;
+  userId: string;
+}
+
+const activeCycles = new Map<string, ActiveCycle>();
 const pendingApprovals = new Map<
   string,
   { resolve: (approved: boolean) => void }
 >();
 
-export function registerActiveCycle(sessionId: string, cycleId: string) {
-  activeCycles.set(sessionId, cycleId);
+/**
+ * Records that `sessionId` is running `cycleId` for `userId`, so the hook
+ * route knows whose browser to ask (ADR-0009).
+ */
+export function registerActiveCycle(
+  sessionId: string,
+  cycleId: string,
+  userId: string,
+) {
+  activeCycles.set(sessionId, { cycleId, userId });
 }
 
 export function unregisterActiveCycle(sessionId: string) {
   activeCycles.delete(sessionId);
 }
 
-export function getActiveCycleId(sessionId: string): string | undefined {
+export function getActiveCycle(sessionId: string): ActiveCycle | undefined {
   return activeCycles.get(sessionId);
 }
 

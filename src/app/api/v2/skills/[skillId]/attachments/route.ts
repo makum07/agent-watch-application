@@ -15,12 +15,13 @@ export const POST = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ skillId: string }> },
+    user,
   ) => {
     try {
       const { skillId } = await params;
       const sourceId = await resolveSourceFromRequest(req);
 
-      const detail = await getSkillDetail(skillId, sourceId);
+      const detail = await getSkillDetail(user.id, skillId, sourceId);
       if (!detail) {
         return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
       }
@@ -32,6 +33,7 @@ export const POST = withUser(
       );
 
       const record = await createContextFile(
+        user.id,
         skillId,
         saved.filename,
         saved.mimeType,
@@ -40,6 +42,8 @@ export const POST = withUser(
         saved.textPath,
         saved.extractedText,
       );
+      if (!record)
+        return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
       const { extractedText, ...summary } = record;
       void extractedText;
 

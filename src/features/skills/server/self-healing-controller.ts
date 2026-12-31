@@ -52,32 +52,39 @@ import {
 // caller to go to: log it instead of letting it become an unhandled
 // rejection that stops the server.
 function updateInBackground(
+  userId: string,
   cycleId: string,
   updates: AnalysisCycleUpdate,
 ): void {
-  updateAnalysisCycle(cycleId, updates).catch((err) =>
+  updateAnalysisCycle(userId, cycleId, updates).catch((err) =>
     console.error(`Could not update skill analysis cycle ${cycleId}:`, err),
   );
 }
 
 /** Records a failure even when the fuller update is what failed to save. */
 async function markFailed(
+  userId: string,
   cycleId: string,
   updates: AnalysisCycleUpdate = {},
 ): Promise<void> {
   try {
-    await updateAnalysisCycle(cycleId, { ...updates, status: 'failed' });
+    await updateAnalysisCycle(userId, cycleId, {
+      ...updates,
+      status: 'failed',
+    });
   } catch {
-    await updateAnalysisCycle(cycleId, { status: 'failed' }).catch((err) =>
-      console.error(
-        `Could not record the failure of skill analysis cycle ${cycleId}:`,
-        err,
-      ),
+    await updateAnalysisCycle(userId, cycleId, { status: 'failed' }).catch(
+      (err) =>
+        console.error(
+          `Could not record the failure of skill analysis cycle ${cycleId}:`,
+          err,
+        ),
     );
   }
 }
 
 export async function runSkillAnalysis(
+  userId: string,
   cycleId: string,
   skillId: string,
   customPrompt?: string,
@@ -86,15 +93,15 @@ export async function runSkillAnalysis(
 ): Promise<void> {
   const resolvedModel = sanitizeClaudeCliModel(model);
 
-  const broadcast = createCycleBroadcaster({ skillId, cycleId });
+  const broadcast = createCycleBroadcaster(userId, { skillId, cycleId });
   const log = createStreamLogger('sa');
 
   try {
     broadcast('skill_analysis_started', {});
 
-    const detail = await getSkillDetail(skillId, sourceId);
+    const detail = await getSkillDetail(userId, skillId, sourceId);
     if (!detail) {
-      await updateAnalysisCycle(cycleId, { status: 'failed' });
+      await updateAnalysisCycle(userId, cycleId, { status: 'failed' });
       broadcast('skill_analysis_failed', { error: 'Skill not found' });
       return;
     }
@@ -107,7 +114,7 @@ export async function runSkillAnalysis(
     });
 
     const externalDirs = skillCwd
-      ? await resolveExternalSkillDirs(skillId, skillCwd)
+      ? await resolveExternalSkillDirs(userId, skillId, skillCwd)
       : [];
 
     // WSL-sourced skill: cwd is a native Linux path — a Windows-side spawn
@@ -139,7 +146,7 @@ export async function runSkillAnalysis(
       const resolvedActualModel = extractResolvedModel(event);
       const cliSessionId = extractCliSessionId(event);
       if (resolvedActualModel || cliSessionId) {
-        updateInBackground(cycleId, {
+        updateInBackground(userId, cycleId, {
           model: resolvedActualModel,
           cliSessionId,
         });
@@ -172,7 +179,7 @@ export async function runSkillAnalysis(
 
     if (cancelled) {
       log.push({ kind: 'system', text: 'Analysis stopped by user.' });
-      await updateAnalysisCycle(cycleId, {
+      await updateAnalysisCycle(userId, cycleId, {
         status: 'cancelled',
         analysisResponse: responseText || null,
         streamEntries: log.entries.length > 0 ? log.entries : null,
@@ -191,7 +198,7 @@ export async function runSkillAnalysis(
         kind: 'system',
         text: `Analysis process failed (exit code ${exitCode}): ${errorDetail.slice(0, 500)}`,
       });
-      await markFailed(cycleId, {
+      await markFailed(userId, cycleId, {
         analysisResponse: responseText || null,
         streamEntries: log.entries.length > 0 ? log.entries : null,
       });
@@ -249,7 +256,7 @@ export async function runSkillAnalysis(
       text: `Analysis ${finalStatus}. ${recommendations?.length ?? 0} recommendations generated.`,
     });
 
-    await updateAnalysisCycle(cycleId, {
+    await updateAnalysisCycle(userId, cycleId, {
       analysisResponse: fullResponse,
       fixPrompt,
       recommendations,
@@ -263,12 +270,19 @@ export async function runSkillAnalysis(
     broadcast('skill_analysis_complete', { status: finalStatus });
 
     if (mode === 'fully_automatic' && fixPrompt) {
-      await applySkillFix(cycleId, skillId, fixPrompt, sourceId, resolvedModel);
+      await applySkillFix(
+        userId,
+        cycleId,
+        skillId,
+        fixPrompt,
+        sourceId,
+        resolvedModel,
+      );
     }
   } catch (err) {
     log.push({ kind: 'system', text: `Analysis failed: ${String(err)}` });
 
-    await markFailed(cycleId, {
+    await markFailed(userId, cycleId, {
       streamEntries: log.entries.length > 0 ? log.entries : null,
     });
     broadcast('skill_analysis_failed', { error: String(err) });
@@ -276,6 +290,7 @@ export async function runSkillAnalysis(
 }
 
 export async function applySkillFix(
+  userId: string,
   cycleId: string,
   skillId: string,
   fixPrompt: string,
@@ -284,9 +299,9 @@ export async function applySkillFix(
 ): Promise<void> {
   const resolvedModel = sanitizeClaudeCliModel(model);
   const wss = getWsServer();
-  const broadcast = createCycleBroadcaster({ skillId, cycleId });
+  const broadcast = createCycleBroadcaster(userId, { skillId, cycleId });
 
-  const detail = await getSkillDetail(skillId, sourceId);
+  const detail = await getSkillDetail(userId, skillId, sourceId);
   const skillCwd = detail
     ? resolveSkillProjectCwd(detail.skill.project, sourceId)
     : null;
@@ -298,16 +313,21 @@ export async function applySkillFix(
   let unsubscribe: (() => void) | undefined;
 
   try {
-    await updateAnalysisCycle(cycleId, { status: 'applying' });
+    await updateAnalysisCycle(userId, cycleId, { status: 'applying' });
 
     const externalDirs = skillCwd
-      ? await resolveExternalSkillDirs(skillId, skillCwd)
+      ? await resolveExternalSkillDirs(userId, skillId, skillCwd)
       : [];
     const wslDistro = getWslDistro(sourceId);
 
-    unsubscribe = wss?.onClientMessage((msg: Record<string, unknown>) => {
-      if (msg.type === 'permission_response' && msg.cycleId === cycleId) {
-        resolveApproval(msg.requestId as string, msg.approved as boolean);
+    // Only the user who started the cycle may answer its approvals (ADR-0009).
+    unsubscribe = wss?.onClientMessage((msg, fromUserId) => {
+      if (
+        fromUserId === userId &&
+        msg.type === 'permission_response' &&
+        msg.cycleId === cycleId
+      ) {
+        resolveApproval(msg.requestId, msg.approved);
       }
     });
 
@@ -318,13 +338,13 @@ export async function applySkillFix(
         !registeredSessionId
       ) {
         registeredSessionId = event.session_id as string;
-        registerActiveCycle(registeredSessionId, cycleId);
+        registerActiveCycle(registeredSessionId, cycleId, userId);
       }
 
       const resolvedActualModel = extractResolvedModel(event);
       const cliSessionId = extractCliSessionId(event);
       if (resolvedActualModel || cliSessionId) {
-        updateInBackground(cycleId, {
+        updateInBackground(userId, cycleId, {
           model: resolvedActualModel,
           cliSessionId,
         });
@@ -348,7 +368,7 @@ export async function applySkillFix(
     });
 
     if (cancelled) {
-      await updateAnalysisCycle(cycleId, { status: 'cancelled' });
+      await updateAnalysisCycle(userId, cycleId, { status: 'cancelled' });
       broadcast('skill_analysis_failed', {
         error: 'Stopped by user',
         cancelled: true,
@@ -361,10 +381,10 @@ export async function applySkillFix(
       .set({ version: sql`${skills.version} + 1`, updatedAt: Date.now() })
       .where(eq(skills.id, skillId));
 
-    await updateAnalysisCycle(cycleId, { status: 'completed' });
+    await updateAnalysisCycle(userId, cycleId, { status: 'completed' });
     broadcast('skill_analysis_complete', { status: 'completed' });
   } catch (err) {
-    await markFailed(cycleId);
+    await markFailed(userId, cycleId);
     broadcast('skill_analysis_failed', { error: String(err) });
   } finally {
     unsubscribe?.();
@@ -374,34 +394,39 @@ export async function applySkillFix(
 }
 
 export async function triggerAutoAnalysis(
+  userId: string,
   skillId: string,
   sourceId?: string,
 ): Promise<void> {
-  if (!(await checkSelfHealingThreshold(skillId))) return;
+  if (!(await checkSelfHealingThreshold(userId, skillId))) return;
 
-  const detail = await getSkillDetail(skillId, sourceId);
+  const detail = await getSkillDetail(userId, skillId, sourceId);
   if (!detail) return;
 
   const prompt =
-    (await generatePromptPreview(skillId, sourceId)) ??
+    (await generatePromptPreview(userId, skillId, sourceId)) ??
     generateAnalysisPrompt(detail.skill, detail);
 
   const sessionIds = [
     ...new Set(detail.recentExecutions.map((e) => e.sessionId)),
   ];
-  const feedbackIds = await listSkillFeedbackIds(skillId);
+  const feedbackIds = await listSkillFeedbackIds(userId, skillId);
 
   const cycle = await createAnalysisCycle(
+    userId,
     skillId,
     'auto_threshold',
     prompt,
     sessionIds,
     feedbackIds,
   );
+  if (!cycle) return;
 
   setImmediate(() => {
-    runSkillAnalysis(cycle.id, skillId, undefined, sourceId).catch((err) => {
-      console.error('Auto skill analysis failed:', err);
-    });
+    runSkillAnalysis(userId, cycle.id, skillId, undefined, sourceId).catch(
+      (err) => {
+        console.error('Auto skill analysis failed:', err);
+      },
+    );
   });
 }

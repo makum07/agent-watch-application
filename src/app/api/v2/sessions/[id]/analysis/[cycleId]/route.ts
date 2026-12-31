@@ -9,6 +9,7 @@ export const PATCH = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ id: string; cycleId: string }> },
+    user,
   ) => {
     try {
       const { id: sessionId, cycleId } = await params;
@@ -28,7 +29,7 @@ export const PATCH = withUser(
         );
       }
 
-      const status = await getAnalysisCycleStatus(sessionId, cycleId);
+      const status = await getAnalysisCycleStatus(user.id, sessionId, cycleId);
       if (!status)
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 

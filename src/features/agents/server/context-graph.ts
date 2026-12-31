@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
-import { agents } from '@/lib/db/schema/sessions';
+import { sessionOwnedBy } from '@/lib/db/ownership';
+import { agents, conversations } from '@/lib/db/schema/sessions';
 import type { AgentContextEntry } from '../types/agent-context';
 
 const GAP_MS = 5 * 60 * 1000; // same threshold as agent-sidebar.tsx
@@ -64,8 +65,12 @@ export function containsExcerpt(
   return false;
 }
 
-/** Which agents in a session delegated to, or used the output of, which others. */
+/**
+ * Which agents in a session delegated to, or used the output of, which
+ * others; empty unless the session is `userId`'s.
+ */
 export async function buildContextGraph(
+  userId: string,
   id: string,
 ): Promise<Record<string, AgentContextEntry>> {
   // Load every non-root agent with timing + content fields
@@ -79,6 +84,7 @@ export async function buildContextGraph(
       duration_ms: agents.durationMs,
     })
     .from(agents)
+    .innerJoin(conversations, sessionOwnedBy(userId, agents.sessionId))
     .where(and(eq(agents.sessionId, id), gt(agents.depth, 0)))
     .orderBy(sql`${agents.startTime} asc nulls last`, asc(agents.id));
 

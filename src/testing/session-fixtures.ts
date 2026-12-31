@@ -13,8 +13,20 @@ import {
   workspaceSnapshots,
 } from '@/lib/db/schema/sessions';
 import { skillExecutions } from '@/lib/db/schema/skills';
+import { createTestUser } from './users';
 
 // Helpers that put a session and its agents into the test database (see setup-test-db.ts).
+
+let owner: Promise<string> | undefined;
+
+/**
+ * The user fixture sessions belong to unless a test passes another one
+ * (ADR-0009). Created once per test file, which has its own database.
+ */
+export function fixtureOwner(): Promise<string> {
+  owner ??= createTestUser('Fixture Owner');
+  return owner;
+}
 
 /** Empties every table a session's rows live in, children before parents. */
 export async function resetSessions() {
@@ -34,10 +46,17 @@ export async function insertSession(
   id: string,
   filePath = path.join(os.tmpdir(), `${id}.jsonl`),
   sourceId = 'default',
+  userId?: string | null,
 ) {
   await getDb()
     .insert(conversations)
-    .values({ id, sourceId, project: 'proj', filePath });
+    .values({
+      id,
+      userId: userId === undefined ? await fixtureOwner() : userId,
+      sourceId,
+      project: 'proj',
+      filePath,
+    });
 }
 
 export interface AgentFixture {

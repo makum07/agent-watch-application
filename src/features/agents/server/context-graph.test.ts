@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  fixtureOwner,
   insertAgent,
   insertSession,
   resetSessions,
 } from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import {
   assignRounds,
   buildContextGraph,
@@ -70,15 +72,17 @@ describe('buildContextGraph', () => {
       type: 'orchestrator',
     });
 
-    const graph = await buildContextGraph('s1');
+    const graph = await buildContextGraph(await fixtureOwner(), 's1');
 
     expect(graph).toEqual({
       auditor: { round: 1, delegatedBy: [], consumedBy: ['fixer'] },
       fixer: { round: 1, delegatedBy: ['auditor'], consumedBy: [] },
     });
+    // Another user sees nothing of the session (ADR-0009).
+    expect(await buildContextGraph(await createTestUser(), 's1')).toEqual({});
   });
 
   it('is empty for a session with no subagents', async () => {
-    expect(await buildContextGraph('s1')).toEqual({});
+    expect(await buildContextGraph(await fixtureOwner(), 's1')).toEqual({});
   });
 });

@@ -239,7 +239,7 @@ Everything else in `.env.local.example` is also optional and commented out — d
 
 To read from **more than one** `.claude` folder (e.g. a WSL distro or Claude Desktop's data dir alongside your default one), skip the env var entirely — use the **Data Sources** panel at the bottom of the Home page sidebar instead. It lists your default path, lets you add others, and shows which ones are actually found on disk.
 
-Open [http://localhost:3456](http://localhost:3456). The first time, choose **Sign up** and create an account with your name, email and a password of at least 8 characters; after that, sign in with it. Every page needs you to be signed in, and the account menu at the top right shows who you are and signs you out.
+Open [http://localhost:3456](http://localhost:3456). The first time, choose **Sign up** and create an account with your name, email and a password of at least 8 characters; after that, sign in with it. Every page needs you to be signed in, and the account menu at the top right shows who you are and signs you out. Everything you record (sessions you open, feedback, analyses, preferences, alerts) belongs to your account, and other people signed in to the same AgentWatch never see it. The first account to sign in on a machine takes over the data that machine already had ([ADR-0009](docs/adr/0009-ownership-of-data.md)).
 
 **Reset the database** (local databases only). This erases everything AgentWatch has stored, including feedback items and cycle history, which cannot be rebuilt from `.claude`. Sessions are indexed again the next time you open them:
 

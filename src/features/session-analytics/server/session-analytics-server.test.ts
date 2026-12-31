@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  fixtureOwner,
   insertAgent,
   insertSession,
   resetSessions,
   writeJsonl,
 } from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import { buildSnippet, searchSessionMessages } from './session-search';
 import {
   buildToolTimeline,
@@ -74,7 +76,7 @@ describe('session search', () => {
       jsonlPath: writeJsonl(conversation),
     });
 
-    const all = await searchSessionMessages('s1', {
+    const all = await searchSessionMessages(await fixtureOwner(), 's1', {
       q: 'billing',
       agentTypes: [],
       roles: [],
@@ -86,7 +88,7 @@ describe('session search', () => {
       ['a1', 'assistant', 'Test runner'],
     ]);
 
-    const userOnly = await searchSessionMessages('s1', {
+    const userOnly = await searchSessionMessages(await fixtureOwner(), 's1', {
       q: 'billing',
       agentTypes: [],
       roles: ['user'],
@@ -112,7 +114,11 @@ describe('tool timeline', () => {
       jsonlPath: writeJsonl(conversation),
     });
 
-    const result = await buildToolTimeline('s1', 'tester');
+    const result = await buildToolTimeline(
+      await fixtureOwner(),
+      's1',
+      'tester',
+    );
 
     expect(result).toMatchObject({
       found: true,
@@ -129,10 +135,19 @@ describe('tool timeline', () => {
 
   it('reports an agent that is not in the session', async () => {
     await insertAgent({ id: 'tester', sessionId: 's1' });
-    expect(await buildToolTimeline('other', 'tester')).toEqual({
+    expect(
+      await buildToolTimeline(await fixtureOwner(), 'other', 'tester'),
+    ).toEqual({
       found: false,
       error: 'Agent not found',
     });
+  });
+
+  it("does not find an agent of another user's session", async () => {
+    await insertAgent({ id: 'tester', sessionId: 's1' });
+    expect(
+      await buildToolTimeline(await createTestUser(), 's1', 'tester'),
+    ).toEqual({ found: false, error: 'Agent not found' });
   });
 });
 

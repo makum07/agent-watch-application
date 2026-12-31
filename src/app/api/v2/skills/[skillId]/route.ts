@@ -12,11 +12,12 @@ export const GET = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ skillId: string }> },
+    user,
   ) => {
     try {
       const { skillId } = await params;
       const sourceId = await resolveSourceFromRequest(req);
-      const detail = await getSkillDetail(skillId, sourceId);
+      const detail = await getSkillDetail(user.id, skillId, sourceId);
       if (!detail) {
         return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
       }
@@ -47,6 +48,7 @@ export const PATCH = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ skillId: string }> },
+    user,
   ) => {
     try {
       const { skillId } = await params;
@@ -62,7 +64,7 @@ export const PATCH = withUser(
       if (body.description !== undefined)
         updates.description = body.description;
 
-      const skill = await updateSkillConfig(skillId, updates);
+      const skill = await updateSkillConfig(user.id, skillId, updates);
       if (!skill) {
         return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
       }

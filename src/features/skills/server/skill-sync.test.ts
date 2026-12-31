@@ -18,7 +18,12 @@ import {
   registerSkillExecutions,
 } from '@/lib/services/skill-executions';
 import { addCustomSource } from '@/lib/sources';
-import { insertSession, resetSessions } from '@/testing/session-fixtures';
+import {
+  fixtureOwner,
+  insertSession,
+  resetSessions,
+} from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import type { SkillInvocation } from '@/types/session';
 import { listSkills } from './skill-registry';
 import { syncSkillRegistry } from './skill-sync';
@@ -80,7 +85,9 @@ beforeAll(() => {
   addCustomSource('WSL', '/nonexistent/wsl/.claude');
 });
 
+let me: string;
 beforeEach(async () => {
+  me = await fixtureOwner();
   fs.rmSync(PROJECTS_DIR(), { recursive: true, force: true });
   vi.mocked(forceReindex).mockClear();
   const db = getDb();
@@ -137,20 +144,21 @@ describe('syncSkillRegistry', () => {
         .join('\n'),
     );
 
-    expect(await syncSkillRegistry()).toBe(1);
+    expect(await syncSkillRegistry(me)).toBe(1);
     expect(forceReindex).toHaveBeenCalledTimes(1);
-    expect((await listSkills()).map((s) => s.name)).toEqual(['code-review']);
+    expect((await listSkills(me)).map((s) => s.name)).toEqual(['code-review']);
 
     // An analysis of the session must survive the next sync.
     await getDb().insert(executionAnalysisCycles).values({
       id: 'ea1',
+      userId: me,
       sessionId,
       cycleNumber: 1,
       analysisPrompt: 'p',
       createdAt: 1,
     });
 
-    expect(await syncSkillRegistry()).toBe(1);
+    expect(await syncSkillRegistry(me)).toBe(1);
     expect(forceReindex).toHaveBeenCalledTimes(1);
     expect(await getDb().select().from(executionAnalysisCycles)).toHaveLength(
       1,
@@ -194,6 +202,7 @@ describe('syncSkillRegistry', () => {
     await insertSkill(oldId, 'old-proj', 'review');
     await db.insert(skillAnalysisCycles).values({
       id: 'c1',
+      userId: me,
       skillId: oldId,
       cycleNumber: 1,
       analysisPrompt: 'p',
@@ -204,6 +213,7 @@ describe('syncSkillRegistry', () => {
     await insertSkill(documentedId, 'proj', 'documented');
     await db.insert(skillContextFiles).values({
       id: 'd1',
+      userId: me,
       skillId: documentedId,
       filename: 'notes.md',
       mimeType: 'text/markdown',
@@ -214,6 +224,7 @@ describe('syncSkillRegistry', () => {
     });
     await db.insert(executionAnalysisCycles).values({
       id: 'ea1',
+      userId: me,
       sessionId: 's1',
       cycleNumber: 1,
       analysisPrompt: 'p',
@@ -221,6 +232,7 @@ describe('syncSkillRegistry', () => {
     });
     await db.insert(feedbackItems).values({
       id: 'f1',
+      userId: me,
       sessionId: 's1',
       agentId: 'a1',
       category: 'other',
@@ -228,7 +240,7 @@ describe('syncSkillRegistry', () => {
       createdAt: 1,
     });
 
-    expect(await syncSkillRegistry()).toBe(3);
+    expect(await syncSkillRegistry(me)).toBe(3);
 
     const [s2] = await db
       .select({ project: conversations.project })
@@ -267,7 +279,7 @@ describe('syncSkillRegistry', () => {
     await insertSkillAgent('a1', 's1', [invocation('i1', 'review')]);
 
     expect(
-      await Promise.all([syncSkillRegistry(), syncSkillRegistry()]),
+      await Promise.all([syncSkillRegistry(me), syncSkillRegistry(me)]),
     ).toEqual([1, 1]);
     expect(await skillsOf('default')).toEqual(['proj/review']);
   });
@@ -281,11 +293,39 @@ describe('listSkills', () => {
     await insertSkillAgent('aw', 'w1', [invocation('i1', 'deploy')]);
 
     expect(
-      (await listSkills()).map((s) => [s.name, s.totalExecutions]),
+      (await listSkills(me)).map((s) => [s.name, s.totalExecutions]),
     ).toEqual([['review', 1]]);
     expect(await skillsOf('wsl')).toEqual([]);
-    expect((await listSkills(undefined, 'wsl')).map((s) => s.name)).toEqual([
-      'deploy',
-    ]);
+    expect((await listSkills(me, undefined, 'wsl')).map((s) => s.name)).toEqual(
+      ['deploy'],
+    );
+  });
+});
+
+describe('a sync by another user', () => {
+  it("leaves the first user's sessions, executions and cycles alone", async () => {
+    await insertSession('s1', path.join('/x', 'proj', 's1.jsonl'));
+    await insertSkillAgent('a1', 's1', [invocation('i1', 'review')]);
+    expect(await syncSkillRegistry(me)).toBe(1);
+    const reviewId = computeSkillId('default', 'proj', 'review');
+    await getDb().insert(skillAnalysisCycles).values({
+      id: 'c1',
+      userId: me,
+      skillId: reviewId,
+      cycleNumber: 1,
+      analysisPrompt: 'p',
+      createdAt: 1,
+    });
+    const other = await createTestUser();
+
+    expect(await syncSkillRegistry(other)).toBe(0);
+    expect(await listSkills(other)).toEqual([]);
+
+    expect(await getDb().select().from(skillExecutions)).toHaveLength(1);
+    const [session] = await getDb().select().from(conversations);
+    expect(session.userId).toBe(me);
+    expect(
+      (await listSkills(me)).map((s) => [s.id, s.totalExecutions]),
+    ).toEqual([[reviewId, 1]]);
   });
 });

@@ -18,6 +18,11 @@ export default defineConfig({
           include: ['src/**/*.test.ts'],
           globalSetup: ['src/testing/global-setup-postgres.ts'],
           setupFiles: ['src/testing/setup-test-db.ts'],
+          // Each file starts its own PGlite and signing up hashes a password
+          // (scrypt); with every file running at once that can pass five
+          // seconds on a laptop, which failed tests at random.
+          testTimeout: 30_000,
+          hookTimeout: 30_000,
         },
       },
       {

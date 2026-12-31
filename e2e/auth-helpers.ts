@@ -25,7 +25,8 @@ export async function signUp(
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  // The dev server compiles Home on its first visit, which can take a while.
+  await expect(page).toHaveURL(/\/$/, { timeout: 30_000 });
 }
 
 export async function signIn(

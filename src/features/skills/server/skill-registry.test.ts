@@ -14,10 +14,12 @@ import {
 } from '@/lib/services/skill-executions';
 import { addCustomSource } from '@/lib/sources';
 import {
+  fixtureOwner,
   insertAgent,
   insertSession,
   resetSessions,
 } from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import {
   createAnalysisCycle,
   deleteAnalysisCycle,
@@ -67,6 +69,7 @@ async function insertFeedback(
     .insert(feedbackItems)
     .values({
       id,
+      userId: me,
       sessionId,
       agentId,
       category: opts.category ?? 'other',
@@ -85,6 +88,7 @@ async function insertCycle(
 ) {
   await getDb().insert(skillAnalysisCycles).values({
     id,
+    userId: me,
     skillId: skill,
     cycleNumber: 1,
     analysisPrompt: 'p',
@@ -99,7 +103,9 @@ beforeAll(() => {
   addCustomSource('WSL', '/nonexistent/wsl/.claude');
 });
 
+let me: string;
 beforeEach(async () => {
+  me = await fixtureOwner();
   const db = getDb();
   await db.delete(skillAnalysisCycles);
   await db.delete(skillContextFiles);
@@ -130,7 +136,7 @@ describe('skill registry', () => {
       },
     ]);
 
-    const list = await listSkills();
+    const list = await listSkills(me);
     expect(list.map((s) => [s.name, s.totalExecutions])).toEqual([
       ['code-review', 2],
       ['deploy', 1],
@@ -174,7 +180,7 @@ describe('skill registry', () => {
     await insertCycle('c1', skillId('review'), 'completed', day(2), day(2) + 1);
     await insertCycle('c2', skillId('review'), 'analyzing', day(6));
 
-    const [deploy, review] = await listSkills();
+    const [deploy, review] = await listSkills(me);
 
     expect(review).toMatchObject({
       name: 'review',
@@ -218,15 +224,13 @@ describe('skill registry', () => {
       'wsl',
     );
 
-    expect((await listSkills()).map((s) => `${s.project}/${s.name}`)).toEqual([
-      'Zeta/a',
-      'alpha/a',
-      'alpha/b',
-    ]);
-    expect((await listSkills({ project: 'alpha' })).map((s) => s.name)).toEqual(
-      ['a', 'b'],
+    expect((await listSkills(me)).map((s) => `${s.project}/${s.name}`)).toEqual(
+      ['Zeta/a', 'alpha/a', 'alpha/b'],
     );
-    const wsl = await listSkills(undefined, 'wsl');
+    expect(
+      (await listSkills(me, { project: 'alpha' })).map((s) => s.name),
+    ).toEqual(['a', 'b']);
+    const wsl = await listSkills(me, undefined, 'wsl');
     expect(wsl.map((s) => [s.id, s.totalExecutions])).toEqual([
       [skillId('b', 'wsl', 'alpha'), 1],
     ]);
@@ -262,6 +266,7 @@ describe('skill registry', () => {
       .insert(improvementCycles)
       .values({
         id: 'ic1',
+        userId: me,
         sessionId: 's1',
         cycleNumber: 1,
         feedbackIds: ['f1', 'f4'],
@@ -272,6 +277,7 @@ describe('skill registry', () => {
       });
     await insertCycle('c1', skillId('review'), 'completed', 6, 7);
     await createProjectContextFile(
+      me,
       'proj',
       'guide.md',
       'text/markdown',
@@ -281,6 +287,7 @@ describe('skill registry', () => {
       'abc',
     );
     await createProjectContextFile(
+      me,
       'proj',
       'wsl.md',
       'text/markdown',
@@ -291,7 +298,7 @@ describe('skill registry', () => {
       'wsl',
     );
 
-    const detail = await getSkillDetail(skillId('review'));
+    const detail = await getSkillDetail(me, skillId('review'));
     if (!detail) throw new Error('no detail');
 
     expect(
@@ -349,16 +356,20 @@ describe('skill registry', () => {
       },
     ]);
 
-    const page = await listSkillExecutions(skillId('review'), {
+    const page = (await listSkillExecutions(me, skillId('review'), {
       limit: 2,
       offset: 0,
-    });
+    }))!;
     expect(page.total).toBe(3);
     expect(page.executions.map((e) => e.invocationId)).toEqual(['i3', 'i2']);
     expect(page.executions[0].agentName).toBe('Reviewer');
     expect(
-      (await listSkillExecutions(skillId('review'), { limit: 2, offset: 2 }))
-        .executions,
+      (
+        await listSkillExecutions(me, skillId('review'), {
+          limit: 2,
+          offset: 2,
+        })
+      )?.executions,
     ).toHaveLength(1);
   });
 
@@ -372,7 +383,7 @@ describe('skill registry', () => {
     await insertFeedback('f1', 's1', 'a1');
     await insertFeedback('f2', 's1', 'a-other');
 
-    expect(await listSkillFeedbackIds(skillId('review'))).toEqual(['f1']);
+    expect(await listSkillFeedbackIds(me, skillId('review'))).toEqual(['f1']);
   });
 
   it('updates the self-healing settings and reports unknown skills', async () => {
@@ -384,7 +395,7 @@ describe('skill registry', () => {
     ]);
 
     expect(
-      await updateSkillConfig(skillId('review'), {
+      await updateSkillConfig(me, skillId('review'), {
         selfHealingEnabled: true,
         selfHealingMode: 'analysis_and_fix',
         selfHealingThreshold: 3,
@@ -395,9 +406,9 @@ describe('skill registry', () => {
       selfHealingThreshold: 3,
     });
     expect(
-      await updateSkillConfig('missing', { selfHealingEnabled: true }),
+      await updateSkillConfig(me, 'missing', { selfHealingEnabled: true }),
     ).toBeNull();
-    expect(await getSkillDetail('missing')).toBeNull();
+    expect(await getSkillDetail(me, 'missing')).toBeNull();
   });
 
   it('reaches the self-healing threshold on executions since the last completed cycle', async () => {
@@ -412,16 +423,16 @@ describe('skill registry', () => {
       },
     ]);
     const id = skillId('review');
-    expect(await checkSelfHealingThreshold(id)).toBe(false);
+    expect(await checkSelfHealingThreshold(me, id)).toBe(false);
 
-    await updateSkillConfig(id, {
+    await updateSkillConfig(me, id, {
       selfHealingEnabled: true,
       selfHealingThreshold: 3,
     });
-    expect(await checkSelfHealingThreshold(id)).toBe(true);
+    expect(await checkSelfHealingThreshold(me, id)).toBe(true);
 
     await insertCycle('c1', id, 'completed', day(2), day(2));
-    expect(await checkSelfHealingThreshold(id)).toBe(false);
+    expect(await checkSelfHealingThreshold(me, id)).toBe(false);
   });
 });
 
@@ -438,6 +449,7 @@ describe('skill analysis cycles', () => {
   it('creates, lists and deletes analysis cycles', async () => {
     const id = skillId('review');
     const cycle = await createAnalysisCycle(
+      me,
       id,
       'manual',
       'Analyze',
@@ -450,29 +462,31 @@ describe('skill analysis cycles', () => {
       sessionsAnalyzed: ['s1'],
       feedbackAnalyzed: [],
     });
-    expect((await listAnalysisCycles(id)).map((c) => c.id)).toEqual([cycle.id]);
-    expect((await getSkillDetail(id))?.skill.lastAnalysisStatus).toBe(
+    expect((await listAnalysisCycles(me, id)).map((c) => c.id)).toEqual([
+      cycle!.id,
+    ]);
+    expect((await getSkillDetail(me, id))?.skill.lastAnalysisStatus).toBe(
       'analyzing',
     );
 
-    await deleteAnalysisCycle(cycle.id);
-    expect(await listAnalysisCycles(id)).toEqual([]);
+    await deleteAnalysisCycle(me, cycle!.id);
+    expect(await listAnalysisCycles(me, id)).toEqual([]);
   });
 
   it('gives cycles started at the same time different numbers', async () => {
     const id = skillId('review');
     const cycles = await Promise.all(
       Array.from({ length: 5 }, (_, i) =>
-        createAnalysisCycle(id, 'manual', `p${i}`, [], []),
+        createAnalysisCycle(me, id, 'manual', `p${i}`, [], []),
       ),
     );
-    expect(cycles.map((c) => c.cycleNumber).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(cycles.map((c) => c!.cycleNumber).sort()).toEqual([1, 2, 3, 4, 5]);
   });
 
   it('stores the analysis result as JSON and strips NUL characters', async () => {
     const id = skillId('review');
-    const cycle = await createAnalysisCycle(id, 'manual', 'p', [], []);
-    await updateAnalysisCycle(cycle.id, {
+    const cycle = await createAnalysisCycle(me, id, 'manual', 'p', [], []);
+    await updateAnalysisCycle(me, cycle!.id, {
       status: 'completed',
       analysisResponse: 'done\u0000',
       recommendations: [
@@ -488,7 +502,7 @@ describe('skill analysis cycles', () => {
       streamEntries: [{ kind: 'system', text: 'a\u0000b' } as never],
     });
 
-    const [stored] = await listAnalysisCycles(id);
+    const [stored] = await listAnalysisCycles(me, id);
     expect(stored).toMatchObject({
       status: 'completed',
       analysisResponse: 'done',
@@ -503,7 +517,7 @@ describe('skill analysis cycles', () => {
     await insertCycle('old', id, 'analyzing', Date.now() - 11 * 60 * 1000);
     await insertCycle('new', id, 'applying', Date.now() - 1000);
 
-    const cycles = await listAnalysisCycles(id);
+    const cycles = await listAnalysisCycles(me, id);
     expect(Object.fromEntries(cycles.map((c) => [c.id, c.status]))).toEqual({
       old: 'failed',
       new: 'applying',
@@ -514,6 +528,7 @@ describe('skill analysis cycles', () => {
 describe('project context documents', () => {
   it('lists the documents of one data source', async () => {
     await createProjectContextFile(
+      me,
       'proj',
       'a.md',
       'text/markdown',
@@ -523,6 +538,7 @@ describe('project context documents', () => {
       'x',
     );
     await createProjectContextFile(
+      me,
       'proj',
       'b.md',
       'text/markdown',
@@ -534,15 +550,120 @@ describe('project context documents', () => {
     );
 
     expect(
-      (await listProjectContextFiles('proj')).map((f) => f.filename),
+      (await listProjectContextFiles(me, 'proj')).map((f) => f.filename),
     ).toEqual(['a.md']);
     expect(
-      (await listProjectContextFiles('proj', 'wsl')).map((f) => f.filename),
+      (await listProjectContextFiles(me, 'proj', 'wsl')).map((f) => f.filename),
     ).toEqual(['b.md']);
     const [row] = await getDb()
       .select({ sourceId: projectContextFiles.sourceId })
       .from(projectContextFiles)
       .where(eq(projectContextFiles.filename, 'b.md'));
     expect(row.sourceId).toBe('wsl');
+  });
+});
+
+describe('skills of two users (ADR-0009)', () => {
+  it("hides a skill nobody's own session ran, cycle or document points at", async () => {
+    await registerSkillExecutions('s1', 'proj', [
+      { id: 'a1', skillInvocations: [invocation('i1', 'review', iso(1))] },
+    ]);
+    const other = await createTestUser();
+    const id = skillId('review');
+
+    expect(await listSkills(other)).toEqual([]);
+    expect(await getSkillDetail(other, id)).toBeNull();
+    expect(
+      await listSkillExecutions(other, id, { limit: 10, offset: 0 }),
+    ).toBeNull();
+    expect(await updateSkillConfig(other, id, { description: 'x' })).toBeNull();
+    expect(
+      await createAnalysisCycle(other, id, 'manual', 'p', [], []),
+    ).toBeNull();
+    expect(await checkSelfHealingThreshold(other, id)).toBe(false);
+    expect((await getSkillDetail(me, id))?.skill.description).toBeNull();
+  });
+
+  it('shows a skill both ran with only each user’s own executions, feedback, cycles and documents', async () => {
+    const other = await createTestUser();
+    await insertSession('theirs', undefined, 'default', other);
+    await registerSkillExecutions('s1', 'proj', [
+      { id: 'a1', skillInvocations: [invocation('i1', 'review', iso(1))] },
+    ]);
+    await registerSkillExecutions('theirs', 'proj', [
+      {
+        id: 'b1',
+        skillInvocations: [
+          invocation('j1', 'review', iso(2)),
+          invocation('j2', 'review', iso(3)),
+        ],
+      },
+    ]);
+    const id = skillId('review');
+    await insertFeedback('mine', 's1', 'a1');
+    await getDb().insert(feedbackItems).values({
+      id: 'their-note',
+      userId: other,
+      sessionId: 'theirs',
+      agentId: 'b1',
+      category: 'bug',
+      text: 'Their note',
+      createdAt: 1,
+    });
+    const theirCycle = await createAnalysisCycle(
+      other,
+      id,
+      'manual',
+      'p',
+      [],
+      [],
+    );
+    await createProjectContextFile(
+      other,
+      'proj',
+      'theirs.md',
+      'text/markdown',
+      1,
+      '/r',
+      '/t',
+      'x',
+    );
+
+    const [mine] = await listSkills(me);
+    const [theirs] = await listSkills(other);
+    expect(mine).toMatchObject({
+      id,
+      totalExecutions: 1,
+      totalFeedback: 1,
+      lastAnalysisAt: null,
+    });
+    expect(theirs).toMatchObject({
+      id,
+      totalExecutions: 2,
+      totalFeedback: 1,
+      lastAnalysisStatus: 'analyzing',
+    });
+
+    const detail = (await getSkillDetail(me, id))!;
+    expect(detail.recentExecutions.map((e) => e.sessionId)).toEqual(['s1']);
+    expect(detail.feedbackItems.map((f) => f.id)).toEqual(['mine']);
+    expect(detail.analysisCycles).toEqual([]);
+    expect(detail.projectContextFiles).toEqual([]);
+    expect(
+      (await listSkillExecutions(me, id, { limit: 10, offset: 0 }))?.total,
+    ).toBe(1);
+    expect(await listSkillFeedbackIds(me, id)).toEqual(['mine']);
+    expect(await listSkillFeedbackIds(other, id)).toEqual(['their-note']);
+
+    // Their cycle cannot be read, changed or deleted by id.
+    expect(await listAnalysisCycles(me, id)).toEqual([]);
+    await updateAnalysisCycle(me, theirCycle!.id, { status: 'failed' });
+    expect(await deleteAnalysisCycle(me, theirCycle!.id)).toBe(false);
+    expect((await listAnalysisCycles(other, id))[0].status).toBe('analyzing');
+
+    // Cycles are numbered per user.
+    expect(
+      (await createAnalysisCycle(me, id, 'manual', 'p', [], []))?.cycleNumber,
+    ).toBe(1);
   });
 });

@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, count, desc, eq, gte, max, ne, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
+import { ownsSession } from '@/lib/db/ownership';
 import { improvementCycles } from '@/lib/db/schema/feedback';
 import { stripNul } from '@/lib/db/write-helpers';
 import type {
@@ -35,45 +36,55 @@ function mapCycle(row: CycleRow): ImprovementCycle {
   };
 }
 
-function inSession(sessionId: string, cycleId: string) {
+/** The condition "this cycle is `userId`'s, on this session". */
+function ownCycles(userId: string, sessionId: string) {
   return and(
-    eq(improvementCycles.id, cycleId),
+    eq(improvementCycles.userId, userId),
     eq(improvementCycles.sessionId, sessionId),
   );
 }
 
-/** A session's cycles, newest first. */
+function inSession(userId: string, sessionId: string, cycleId: string) {
+  return and(eq(improvementCycles.id, cycleId), ownCycles(userId, sessionId));
+}
+
+/** The user's cycles on a session, newest first. */
 export async function listImprovementCycles(
+  userId: string,
   sessionId: string,
 ): Promise<ImprovementCycle[]> {
   const rows = await getDb()
     .select()
     .from(improvementCycles)
-    .where(eq(improvementCycles.sessionId, sessionId))
+    .where(ownCycles(userId, sessionId))
     .orderBy(desc(improvementCycles.createdAt));
   return rows.map(mapCycle);
 }
 
-/** The cycle, or null when the session has no cycle with this id. */
+/** The cycle, or null when the user has no cycle with this id on the session. */
 export async function getImprovementCycle(
+  userId: string,
   sessionId: string,
   cycleId: string,
 ): Promise<ImprovementCycle | null> {
   const [row] = await getDb()
     .select()
     .from(improvementCycles)
-    .where(inSession(sessionId, cycleId));
+    .where(inSession(userId, sessionId, cycleId));
   return row ? mapCycle(row) : null;
 }
 
 /** Whether a cycle of this session is still applying. */
-export async function hasApplyingCycle(sessionId: string): Promise<boolean> {
+export async function hasApplyingCycle(
+  userId: string,
+  sessionId: string,
+): Promise<boolean> {
   const [row] = await getDb()
     .select({ id: improvementCycles.id })
     .from(improvementCycles)
     .where(
       and(
-        eq(improvementCycles.sessionId, sessionId),
+        ownCycles(userId, sessionId),
         eq(improvementCycles.status, 'applying'),
       ),
     )
@@ -90,16 +101,18 @@ export interface NewImprovementCycle {
 
 /**
  * Records a new cycle in the 'applying' state, numbered after the session's
- * last one. Returns null when another cycle of the session is still
- * applying: its pre-run `git stash` snapshots the whole working tree, so an
+ * last one. Returns null when the session is not `userId`'s, or when another
+ * cycle of the session is still applying: its pre-run `git stash` snapshots the whole working tree, so an
  * overlapping cycle would stash away the first one's edits. The check, the
  * number and the insert hold a per-session lock, so two requests at once
  * can neither both start nor share a number.
  */
 export async function startImprovementCycle(
+  userId: string,
   sessionId: string,
   input: NewImprovementCycle,
 ): Promise<ImprovementCycle | null> {
+  if (!(await ownsSession(userId, sessionId))) return null;
   return getDb().transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`improvement-cycle:${sessionId}`}))`,
@@ -109,7 +122,7 @@ export async function startImprovementCycle(
       .from(improvementCycles)
       .where(
         and(
-          eq(improvementCycles.sessionId, sessionId),
+          ownCycles(userId, sessionId),
           eq(improvementCycles.status, 'applying'),
         ),
       )
@@ -119,11 +132,12 @@ export async function startImprovementCycle(
     const [last] = await tx
       .select({ n: max(improvementCycles.cycleNumber) })
       .from(improvementCycles)
-      .where(eq(improvementCycles.sessionId, sessionId));
+      .where(ownCycles(userId, sessionId));
     const [row] = await tx
       .insert(improvementCycles)
       .values({
         id: randomUUID(),
+        userId,
         sessionId,
         cycleNumber: (last?.n ?? 0) + 1,
         feedbackIds: input.feedbackIds,
@@ -140,6 +154,7 @@ export async function startImprovementCycle(
 
 /** Stores the outcome of a finished run. */
 export async function finishImprovementCycle(
+  userId: string,
   cycleId: string,
   outcome: {
     status: string;
@@ -161,10 +176,19 @@ export async function finishImprovementCycle(
           : null,
       }),
     )
-    .where(eq(improvementCycles.id, cycleId));
+    .where(ownCycle(userId, cycleId));
+}
+
+/** The condition "this cycle is `userId`'s". */
+function ownCycle(userId: string, cycleId: string) {
+  return and(
+    eq(improvementCycles.id, cycleId),
+    eq(improvementCycles.userId, userId),
+  );
 }
 
 export async function failImprovementCycle(
+  userId: string,
   cycleId: string,
   error: string,
 ): Promise<void> {
@@ -175,7 +199,7 @@ export async function failImprovementCycle(
       status: 'failed',
       completedAt: Date.now(),
     })
-    .where(eq(improvementCycles.id, cycleId));
+    .where(ownCycle(userId, cycleId));
 }
 
 /**
@@ -184,6 +208,7 @@ export async function failImprovementCycle(
  * has to call Claude Code's /rewind.
  */
 export async function countCyclesToRewind(
+  userId: string,
   sessionId: string,
   fromCycleNumber: number,
 ): Promise<number> {
@@ -192,7 +217,7 @@ export async function countCyclesToRewind(
     .from(improvementCycles)
     .where(
       and(
-        eq(improvementCycles.sessionId, sessionId),
+        ownCycles(userId, sessionId),
         gte(improvementCycles.cycleNumber, fromCycleNumber),
         ne(improvementCycles.status, 'rewound'),
       ),
@@ -202,6 +227,7 @@ export async function countCyclesToRewind(
 
 /** Marks the cycle with this number and every later one as rewound. */
 export async function markCyclesRewound(
+  userId: string,
   sessionId: string,
   fromCycleNumber: number,
 ): Promise<void> {
@@ -210,30 +236,34 @@ export async function markCyclesRewound(
     .set({ status: 'rewound' })
     .where(
       and(
-        eq(improvementCycles.sessionId, sessionId),
+        ownCycles(userId, sessionId),
         gte(improvementCycles.cycleNumber, fromCycleNumber),
       ),
     );
 }
 
-/** Returns false when the session has no cycle with this id. */
+/** Returns false when the user has no cycle with this id on the session. */
 export async function deleteImprovementCycle(
+  userId: string,
   sessionId: string,
   cycleId: string,
 ): Promise<boolean> {
   const deleted = await getDb()
     .delete(improvementCycles)
-    .where(inSession(sessionId, cycleId))
+    .where(inSession(userId, sessionId, cycleId))
     .returning({ id: improvementCycles.id });
   return deleted.length > 0;
 }
 
-export async function deleteRewoundCycles(sessionId: string): Promise<void> {
+export async function deleteRewoundCycles(
+  userId: string,
+  sessionId: string,
+): Promise<void> {
   await getDb()
     .delete(improvementCycles)
     .where(
       and(
-        eq(improvementCycles.sessionId, sessionId),
+        ownCycles(userId, sessionId),
         eq(improvementCycles.status, 'rewound'),
       ),
     );

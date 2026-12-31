@@ -13,15 +13,16 @@ export const GET = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ fileId: string }> },
+    user,
   ) => {
     try {
       const { fileId } = await params;
-      const file = await getProjectContextFile(fileId);
+      const file = await getProjectContextFile(user.id, fileId);
       if (!file) {
         return NextResponse.json({ error: 'File not found' }, { status: 404 });
       }
       const viewed = await toViewedDocument(file, () =>
-        getProjectContextFileRawBuffer(fileId),
+        getProjectContextFileRawBuffer(user.id, fileId),
       );
       if (!viewed) {
         return NextResponse.json(
@@ -40,10 +41,12 @@ export const DELETE = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ fileId: string }> },
+    user,
   ) => {
     try {
       const { fileId } = await params;
-      await deleteProjectContextFile(fileId);
+      if (!(await deleteProjectContextFile(user.id, fileId)))
+        return NextResponse.json({ error: 'File not found' }, { status: 404 });
       return NextResponse.json({ ok: true });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });

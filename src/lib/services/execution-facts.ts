@@ -60,7 +60,12 @@ function buildAgentFacts(agent: Agent, parentAgent: Agent | null): AgentFacts {
   };
 }
 
+/**
+ * Facts computed from a session the caller has loaded for `userId`; the
+ * agents' records are looked up as that user (ADR-0009).
+ */
 export async function computeExecutionFacts(
+  userId: string,
   session: Session,
 ): Promise<ExecutionFacts> {
   const agentById = new Map<string, Agent>();
@@ -166,7 +171,7 @@ export async function computeExecutionFacts(
     }));
 
   const failedToolCategories =
-    totalFailed > 0 ? await computeFailedToolCategories(session) : [];
+    totalFailed > 0 ? await computeFailedToolCategories(userId, session) : [];
 
   return {
     summary: {
@@ -226,17 +231,18 @@ function categorizeFailure(toolName: string, result: unknown): string {
 }
 
 async function resolveAgentJsonlPath(
+  userId: string,
   agentId: string,
   sessionId: string,
 ): Promise<string | null> {
-  const agent = await getAgentFileInfo(agentId);
+  const agent = await getAgentFileInfo(userId, agentId);
   if (!agent) return null;
 
   if (agent.jsonlPath && fs.existsSync(agent.jsonlPath)) {
     return agent.jsonlPath;
   }
 
-  const filePath = await getSessionFilePath(sessionId);
+  const filePath = await getSessionFilePath(userId, sessionId);
   if (!filePath) return null;
 
   const p = path.join(path.dirname(filePath), `${agent.conversationId}.jsonl`);
@@ -244,6 +250,7 @@ async function resolveAgentJsonlPath(
 }
 
 async function computeFailedToolCategories(
+  userId: string,
   session: Session,
 ): Promise<Array<{ category: string; count: number; agentIds: string[] }>> {
   const categoryMap = new Map<
@@ -254,7 +261,7 @@ async function computeFailedToolCategories(
   for (const agent of session.agents) {
     if ((agent.errorToolCount ?? 0) === 0) continue;
 
-    const convPath = await resolveAgentJsonlPath(agent.id, session.id);
+    const convPath = await resolveAgentJsonlPath(userId, agent.id, session.id);
     if (!convPath) continue;
 
     try {

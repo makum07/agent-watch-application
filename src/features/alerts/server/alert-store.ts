@@ -1,11 +1,22 @@
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, inArray, ne, notInArray } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  ne,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
+import { conversations } from '@/lib/db/schema/sessions';
 import { thresholdAlerts } from '@/lib/db/schema/settings';
 import type { ThresholdAlert } from '@/types/events';
 
 // Every read and write of threshold alerts. The threshold monitor decides
-// when a session breaches a threshold; this module records it.
+// when a session breaches a threshold; this module records it, under the
+// user the monitor runs as (ADR-0009).
 
 type AlertRow = typeof thresholdAlerts.$inferSelect;
 
@@ -29,15 +40,19 @@ export function mapAlertRow(row: AlertRow): ThresholdAlert {
   };
 }
 
-export async function listAlerts(opts: {
-  status: string | null;
-  limit: number;
-  offset: number;
-}) {
+export async function listAlerts(
+  userId: string,
+  opts: {
+    status: string | null;
+    limit: number;
+    offset: number;
+  },
+) {
   const db = getDb();
+  const mine = eq(thresholdAlerts.userId, userId);
   const where = opts.status
-    ? eq(thresholdAlerts.status, opts.status)
-    : undefined;
+    ? and(mine, eq(thresholdAlerts.status, opts.status))
+    : mine;
 
   const rows = await db
     .select()
@@ -53,16 +68,18 @@ export async function listAlerts(opts: {
   const [{ activeCount }] = await db
     .select({ activeCount: count() })
     .from(thresholdAlerts)
-    .where(eq(thresholdAlerts.status, 'active'));
+    .where(and(mine, eq(thresholdAlerts.status, 'active')));
 
   return { alerts: rows.map(mapAlertRow), total, activeCount };
 }
 
-/** Returns the updated alert, or null when no alert has this id. */
+/** Returns the updated alert, or null when the user has no alert with this id. */
 export async function setAlertStatus(
+  userId: string,
   id: string,
   status: 'dismissed' | 'resolved',
 ): Promise<ThresholdAlert | null> {
+  const mine = eq(thresholdAlerts.userId, userId);
   return getDb().transaction(async (tx) => {
     const [existing] = await tx
       .select({
@@ -70,7 +87,7 @@ export async function setAlertStatus(
         thresholdType: thresholdAlerts.thresholdType,
       })
       .from(thresholdAlerts)
-      .where(eq(thresholdAlerts.id, id));
+      .where(and(mine, eq(thresholdAlerts.id, id)));
     if (!existing) return null;
 
     const now = Date.now();
@@ -82,6 +99,7 @@ export async function setAlertStatus(
       .set(change)
       .where(
         and(
+          mine,
           eq(thresholdAlerts.sessionId, existing.sessionId),
           eq(thresholdAlerts.thresholdType, existing.thresholdType),
           eq(thresholdAlerts.status, 'active'),
@@ -92,7 +110,11 @@ export async function setAlertStatus(
       .update(thresholdAlerts)
       .set(change)
       .where(
-        and(eq(thresholdAlerts.id, id), ne(thresholdAlerts.status, status)),
+        and(
+          mine,
+          eq(thresholdAlerts.id, id),
+          ne(thresholdAlerts.status, status),
+        ),
       )
       .returning();
     if (row) return mapAlertRow(row);
@@ -100,7 +122,7 @@ export async function setAlertStatus(
     const [current] = await tx
       .select()
       .from(thresholdAlerts)
-      .where(eq(thresholdAlerts.id, id));
+      .where(and(mine, eq(thresholdAlerts.id, id)));
     return mapAlertRow(current);
   });
 }
@@ -128,9 +150,13 @@ export type BreachResult =
  * user dismissed this session's alert, which also stops Teams notifications
  * for it until the session ends.
  */
-export async function recordBreach(breach: Breach): Promise<BreachResult> {
+export async function recordBreach(
+  userId: string,
+  breach: Breach,
+): Promise<BreachResult> {
   const db = getDb();
   const sameAlert = and(
+    eq(thresholdAlerts.userId, userId),
     eq(thresholdAlerts.sessionId, breach.sessionId),
     eq(thresholdAlerts.thresholdType, breach.thresholdType),
   );
@@ -160,6 +186,7 @@ export async function recordBreach(breach: Breach): Promise<BreachResult> {
     .insert(thresholdAlerts)
     .values({
       ...breach,
+      userId,
       id: randomUUID(),
       status: 'active',
       createdAt: now,
@@ -169,8 +196,9 @@ export async function recordBreach(breach: Breach): Promise<BreachResult> {
   return { outcome: 'created', alert: mapAlertRow(created) };
 }
 
-/** Resolves the active alerts of sessions that are no longer running. */
+/** Resolves the user's active alerts of sessions that are no longer running. */
 export async function resolveEndedSessionAlerts(
+  userId: string,
   activeSessionIds: string[],
 ): Promise<ThresholdAlert[]> {
   const now = Date.now();
@@ -179,6 +207,7 @@ export async function resolveEndedSessionAlerts(
     .set({ status: 'resolved', resolvedAt: now, updatedAt: now })
     .where(
       and(
+        eq(thresholdAlerts.userId, userId),
         eq(thresholdAlerts.status, 'active'),
         activeSessionIds.length > 0
           ? notInArray(thresholdAlerts.sessionId, activeSessionIds)
@@ -190,15 +219,41 @@ export async function resolveEndedSessionAlerts(
 }
 
 /** Records that Teams was told about these sessions' active alerts. */
-export async function markNotifiedInTeams(sessionIds: string[]): Promise<void> {
+export async function markNotifiedInTeams(
+  userId: string,
+  sessionIds: string[],
+): Promise<void> {
   if (sessionIds.length === 0) return;
   await getDb()
     .update(thresholdAlerts)
     .set({ notifiedTeams: true })
     .where(
       and(
+        eq(thresholdAlerts.userId, userId),
         inArray(thresholdAlerts.sessionId, sessionIds),
         eq(thresholdAlerts.status, 'active'),
       ),
     );
+}
+
+/**
+ * Which of these sessions another user has indexed (or nobody has claimed).
+ * The threshold monitor reads every session on the machine, but files
+ * alerts only for the local user's own and not-yet-indexed ones.
+ */
+export async function sessionsOwnedByOthers(
+  userId: string,
+  sessionIds: string[],
+): Promise<Set<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const rows = await getDb()
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(
+      and(
+        inArray(conversations.id, sessionIds),
+        sql`${conversations.userId} is distinct from ${userId}`,
+      ),
+    );
+  return new Set(rows.map((r) => r.id));
 }

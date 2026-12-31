@@ -6,6 +6,7 @@ export const PUT = withUser(
   async (
     req: NextRequest,
     { params }: { params: Promise<{ key: string }> },
+    user,
   ) => {
     const { key } = await params;
     if (!isPreferenceKey(key)) {
@@ -15,7 +16,7 @@ export const PUT = withUser(
       );
     }
     const { value } = await req.json();
-    await setPreference(key, value);
+    await setPreference(user.id, key, value);
     return NextResponse.json({ ok: true });
   },
 );

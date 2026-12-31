@@ -81,10 +81,16 @@ function rowToHistory(row: HistoryRow): SessionHistory {
   };
 }
 
+/**
+ * Records that `userId` opened the session: creates its history row, or
+ * counts another open. Returns null when another user owns the row
+ * (ADR-0009); the caller has normally checked the session is theirs already.
+ */
 export async function recordSessionOpen(
+  userId: string,
   session: Session,
   sourceId?: string,
-): Promise<SessionHistory> {
+): Promise<SessionHistory | null> {
   const db = getDb();
   const now = Date.now();
   const title = stripNul(generateTitle(session, sourceId));
@@ -107,6 +113,7 @@ export async function recordSessionOpen(
     .insert(sessionHistory)
     .values({
       sessionId: session.id,
+      userId,
       sourceId: sourceIdFor(sourceId),
       title,
       summary: null,
@@ -124,36 +131,46 @@ export async function recordSessionOpen(
     .returning(historyColumns);
   if (created) return rowToHistory(created);
 
+  const mine = ownHistory(userId, session.id);
   const [existing] = await db
     .select({ title: sessionHistory.title })
     .from(sessionHistory)
-    .where(eq(sessionHistory.sessionId, session.id));
+    .where(mine);
+  if (!existing) return null;
   const [updated] = await db
     .update(sessionHistory)
     .set({
       ...stats,
-      title:
-        existing && !isMeaninglessTitle(existing.title)
-          ? existing.title
-          : title,
+      title: !isMeaninglessTitle(existing.title) ? existing.title : title,
       openCount: sql`${sessionHistory.openCount} + 1`,
     })
-    .where(eq(sessionHistory.sessionId, session.id))
+    .where(mine)
     .returning(historyColumns);
-  return rowToHistory(updated);
+  return updated ? rowToHistory(updated) : null;
+}
+
+/** The condition "this history row is `userId`'s". */
+function ownHistory(userId: string, sessionId: string) {
+  return and(
+    eq(sessionHistory.sessionId, sessionId),
+    eq(sessionHistory.userId, userId),
+  );
 }
 
 export async function getSessionHistory(
+  userId: string,
   sessionId: string,
 ): Promise<SessionHistory | null> {
   const [row] = await getDb()
     .select(historyColumns)
     .from(sessionHistory)
-    .where(eq(sessionHistory.sessionId, sessionId));
+    .where(ownHistory(userId, sessionId));
   return row ? rowToHistory(row) : null;
 }
 
+/** The user's opened sessions in one data source, pinned ones first. */
 export async function listSessionHistory(
+  userId: string,
   opts: {
     limit?: number;
     offset?: number;
@@ -174,6 +191,7 @@ export async function listSessionHistory(
   } = opts;
 
   const conditions: SQL[] = [
+    eq(sessionHistory.userId, userId),
     eq(sessionHistory.sourceId, sourceIdFor(sourceId)),
   ];
   if (pinned !== undefined) {
@@ -260,6 +278,7 @@ function titleForUnopenedSession(conv: {
  * the session even when it never made it into the title. Title matches rank first.
  */
 export async function searchSessions(
+  userId: string,
   query: string,
   limit = 10,
   sourceId?: string,
@@ -270,7 +289,7 @@ export async function searchSessions(
   // Best-effort: catch up indexing a few never-opened sessions so they become
   // searchable too. Bounded so a single search never pays for a full history scan.
   try {
-    await backfillContentIndex(sourceId, 8);
+    await backfillContentIndex(userId, sourceId, 8);
   } catch {
     /* non-fatal */
   }
@@ -290,6 +309,7 @@ export async function searchSessions(
     .from(sessionHistory)
     .where(
       and(
+        eq(sessionHistory.userId, userId),
         eq(sessionHistory.sourceId, source),
         sql`${sessionHistory.searchVector} @@ ${matches}`,
       ),
@@ -327,10 +347,14 @@ export async function searchSessions(
       .innerJoin(conversations, eq(conversations.id, messageSearch.sessionId))
       .leftJoin(
         sessionHistory,
-        eq(sessionHistory.sessionId, messageSearch.sessionId),
+        and(
+          eq(sessionHistory.sessionId, messageSearch.sessionId),
+          eq(sessionHistory.userId, userId),
+        ),
       )
       .where(
         and(
+          eq(conversations.userId, userId),
           eq(conversations.sourceId, source),
           sql`${messageSearch.searchVector} @@ ${matches}`,
         ),
@@ -357,6 +381,7 @@ export async function searchSessions(
 }
 
 export async function updateSessionHistory(
+  userId: string,
   sessionId: string,
   update: SessionHistoryUpdate,
 ): Promise<SessionHistory | null> {
@@ -368,12 +393,13 @@ export async function updateSessionHistory(
   if (update.tags !== undefined) changes.tags = update.tags;
   if (update.notes !== undefined) changes.notes = update.notes;
 
-  if (Object.keys(changes).length === 0) return getSessionHistory(sessionId);
+  if (Object.keys(changes).length === 0)
+    return getSessionHistory(userId, sessionId);
 
   const [row] = await getDb()
     .update(sessionHistory)
     .set(stripNul(changes))
-    .where(eq(sessionHistory.sessionId, sessionId))
+    .where(ownHistory(userId, sessionId))
     .returning(historyColumns);
   return row ? rowToHistory(row) : null;
 }

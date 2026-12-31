@@ -6,12 +6,13 @@ export const GET = withUser(
   async (
     _req: NextRequest,
     { params }: { params: Promise<{ id: string }> },
+    user,
   ) => {
     const { id } = await params;
 
     try {
       return NextResponse.json({
-        workflows: await listSessionWorkflows(id),
+        workflows: await listSessionWorkflows(user.id, id),
       });
     } catch (err) {
       return NextResponse.json({ error: String(err) }, { status: 500 });

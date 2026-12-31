@@ -4,15 +4,17 @@ import { readCwdFromJsonl } from '@/lib/parser/session-cwd';
 import { toAccessiblePath } from '@/lib/sources';
 import { findExternalSkillDirsFromSession } from '@/lib/services/external-dirs';
 import { getSessionFilePath } from '@/lib/services/session-ingester';
+import { ownsSession } from '@/lib/db/ownership';
 import path from 'path';
 import fs from 'fs';
 import { withUser } from '@/lib/auth/current-user';
 
 async function resolveSessionPaths(
+  userId: string,
   sessionId: string,
 ): Promise<{ projectCwd: string; externalDirs: string[] }> {
   try {
-    const sessionFile = await getSessionFilePath(sessionId);
+    const sessionFile = await getSessionFilePath(userId, sessionId);
     if (sessionFile && fs.existsSync(sessionFile)) {
       const cwd = readCwdFromJsonl(sessionFile) ?? process.cwd();
       // Cross-project improvement cycles are legitimately granted --add-dir
@@ -30,7 +32,11 @@ async function resolveSessionPaths(
 }
 
 export const GET = withUser(
-  async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
     try {
       const { id: sessionId } = await params;
       const filePath = req.nextUrl.searchParams.get('path');
@@ -41,9 +47,18 @@ export const GET = withUser(
         );
       }
 
-      const sourceId = await resolveSessionSource(req, sessionId);
+      // Files are read relative to the session's project, so the session
+      // must be the user's (ADR-0009).
+      if (!(await ownsSession(user.id, sessionId))) {
+        return NextResponse.json(
+          { error: 'Session not found' },
+          { status: 404 },
+        );
+      }
+
+      const sourceId = await resolveSessionSource(req, user.id, sessionId);
       const { projectCwd: rawProjectCwd, externalDirs: rawExternalDirs } =
-        await resolveSessionPaths(sessionId);
+        await resolveSessionPaths(user.id, sessionId);
       const projectCwd = toAccessiblePath(rawProjectCwd, sourceId);
       const externalDirs = rawExternalDirs.map((d) =>
         toAccessiblePath(d, sourceId),

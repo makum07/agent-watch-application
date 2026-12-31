@@ -1,6 +1,7 @@
 import { and, eq, inArray, or } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
-import { agents } from '@/lib/db/schema/sessions';
+import { sessionOwnedBy } from '@/lib/db/ownership';
+import { agents, conversations } from '@/lib/db/schema/sessions';
 import { agentIndexOrder } from '@/lib/services/session-ingester';
 import { parseJsonlFile } from '@/lib/parser/jsonl-parser';
 import type { SearchResult } from '@/types/session';
@@ -64,8 +65,12 @@ export interface SessionSearchOptions {
   limit: number;
 }
 
-/** Finds messages in every agent of a session that contain the query, oldest first. */
+/**
+ * Finds messages in every agent of a session that contain the query, oldest
+ * first; nothing unless the session is `userId`'s.
+ */
 export async function searchSessionMessages(
+  userId: string,
   id: string,
   { q, agentTypes, roles, page, limit }: SessionSearchOptions,
 ) {
@@ -78,6 +83,7 @@ export async function searchSessionMessages(
       jsonl_path: agents.jsonlPath,
     })
     .from(agents)
+    .innerJoin(conversations, sessionOwnedBy(userId, agents.sessionId))
     .where(
       and(
         eq(agents.sessionId, id),

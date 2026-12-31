@@ -6,6 +6,7 @@ import {
   asc,
   eq,
   gt,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -20,6 +21,7 @@ import {
   messageSearch,
   timelineEvents,
 } from '@/lib/db/schema/sessions';
+import { sessionOwnedBy } from '@/lib/db/ownership';
 import { sourceIdFor } from '@/lib/db/source-id';
 import { inBatches, stripNul, toEpochMs } from '@/lib/db/write-helpers';
 import {
@@ -92,12 +94,42 @@ export function discoverSessions(sourceId?: string): DiscoveredSession[] {
 }
 
 /**
+ * The sessions found on disk that `userId` may see: their own and those
+ * nobody has indexed yet. A session another user indexed, or one nobody
+ * claimed, is not theirs (ADR-0009), so lists leave it out as well.
+ */
+export async function visibleDiscoveredSessions(
+  userId: string,
+  discovered: DiscoveredSession[],
+): Promise<DiscoveredSession[]> {
+  const notMine = new Set<string>();
+  for (const batch of inBatches(
+    discovered.map((s) => s.id),
+    5000,
+  )) {
+    const rows = await getDb()
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          inArray(conversations.id, batch),
+          sql`${conversations.userId} is distinct from ${userId}`,
+        ),
+      );
+    for (const row of rows) notMine.add(row.id);
+  }
+  return discovered.filter((s) => !notMine.has(s.id));
+}
+
+/**
  * Indexes a bounded batch of sessions that have never been opened in AgentWatch (so
  * they have no `conversations` row yet, and therefore no searchable message content).
  * Called opportunistically before a content search so coverage improves over repeated
  * searches without paying the cost of indexing an entire history in one request.
+ * The sessions it indexes become `userId`'s; one any user already indexed is skipped.
  */
 export async function backfillContentIndex(
+  userId: string,
   sourceId?: string,
   limit = 8,
 ): Promise<number> {
@@ -111,7 +143,7 @@ export async function backfillContentIndex(
     .slice(0, limit);
   for (const s of missing) {
     try {
-      await ingestSession(s.id, sourceId);
+      await ingestSession(userId, s.id, sourceId);
     } catch {
       /* best-effort */
     }
@@ -123,33 +155,42 @@ async function hasRow(query: PromiseLike<unknown[]>): Promise<boolean> {
   return (await query).length > 0;
 }
 
+/**
+ * The session, indexed for `userId` if it needs (re-)indexing. A session is
+ * the user's who indexed it first (ADR-0009): one another user indexed, or
+ * that nobody has claimed, is not found, so the caller answers 404.
+ */
 export async function ingestSession(
+  userId: string,
   sessionId: string,
   sourceId?: string,
 ): Promise<Session | null> {
   const db = getDb();
 
-  // Only a row from this source counts as cached, as when each source had
-  // its own database: a session another source indexed is looked up there.
-  const [cached] = await db
+  const [existing] = await db
     .select({
+      userId: conversations.userId,
+      sourceId: conversations.sourceId,
       project: conversations.project,
       lastModified: conversations.lastModified,
     })
     .from(conversations)
-    .where(
-      and(
-        eq(conversations.id, sessionId),
-        eq(conversations.sourceId, sourceIdFor(sourceId)),
-      ),
-    );
+    .where(eq(conversations.id, sessionId));
+  if (existing && existing.userId !== userId) return null;
+
+  // Only a row from this source counts as cached, as when each source had
+  // its own database: a session another source indexed is looked up there.
+  const cached =
+    existing && existing.sourceId === sourceIdFor(sourceId)
+      ? existing
+      : undefined;
 
   const sessions = discoverSessions(sourceId);
   const found = sessions.find((s) => s.id === sessionId);
 
   if (!found) {
     if (cached) {
-      return buildSessionFromDb(sessionId);
+      return buildSessionFromDb(userId, sessionId);
     }
     return null;
   }
@@ -163,7 +204,7 @@ export async function ingestSession(
       await db
         .update(conversations)
         .set({ project: freshProject })
-        .where(eq(conversations.id, sessionId));
+        .where(sessionOwnedBy(userId, sessionId));
     }
   }
 
@@ -226,13 +267,13 @@ export async function ingestSession(
 
   if (shouldReindex) {
     try {
-      await indexSessionOnce(found, sourceId);
+      await indexSessionOnce(userId, found, sourceId);
     } catch (err) {
       console.error(`Failed to index session ${sessionId}:`, err);
     }
   }
 
-  return buildSessionFromDb(sessionId);
+  return buildSessionFromDb(userId, sessionId);
 }
 
 /**
@@ -242,11 +283,12 @@ export async function ingestSession(
  * database) keeps readers from seeing a half-written session.
  */
 function indexSessionOnce(
+  userId: string,
   discovered: DiscoveredSession,
   sourceId?: string,
 ): Promise<void> {
-  return singleFlight(`index-session:${discovered.id}`, () =>
-    indexSession(discovered, sourceId),
+  return singleFlight(`index-session:${userId}:${discovered.id}`, () =>
+    indexSession(userId, discovered, sourceId),
   );
 }
 
@@ -256,6 +298,7 @@ type TimelineInsert = typeof timelineEvents.$inferInsert;
 type MessageInsert = typeof messageSearch.$inferInsert;
 
 async function indexSession(
+  userId: string,
   discovered: DiscoveredSession,
   sourceId?: string,
 ): Promise<void> {
@@ -567,16 +610,24 @@ async function indexSession(
     status: 'completed',
   };
 
-  await getDb().transaction(async (tx) => {
+  const written = await getDb().transaction(async (tx) => {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`index-session:${discovered.id}`}))`,
     );
-    await tx
+    // The first user to index a session owns it; another user's row is
+    // left alone, and so are its agents and the rest (ADR-0009).
+    const [row] = await tx
       .insert(conversations)
-      .values({ id: discovered.id, ...conversation })
-      .onConflictDoUpdate({ target: conversations.id, set: conversation });
+      .values({ id: discovered.id, userId, ...conversation })
+      .onConflictDoUpdate({
+        target: conversations.id,
+        set: conversation,
+        setWhere: eq(conversations.userId, userId),
+      })
+      .returning({ id: conversations.id });
+    if (!row) return false;
 
-    if (agents.length === 0) return;
+    if (agents.length === 0) return true;
 
     await tx
       .delete(agentsTable)
@@ -608,7 +659,9 @@ async function indexSession(
     for (const batch of inBatches(messageRows)) {
       await tx.insert(messageSearch).values(batch);
     }
+    return true;
   });
+  if (!written) return;
 
   // Register skill executions for cross-session skill intelligence
   if (agentSkillMap.length > 0) {
@@ -625,7 +678,10 @@ async function indexSession(
   }
 }
 
-async function buildSessionFromDb(sessionId: string): Promise<Session | null> {
+async function buildSessionFromDb(
+  userId: string,
+  sessionId: string,
+): Promise<Session | null> {
   const db = getDb();
   const [conv] = await db
     .select({
@@ -634,7 +690,7 @@ async function buildSessionFromDb(sessionId: string): Promise<Session | null> {
       lastModified: conversations.lastModified,
     })
     .from(conversations)
-    .where(eq(conversations.id, sessionId));
+    .where(sessionOwnedBy(userId, sessionId));
   if (!conv) return null;
 
   const agentRows = await db
@@ -763,10 +819,18 @@ function extractText(
     .join('\n');
 }
 
+/** Re-indexes the session for `userId`; null when it is not found or not theirs. */
 export async function forceReindex(
+  userId: string,
   sessionId: string,
   sourceId?: string,
 ): Promise<Session | null> {
+  const [existing] = await getDb()
+    .select({ userId: conversations.userId })
+    .from(conversations)
+    .where(eq(conversations.id, sessionId));
+  if (existing && existing.userId !== userId) return null;
+
   const sessions = discoverSessions(sourceId);
   const found = sessions.find((s) => s.id === sessionId);
   if (!found) return null;
@@ -774,17 +838,18 @@ export async function forceReindex(
   // Indexing replaces the session's agents, artifacts, timeline and message
   // text in one transaction. The conversations row is updated in place: rows
   // in other tables (skill executions, analysis cycles) point at it.
-  await indexSessionOnce(found, sourceId);
-  return buildSessionFromDb(sessionId);
+  await indexSessionOnce(userId, found, sourceId);
+  return buildSessionFromDb(userId, sessionId);
 }
 
 export async function getAgentMessages(
+  userId: string,
   sessionId: string,
   agentId: string,
   page = 0,
   limit = 50,
 ) {
-  const agent = await getAgentFileInfo(agentId);
+  const agent = await getAgentFileInfo(userId, agentId);
   if (!agent || agent.sessionId !== sessionId) return null;
 
   // Primary: use stored jsonl_path (correct for both root agents and subagents)
@@ -793,7 +858,7 @@ export async function getAgentMessages(
     convPath = agent.jsonlPath;
   } else {
     // Fallback: derive from conversations table (works for root orchestrator only)
-    const filePath = await getSessionFilePath(sessionId);
+    const filePath = await getSessionFilePath(userId, sessionId);
     if (!filePath) return null;
     const projectDir = path.dirname(filePath);
     convPath = path.join(projectDir, `${agent.conversationId}.jsonl`);
@@ -815,19 +880,23 @@ export async function getAgentMessages(
   };
 }
 
-/** The path of a session's root JSONL file, as recorded when it was indexed. */
+/**
+ * The path of a session's root JSONL file, as recorded when it was indexed;
+ * null when the session is not `userId`'s.
+ */
 export async function getSessionFilePath(
+  userId: string,
   sessionId: string,
 ): Promise<string | null> {
   const [conv] = await getDb()
     .select({ filePath: conversations.filePath })
     .from(conversations)
-    .where(eq(conversations.id, sessionId));
+    .where(sessionOwnedBy(userId, sessionId));
   return conv?.filePath ?? null;
 }
 
-/** An agent's conversation id and recorded JSONL path. */
-export async function getAgentFileInfo(agentId: string) {
+/** An agent's conversation id and recorded JSONL path, if its session is `userId`'s. */
+export async function getAgentFileInfo(userId: string, agentId: string) {
   const [agent] = await getDb()
     .select({
       sessionId: agentsTable.sessionId,
@@ -835,6 +904,7 @@ export async function getAgentFileInfo(agentId: string) {
       jsonlPath: agentsTable.jsonlPath,
     })
     .from(agentsTable)
+    .innerJoin(conversations, sessionOwnedBy(userId, agentsTable.sessionId))
     .where(eq(agentsTable.id, agentId));
   return agent ?? null;
 }
