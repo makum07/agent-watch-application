@@ -1,6 +1,28 @@
 import fs from 'fs';
 import path from 'path';
-import { getDatabase } from '@/lib/db/database';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notExists,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
+import { getDb, type Db } from '@/lib/db/client';
+import { agents, conversations } from '@/lib/db/schema/sessions';
+import {
+  skillAnalysisCycles,
+  skillContextFiles,
+  skillExecutions,
+  skills,
+} from '@/lib/db/schema/skills';
+import { sourceIdFor } from '@/lib/db/source-id';
+import { stripNul } from '@/lib/db/write-helpers';
 import {
   getClaudeProjectsDir,
   listProjectDirs,
@@ -16,11 +38,11 @@ import {
   discoverSessions,
   forceReindex,
 } from '@/lib/services/session-ingester';
+import { singleFlight } from '@/lib/services/single-flight';
 import type { SkillInvocation } from '@/types/session';
-import type { Skill } from '@/types/skills';
 
 // Finds the skills sessions ran: re-indexes sessions that call skills and reads each
-// skill's SKILL.md description.
+// skill's SKILL.md description. Each data source has its own skills.
 
 function resolveProjectCwd(projectDir: string): string | null {
   try {
@@ -50,14 +72,11 @@ function parseSkillFrontmatter(content: string): {
   return { name, description };
 }
 
-function enrichSkillDescriptions(sourceId?: string): void {
-  const db = getDatabase(sourceId);
+async function enrichSkillDescriptions(sourceId?: string): Promise<void> {
+  const db = getDb();
+  const source = sourceIdFor(sourceId);
   const projectsDir = getClaudeProjectsDir(sourceId);
   const projectDirs = listProjectDirs(sourceId);
-
-  const updateDesc = db.prepare(
-    'UPDATE skills SET description = ? WHERE id = ? AND description IS NULL',
-  );
 
   for (const dirName of projectDirs) {
     const projectDir = path.join(projectsDir, dirName);
@@ -82,8 +101,15 @@ function enrichSkillDescriptions(sourceId?: string): void {
         if (!meta.description) continue;
 
         const skillName = normalizeSkillName(meta.name || entry.name);
-        const skillId = computeSkillId(project, skillName);
-        updateDesc.run(meta.description, skillId);
+        await db
+          .update(skills)
+          .set({ description: stripNul(meta.description) })
+          .where(
+            and(
+              eq(skills.id, computeSkillId(source, project, skillName)),
+              isNull(skills.description),
+            ),
+          );
       }
     } catch {
       /* non-fatal */
@@ -91,81 +117,110 @@ function enrichSkillDescriptions(sourceId?: string): void {
   }
 }
 
-export async function syncSkillRegistry(sourceId?: string): Promise<number> {
-  const db = getDatabase(sourceId);
+/** Agents that recorded skill invocations. */
+const hasSkillInvocations = and(
+  isNotNull(agents.skillInvocations),
+  ne(agents.skillInvocations, sql`'[]'::jsonb`),
+);
 
-  // Step 1: Force re-index sessions that may have skills but were indexed before v5.
+/** The source's skills, as a subquery. */
+function skillIdsOf(db: Db, source: string) {
+  return db
+    .select({ id: skills.id })
+    .from(skills)
+    .where(eq(skills.sourceId, source));
+}
+
+/**
+ * Serialises the writers of one source's skill registry (a full sync and the
+ * registration listSkills does) across requests and processes.
+ */
+async function lockRegistry(tx: Db, source: string): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`skill-registry:${source}`}))`,
+  );
+}
+
+/**
+ * Rebuilds a source's skill registry from its sessions and returns the
+ * number of executions found. Only the rebuildable index is replaced
+ * (agents, artifacts, timeline, message text and skill executions); analysis
+ * cycles, context documents and feedback are kept.
+ */
+export function syncSkillRegistry(sourceId?: string): Promise<number> {
+  const source = sourceIdFor(sourceId);
+  return singleFlight(`skill-sync:${source}`, () =>
+    runSkillSync(source, sourceId),
+  );
+}
+
+async function runSkillSync(
+  source: string,
+  sourceId: string | undefined,
+): Promise<number> {
+  const db = getDb();
+
+  // Step 1: Re-index the sessions that call skills but are not indexed yet, or
+  // were indexed without their skill data.
   const allDiscovered = discoverSessions(sourceId);
 
   const sessionsToIndex: string[] = [];
   for (const discovered of allDiscovered) {
+    let content: string;
     try {
-      const content = fs.readFileSync(discovered.filePath, 'utf8');
-      const hasSkillToolUse =
-        content.includes('"name":"Skill"') ||
-        content.includes('"name": "Skill"');
-      const hasInvokedSkills = content.includes('"invoked_skills"');
-      const hasAttributionSkill = content.includes('"attributionSkill"');
-      if (!hasSkillToolUse && !hasInvokedSkills && !hasAttributionSkill)
-        continue;
-
-      const cached = db
-        .prepare('SELECT id FROM conversations WHERE id = ?')
-        .get(discovered.id) as { id: string } | undefined;
-      if (!cached) {
-        sessionsToIndex.push(discovered.id);
-        continue;
-      }
-
-      const hasSkillData = db
-        .prepare(
-          "SELECT 1 FROM agents WHERE session_id = ? AND skill_invocations IS NOT NULL AND skill_invocations != '[]' LIMIT 1",
-        )
-        .get(discovered.id);
-
-      if (!hasSkillData || hasInvokedSkills || hasAttributionSkill) {
-        sessionsToIndex.push(discovered.id);
-      }
+      content = fs.readFileSync(discovered.filePath, 'utf8');
     } catch {
-      /* file not readable — skip */
+      continue; // file not readable — skip
+    }
+    const hasSkillToolUse =
+      content.includes('"name":"Skill"') || content.includes('"name": "Skill"');
+    const hasInvokedSkills = content.includes('"invoked_skills"');
+    const hasAttributionSkill = content.includes('"attributionSkill"');
+    if (!hasSkillToolUse && !hasInvokedSkills && !hasAttributionSkill) continue;
+
+    const [cached] = await db
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.id, discovered.id),
+          eq(conversations.sourceId, source),
+        ),
+      );
+    if (!cached) {
+      sessionsToIndex.push(discovered.id);
+      continue;
+    }
+
+    const [hasSkillData] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.sessionId, discovered.id), hasSkillInvocations))
+      .limit(1);
+
+    if (!hasSkillData || hasInvokedSkills || hasAttributionSkill) {
+      sessionsToIndex.push(discovered.id);
     }
   }
 
-  // Re-index each stale session atomically (its own savepoint) so a failure on one
-  // session — e.g. an FK constraint from a table this cleanup doesn't know about —
-  // rolls back just that session's partial deletes instead of corrupting it, and
-  // doesn't abort re-indexing the rest.
-  const reindexSession = db.transaction((sessionId: string) => {
-    db.prepare('DELETE FROM skill_executions WHERE session_id = ?').run(
-      sessionId,
-    );
-    db.prepare(
-      'DELETE FROM execution_analysis_cycles WHERE session_id = ?',
-    ).run(sessionId);
-    db.prepare('DELETE FROM agents WHERE session_id = ?').run(sessionId);
-    db.prepare('DELETE FROM artifacts WHERE session_id = ?').run(sessionId);
-    db.prepare('DELETE FROM timeline_events WHERE session_id = ?').run(
-      sessionId,
-    );
-    db.prepare('DELETE FROM conversations WHERE id = ?').run(sessionId);
-  });
-
+  // forceReindex replaces the session's agents, artifacts, timeline and
+  // message text in one transaction and keeps its conversations row, so the
+  // analysis cycles that point at it survive. Its skill executions are
+  // rebuilt below.
   for (const sessionId of sessionsToIndex) {
     try {
-      reindexSession(sessionId);
       await forceReindex(sessionId, sourceId);
     } catch (err) {
       console.error(`Failed to re-index session ${sessionId}:`, err);
     }
   }
 
-  // Steps 1.5–6 rebuild the skill registry from scratch (normalize project names,
-  // wipe + re-derive skill_executions, migrate analysis cycles, prune orphans).
-  // Wrapped in one transaction — skill_executions is deleted wholesale in Step 2,
-  // so any failure before Step 6 completes must roll back the whole rebuild rather
-  // than leaving it wiped/half-rebuilt.
-  const registrations: Array<Parameters<typeof registerSkillExecutions>> = [];
-  const rebuildRegistry = db.transaction(() => {
+  // Steps 1.5–6 rebuild the source's skill registry (normalize project names,
+  // wipe and re-derive skill_executions, move analysis cycles, prune orphans)
+  // in one transaction, so a failure leaves the old registry in place.
+  const execCount = await db.transaction(async (tx) => {
+    await lockRegistry(tx, source);
+
     // Step 1.5: Normalize conversations.project for a whole .claude/projects directory
     // at once, including sessions whose source .jsonl has since been pruned from disk
     // (discoverSessions() can't see those — Claude Code retires old transcripts — but
@@ -175,9 +230,6 @@ export async function syncSkillRegistry(sourceId?: string): Promise<number> {
     // "Zeroni Product/ZER-app"); without this, pruned sessions stay stuck under
     // whichever lossy decode was live when they were first ingested, forever splitting
     // one real project into several skill/project buckets.
-    const updateConvProject = db.prepare(
-      'UPDATE conversations SET project = ? WHERE id = ?',
-    );
     const dirSlugOf = (filePath: string) =>
       path.basename(path.dirname(filePath));
 
@@ -189,156 +241,199 @@ export async function syncSkillRegistry(sourceId?: string): Promise<number> {
       }
     }
 
-    const allConvRows = db
-      .prepare('SELECT id, project, file_path FROM conversations')
-      .all() as Array<{ id: string; project: string; file_path: string }>;
-    for (const row of allConvRows) {
-      const slug = dirSlugOf(row.file_path);
+    const convRows = await tx
+      .select({
+        id: conversations.id,
+        project: conversations.project,
+        filePath: conversations.filePath,
+      })
+      .from(conversations)
+      .where(eq(conversations.sourceId, source));
+    const sessionProjects = new Map<string, string>();
+    for (const row of convRows) {
+      const slug = dirSlugOf(row.filePath);
       // No currently-discoverable session shares this directory (it was fully pruned) —
       // best-effort decode of the directory slug itself, same as before this fix existed.
       const canonical =
         canonicalByDirSlug.get(slug) ?? getProjectDisplayName(slug);
       if (canonical && canonical !== row.project) {
-        updateConvProject.run(canonical, row.id);
+        await tx
+          .update(conversations)
+          .set({ project: canonical })
+          .where(eq(conversations.id, row.id));
+        sessionProjects.set(row.id, canonical);
+      } else {
+        sessionProjects.set(row.id, row.project);
       }
     }
 
-    // Step 2: Clear ALL skill_executions for a clean rebuild.
-    db.exec('DELETE FROM skill_executions');
+    // Step 2: Clear the source's skill_executions for a clean rebuild.
+    await tx
+      .delete(skillExecutions)
+      .where(inArray(skillExecutions.skillId, skillIdsOf(tx, source)));
 
-    // Step 3: Register execution data from ALL agents (fresh, consistent project names)
-    const agentRows = db
-      .prepare(
-        `
-      SELECT id, session_id, skill_invocations FROM agents
-      WHERE skill_invocations IS NOT NULL AND skill_invocations != '[]'
-    `,
-      )
-      .all() as Array<{
-      id: string;
-      session_id: string;
-      skill_invocations: string;
-    }>;
+    // Step 3: Register execution data from all of the source's agents
+    // (fresh, consistent project names).
+    const agentRows = await tx
+      .select({
+        id: agents.id,
+        sessionId: agents.sessionId,
+        skillInvocations: agents.skillInvocations,
+      })
+      .from(agents)
+      .innerJoin(conversations, eq(conversations.id, agents.sessionId))
+      .where(and(eq(conversations.sourceId, source), hasSkillInvocations));
 
-    const sessionProjects = new Map<string, string>();
-    const convRows = db
-      .prepare('SELECT id, project FROM conversations')
-      .all() as Array<{ id: string; project: string }>;
-    for (const c of convRows) {
-      sessionProjects.set(c.id, c.project);
-    }
-
-    let execCount = 0;
+    const bySession = new Map<
+      string,
+      Array<{ id: string; skillInvocations: SkillInvocation[] }>
+    >();
     for (const row of agentRows) {
-      const project = sessionProjects.get(row.session_id);
-      if (!project) continue;
-
-      const invocations: SkillInvocation[] = JSON.parse(row.skill_invocations);
+      const invocations = (row.skillInvocations as SkillInvocation[]) ?? [];
       if (invocations.length === 0) continue;
-
-      registrations.push([
-        row.session_id,
+      const list = bySession.get(row.sessionId) ?? [];
+      list.push({ id: row.id, skillInvocations: invocations });
+      bySession.set(row.sessionId, list);
+    }
+    let registered = 0;
+    for (const [sessionId, sessionAgents] of bySession) {
+      const project = sessionProjects.get(sessionId);
+      if (!project) continue;
+      for (const agent of sessionAgents) {
+        registered += agent.skillInvocations.length;
+      }
+      await registerSkillExecutions(
+        sessionId,
         project,
-        [{ id: row.id, skillInvocations: invocations }],
+        sessionAgents,
         sourceId,
-      ]);
-      execCount += invocations.length;
+        tx,
+      );
     }
 
     // Step 4: Migrate analysis cycles from orphaned skill entries to their active replacements.
     // Orphaned entries exist when the skill was re-registered under a corrected project name
     // (new ID), leaving the old entry with cycles but no executions.
-    const orphanedWithCycles = db
-      .prepare(
-        `
-      SELECT DISTINCT sac.skill_id AS old_id, s.name
-      FROM skill_analysis_cycles sac
-      INNER JOIN skills s ON s.id = sac.skill_id
-      WHERE s.id NOT IN (SELECT DISTINCT skill_id FROM skill_executions)
-    `,
-      )
-      .all() as Array<{ old_id: string; name: string }>;
+    const executed = tx
+      .selectDistinct({ id: skillExecutions.skillId })
+      .from(skillExecutions);
+    const orphanedWithCycles = await tx
+      .selectDistinct({ oldId: skillAnalysisCycles.skillId, name: skills.name })
+      .from(skillAnalysisCycles)
+      .innerJoin(skills, eq(skills.id, skillAnalysisCycles.skillId))
+      .where(and(eq(skills.sourceId, source), notInArray(skills.id, executed)));
 
     for (const orphan of orphanedWithCycles) {
-      const replacement = db
-        .prepare(
-          `
-        SELECT s.id FROM skills s
-        INNER JOIN skill_executions se ON se.skill_id = s.id
-        WHERE s.name = ?
-        GROUP BY s.id
-        ORDER BY COUNT(se.id) DESC
-        LIMIT 1
-      `,
-        )
-        .get(orphan.name) as { id: string } | undefined;
+      const [replacement] = await tx
+        .select({ id: skills.id })
+        .from(skills)
+        .innerJoin(skillExecutions, eq(skillExecutions.skillId, skills.id))
+        .where(and(eq(skills.sourceId, source), eq(skills.name, orphan.name)))
+        .groupBy(skills.id)
+        .orderBy(desc(count(skillExecutions.id)))
+        .limit(1);
 
       if (replacement) {
-        db.prepare(
-          'UPDATE skill_analysis_cycles SET skill_id = ? WHERE skill_id = ?',
-        ).run(replacement.id, orphan.old_id);
+        await tx
+          .update(skillAnalysisCycles)
+          .set({ skillId: replacement.id })
+          .where(eq(skillAnalysisCycles.skillId, orphan.oldId));
       }
     }
 
-    // Step 6: Remove skills with no executions AND no analysis cycles
-    db.prepare(
-      `
-      DELETE FROM skills
-      WHERE id NOT IN (SELECT DISTINCT skill_id FROM skill_executions)
-        AND id NOT IN (SELECT DISTINCT skill_id FROM skill_analysis_cycles)
-    `,
-    ).run();
+    // Step 6: Remove the source's skills that nothing refers to any more: no
+    // executions, analysis cycles or context documents.
+    await tx
+      .delete(skills)
+      .where(
+        and(
+          eq(skills.sourceId, source),
+          notExists(
+            tx
+              .select({ id: skillExecutions.id })
+              .from(skillExecutions)
+              .where(eq(skillExecutions.skillId, skills.id)),
+          ),
+          notExists(
+            tx
+              .select({ id: skillAnalysisCycles.id })
+              .from(skillAnalysisCycles)
+              .where(eq(skillAnalysisCycles.skillId, skills.id)),
+          ),
+          notExists(
+            tx
+              .select({ id: skillContextFiles.id })
+              .from(skillContextFiles)
+              .where(eq(skillContextFiles.skillId, skills.id)),
+          ),
+        ),
+      );
 
-    return execCount;
+    return registered;
   });
-
-  const execCount = rebuildRegistry();
-  for (const args of registrations) {
-    await registerSkillExecutions(...args);
-  }
 
   // Step 5: Enrich descriptions from SKILL.md files on disk — pure enrichment
   // (UPDATE ... WHERE description IS NULL), safe to run outside the rebuild
   // transaction and after skill ids have settled.
-  enrichSkillDescriptions(sourceId);
+  await enrichSkillDescriptions(sourceId);
 
   return execCount;
 }
 
-export async function autoRegisterFromSessions(
-  sourceId?: string,
+/**
+ * Registers the skill executions of agents indexed since the last sync. The
+ * skills list calls this on every load, so concurrent calls share one run.
+ */
+export function autoRegisterFromSessions(sourceId?: string): Promise<void> {
+  const source = sourceIdFor(sourceId);
+  return singleFlight(`skill-auto-register:${source}`, () =>
+    runAutoRegister(source, sourceId),
+  );
+}
+
+async function runAutoRegister(
+  source: string,
+  sourceId: string | undefined,
 ): Promise<void> {
-  const db = getDatabase(sourceId);
+  const db = getDb();
 
-  const agentRows = db
-    .prepare(
-      `
-    SELECT a.id, a.session_id, a.skill_invocations, c.project
-    FROM agents a
-    INNER JOIN conversations c ON c.id = a.session_id
-    WHERE a.skill_invocations IS NOT NULL AND a.skill_invocations != '[]'
-      AND a.id NOT IN (SELECT DISTINCT agent_id FROM skill_executions)
-  `,
-    )
-    .all() as Array<{
-    id: string;
-    session_id: string;
-    skill_invocations: string;
-    project: string;
-  }>;
-
-  for (const row of agentRows) {
-    const invocations: SkillInvocation[] = JSON.parse(row.skill_invocations);
-    if (invocations.length === 0) continue;
-    await registerSkillExecutions(
-      row.session_id,
-      row.project,
-      [{ id: row.id, skillInvocations: invocations }],
-      sourceId,
+  const agentRows = await db
+    .select({
+      id: agents.id,
+      sessionId: agents.sessionId,
+      skillInvocations: agents.skillInvocations,
+      project: conversations.project,
+    })
+    .from(agents)
+    .innerJoin(conversations, eq(conversations.id, agents.sessionId))
+    .where(
+      and(
+        eq(conversations.sourceId, source),
+        hasSkillInvocations,
+        notExists(
+          db
+            .select({ id: skillExecutions.id })
+            .from(skillExecutions)
+            .where(eq(skillExecutions.agentId, agents.id)),
+        ),
+      ),
     );
-  }
+  if (agentRows.length === 0) return;
 
-  if (agentRows.length > 0) {
-    enrichSkillDescriptions(sourceId);
-  }
+  await db.transaction(async (tx) => {
+    await lockRegistry(tx, source);
+    for (const row of agentRows) {
+      const invocations = (row.skillInvocations as SkillInvocation[]) ?? [];
+      if (invocations.length === 0) continue;
+      await registerSkillExecutions(
+        row.sessionId,
+        row.project,
+        [{ id: row.id, skillInvocations: invocations }],
+        sourceId,
+        tx,
+      );
+    }
+  });
+
+  await enrichSkillDescriptions(sourceId);
 }

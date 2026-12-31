@@ -11,13 +11,12 @@ import { cancelJob } from '@/lib/services/job-control';
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ skillId: string; cycleId: string }> },
 ) {
   try {
     const { cycleId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
-    const cycle = getAnalysisCycle(cycleId, sourceId);
+    const cycle = await getAnalysisCycle(cycleId);
     if (!cycle) {
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
     }
@@ -34,7 +33,7 @@ export async function POST(
   try {
     const { skillId, cycleId } = await params;
     const sourceId = await resolveSourceFromRequest(req);
-    const cycle = getAnalysisCycle(cycleId, sourceId);
+    const cycle = await getAnalysisCycle(cycleId);
 
     if (!cycle) {
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
@@ -64,7 +63,7 @@ export async function POST(
       );
     }
 
-    updateAnalysisCycle(cycleId, { fixPrompt, status: 'applying' }, sourceId);
+    await updateAnalysisCycle(cycleId, { fixPrompt, status: 'applying' });
 
     setImmediate(() => {
       applySkillFix(cycleId, skillId, fixPrompt!, sourceId, model).catch(
@@ -86,7 +85,6 @@ export async function PATCH(
 ) {
   try {
     const { cycleId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
 
     let action: string | undefined;
     try {
@@ -103,7 +101,7 @@ export async function PATCH(
       );
     }
 
-    const cycle = getAnalysisCycle(cycleId, sourceId);
+    const cycle = await getAnalysisCycle(cycleId);
     if (!cycle)
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
@@ -132,13 +130,12 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ skillId: string; cycleId: string }> },
 ) {
   try {
     const { cycleId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
-    deleteAnalysisCycle(cycleId, sourceId);
+    await deleteAnalysisCycle(cycleId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

@@ -1,9 +1,18 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { getDatabase } from '@/lib/db/database';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { feedbackItems, improvementCycles } from '@/lib/db/schema/feedback';
+import {
+  projectContextFiles,
+  skillAnalysisCycles,
+  skillContextFiles,
+  skills,
+} from '@/lib/db/schema/skills';
 import {
   computeSkillId,
   registerSkillExecutions,
 } from '@/lib/services/skill-executions';
+import { addCustomSource } from '@/lib/sources';
 import {
   insertAgent,
   insertSession,
@@ -13,43 +22,92 @@ import {
   createAnalysisCycle,
   deleteAnalysisCycle,
   listAnalysisCycles,
+  updateAnalysisCycle,
 } from './skill-analysis-cycles';
 import {
+  checkSelfHealingThreshold,
   getSkillDetail,
   listSkillExecutions,
   listSkillFeedbackIds,
   listSkills,
   updateSkillConfig,
 } from './skill-registry';
+import {
+  createProjectContextFile,
+  listProjectContextFiles,
+} from './project-context';
 
-const invocation = (id: string, skill: string, startTime: string) => ({
+const day = (n: number) => Date.UTC(2026, 0, n);
+
+const invocation = (
+  id: string,
+  skill: string,
+  startTime: string,
+  durationMs: number | null = 1000,
+) => ({
   id,
   skill,
   args: null,
   startTime,
   endTime: null,
-  durationMs: 1000,
+  durationMs,
 });
 
-function insertFeedback(id: string, sessionId: string, agentId: string) {
-  getDatabase()
-    .prepare(
-      'INSERT INTO feedback_items (id, session_id, agent_id, category, text, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    )
-    .run(id, sessionId, agentId, 'other', 'Note', Date.now());
+const iso = (n: number) => new Date(day(n)).toISOString();
+const skillId = (name: string, source = 'default', project = 'proj') =>
+  computeSkillId(source, project, name);
+
+async function insertFeedback(
+  id: string,
+  sessionId: string,
+  agentId: string,
+  opts: { category?: string; agentName?: string; createdAt?: number } = {},
+) {
+  await getDb()
+    .insert(feedbackItems)
+    .values({
+      id,
+      sessionId,
+      agentId,
+      category: opts.category ?? 'other',
+      text: `Note ${id}`,
+      agentName: opts.agentName ?? null,
+      createdAt: opts.createdAt ?? Date.now(),
+    });
 }
 
+async function insertCycle(
+  id: string,
+  skill: string,
+  status: string,
+  createdAt: number,
+  completedAt: number | null = null,
+) {
+  await getDb().insert(skillAnalysisCycles).values({
+    id,
+    skillId: skill,
+    cycleNumber: 1,
+    analysisPrompt: 'p',
+    status,
+    createdAt,
+    completedAt,
+  });
+}
+
+beforeAll(() => {
+  // A second data source, with the id `wsl`.
+  addCustomSource('WSL', '/nonexistent/wsl/.claude');
+});
+
 beforeEach(async () => {
-  const db = getDatabase();
-  for (const table of [
-    'skill_analysis_cycles',
-    'skill_executions',
-    'skills',
-    'feedback_items',
-  ]) {
-    db.prepare(`DELETE FROM ${table}`).run();
-  }
+  const db = getDb();
+  await db.delete(skillAnalysisCycles);
+  await db.delete(skillContextFiles);
+  await db.delete(projectContextFiles);
+  await db.delete(feedbackItems);
+  await db.delete(improvementCycles);
   await resetSessions();
+  await db.delete(skills);
   await insertSession('s1');
   await insertSession('s2');
 });
@@ -72,12 +130,210 @@ describe('skill registry', () => {
       },
     ]);
 
-    const skills = await listSkills();
-    expect(skills.map((s) => [s.name, s.totalExecutions])).toEqual([
+    const list = await listSkills();
+    expect(list.map((s) => [s.name, s.totalExecutions])).toEqual([
       ['code-review', 2],
       ['deploy', 1],
     ]);
-    expect(skills[0].id).toBe(computeSkillId('proj', 'code-review'));
+    expect(list[0].id).toBe(skillId('code-review'));
+  });
+
+  it('computes the statistics across several sessions and agents', async () => {
+    await insertSession('s3');
+    await insertAgent({ id: 'a1', sessionId: 's1', description: 'Reviewer' });
+    await insertAgent({ id: 'a2', sessionId: 's1', description: 'Helper' });
+    await insertAgent({ id: 'a3', sessionId: 's2' });
+    await registerSkillExecutions('s1', 'proj', [
+      {
+        id: 'a1',
+        skillInvocations: [
+          invocation('i1', 'review', iso(1), 1000),
+          invocation('i2', 'review', iso(2), 3000),
+        ],
+      },
+      {
+        id: 'a2',
+        skillInvocations: [invocation('i3', 'review', iso(3), null)],
+      },
+    ]);
+    await registerSkillExecutions('s2', 'proj', [
+      {
+        id: 'a3',
+        skillInvocations: [
+          invocation('i4', 'review', iso(4), 2000),
+          invocation('i5', 'deploy', iso(5)),
+        ],
+      },
+    ]);
+    // Session-level feedback: s1 ran review three times, but each item counts once.
+    await insertFeedback('f1', 's1', 'a1', { category: 'bug' });
+    await insertFeedback('f2', 's1', 'a2', { category: 'bug' });
+    await insertFeedback('f3', 's2', 'a3');
+    await insertFeedback('f4', 's3', 'x');
+    // A completed cycle between i2 and i3, then a newer one still running.
+    await insertCycle('c1', skillId('review'), 'completed', day(2), day(2) + 1);
+    await insertCycle('c2', skillId('review'), 'analyzing', day(6));
+
+    const [deploy, review] = await listSkills();
+
+    expect(review).toMatchObject({
+      name: 'review',
+      totalExecutions: 4,
+      totalSessions: 2,
+      totalFeedback: 3,
+      avgDurationMs: 2000,
+      executionsSinceLastCycle: 2,
+      lastExecutionAt: iso(4),
+      lastAnalysisAt: new Date(day(6)).toISOString(),
+      lastAnalysisStatus: 'analyzing',
+      selfHealingEnabled: false,
+    });
+    expect(deploy).toMatchObject({
+      name: 'deploy',
+      totalExecutions: 1,
+      totalSessions: 1,
+      totalFeedback: 1,
+      executionsSinceLastCycle: 1,
+      lastAnalysisAt: null,
+      lastAnalysisStatus: null,
+    });
+  });
+
+  it('lists skills by project and name in byte order, per data source', async () => {
+    await insertSession('w1', undefined, 'wsl');
+    await registerSkillExecutions('s1', 'alpha', [
+      { id: 'a1', skillInvocations: [invocation('i1', 'b', iso(1))] },
+    ]);
+    await registerSkillExecutions('s1', 'Zeta', [
+      { id: 'a1', skillInvocations: [invocation('i2', 'a', iso(1))] },
+    ]);
+    await registerSkillExecutions('s1', 'alpha', [
+      { id: 'a1', skillInvocations: [invocation('i3', 'a', iso(1))] },
+    ]);
+    // The same project and skill in another source is another skill.
+    await registerSkillExecutions(
+      'w1',
+      'alpha',
+      [{ id: 'a9', skillInvocations: [invocation('i1', 'b', iso(1))] }],
+      'wsl',
+    );
+
+    expect((await listSkills()).map((s) => `${s.project}/${s.name}`)).toEqual([
+      'Zeta/a',
+      'alpha/a',
+      'alpha/b',
+    ]);
+    expect((await listSkills({ project: 'alpha' })).map((s) => s.name)).toEqual(
+      ['a', 'b'],
+    );
+    const wsl = await listSkills(undefined, 'wsl');
+    expect(wsl.map((s) => [s.id, s.totalExecutions])).toEqual([
+      [skillId('b', 'wsl', 'alpha'), 1],
+    ]);
+    expect(skillId('b', 'wsl', 'alpha')).not.toBe(
+      skillId('b', 'default', 'alpha'),
+    );
+  });
+
+  it('builds the detail page from executions, feedback and cycles', async () => {
+    await insertSession('s3');
+    await insertAgent({ id: 'a1', sessionId: 's1', description: 'Reviewer' });
+    await insertAgent({ id: 'a3', sessionId: 's2' });
+    await registerSkillExecutions('s1', 'proj', [
+      {
+        id: 'a1',
+        skillInvocations: [
+          invocation('i1', 'review', iso(1)),
+          invocation('i2', 'review', iso(2)),
+        ],
+      },
+    ]);
+    await registerSkillExecutions('s2', 'proj', [
+      { id: 'a3', skillInvocations: [invocation('i3', 'review', iso(3))] },
+    ]);
+    await insertFeedback('f1', 's1', 'a1', { category: 'bug', createdAt: 1 });
+    await insertFeedback('f2', 's1', 'a1', {
+      agentName: 'Named',
+      createdAt: 2,
+    });
+    await insertFeedback('f3', 's2', 'a3', { category: 'bug', createdAt: 3 });
+    await insertFeedback('f4', 's3', 'a1', { createdAt: 4 });
+    await getDb()
+      .insert(improvementCycles)
+      .values({
+        id: 'ic1',
+        sessionId: 's1',
+        cycleNumber: 1,
+        feedbackIds: ['f1', 'f4'],
+        generatedPrompt: 'Fix it',
+        status: 'completed',
+        createdAt: 5,
+        fileChanges: [{ file: 'a.md', action: 'edit' }],
+      });
+    await insertCycle('c1', skillId('review'), 'completed', 6, 7);
+    await createProjectContextFile(
+      'proj',
+      'guide.md',
+      'text/markdown',
+      3,
+      '/r',
+      '/t',
+      'abc',
+    );
+    await createProjectContextFile(
+      'proj',
+      'wsl.md',
+      'text/markdown',
+      3,
+      '/r',
+      '/t',
+      'abc',
+      'wsl',
+    );
+
+    const detail = await getSkillDetail(skillId('review'));
+    if (!detail) throw new Error('no detail');
+
+    expect(
+      detail.recentExecutions.map((e) => [e.invocationId, e.feedbackCount]),
+    ).toEqual([
+      ['i3', 1],
+      ['i2', 2],
+      ['i1', 2],
+    ]);
+    expect(detail.executionsBySession.map((e) => e.agentName)).toEqual([
+      null,
+      'Reviewer',
+      'Reviewer',
+    ]);
+    expect(detail.feedbackByCategory).toEqual([
+      expect.objectContaining({ category: 'bug', count: 2, percentage: 67 }),
+      expect.objectContaining({ category: 'other', count: 1, percentage: 33 }),
+    ]);
+    expect(detail.feedbackByAgent).toEqual([
+      { agentName: 'Named', count: 1 },
+      { agentName: 'Reviewer', count: 1 },
+      { agentName: 'a3', count: 1 },
+    ]);
+    // f1–f3 from the skill's sessions, newest first, then f4 that a cycle addressed.
+    expect(detail.feedbackItems.map((f) => f.id)).toEqual([
+      'f3',
+      'f2',
+      'f1',
+      'f4',
+    ]);
+    expect(detail.improvementCycles).toEqual([
+      expect.objectContaining({
+        id: 'ic1',
+        feedbackIds: ['f1', 'f4'],
+        fileChanges: JSON.stringify([{ file: 'a.md', action: 'edit' }]),
+      }),
+    ]);
+    expect(detail.analysisCycles.map((c) => c.id)).toEqual(['c1']);
+    expect(detail.projectContextFiles.map((f) => f.filename)).toEqual([
+      'guide.md',
+    ]);
+    expect(detail.skill.totalFeedback).toBe(3);
   });
 
   it('pages executions newest first, with the agent name', async () => {
@@ -92,14 +348,17 @@ describe('skill registry', () => {
         ],
       },
     ]);
-    const skillId = computeSkillId('proj', 'review');
 
-    const page = listSkillExecutions(skillId, { limit: 2, offset: 0 });
+    const page = await listSkillExecutions(skillId('review'), {
+      limit: 2,
+      offset: 0,
+    });
     expect(page.total).toBe(3);
     expect(page.executions.map((e) => e.invocationId)).toEqual(['i3', 'i2']);
     expect(page.executions[0].agentName).toBe('Reviewer');
     expect(
-      listSkillExecutions(skillId, { limit: 2, offset: 2 }).executions,
+      (await listSkillExecutions(skillId('review'), { limit: 2, offset: 2 }))
+        .executions,
     ).toHaveLength(1);
   });
 
@@ -110,12 +369,10 @@ describe('skill registry', () => {
         skillInvocations: [invocation('i1', 'review', '2026-01-01T00:00:00Z')],
       },
     ]);
-    insertFeedback('f1', 's1', 'a1');
-    insertFeedback('f2', 's1', 'a-other');
+    await insertFeedback('f1', 's1', 'a1');
+    await insertFeedback('f2', 's1', 'a-other');
 
-    expect(listSkillFeedbackIds(computeSkillId('proj', 'review'))).toEqual([
-      'f1',
-    ]);
+    expect(await listSkillFeedbackIds(skillId('review'))).toEqual(['f1']);
   });
 
   it('updates the self-healing settings and reports unknown skills', async () => {
@@ -125,10 +382,9 @@ describe('skill registry', () => {
         skillInvocations: [invocation('i1', 'review', '2026-01-01T00:00:00Z')],
       },
     ]);
-    const skillId = computeSkillId('proj', 'review');
 
     expect(
-      updateSkillConfig(skillId, {
+      await updateSkillConfig(skillId('review'), {
         selfHealingEnabled: true,
         selfHealingMode: 'analysis_and_fix',
         selfHealingThreshold: 3,
@@ -139,35 +395,154 @@ describe('skill registry', () => {
       selfHealingThreshold: 3,
     });
     expect(
-      updateSkillConfig('missing', { selfHealingEnabled: true }),
+      await updateSkillConfig('missing', { selfHealingEnabled: true }),
     ).toBeNull();
     expect(await getSkillDetail('missing')).toBeNull();
   });
 
-  it('creates, lists and deletes analysis cycles', async () => {
+  it('reaches the self-healing threshold on executions since the last completed cycle', async () => {
+    await registerSkillExecutions('s1', 'proj', [
+      {
+        id: 'a1',
+        skillInvocations: [
+          invocation('i1', 'review', iso(1)),
+          invocation('i2', 'review', iso(3)),
+          invocation('i3', 'review', iso(4)),
+        ],
+      },
+    ]);
+    const id = skillId('review');
+    expect(await checkSelfHealingThreshold(id)).toBe(false);
+
+    await updateSkillConfig(id, {
+      selfHealingEnabled: true,
+      selfHealingThreshold: 3,
+    });
+    expect(await checkSelfHealingThreshold(id)).toBe(true);
+
+    await insertCycle('c1', id, 'completed', day(2), day(2));
+    expect(await checkSelfHealingThreshold(id)).toBe(false);
+  });
+});
+
+describe('skill analysis cycles', () => {
+  beforeEach(async () => {
     await registerSkillExecutions('s1', 'proj', [
       {
         id: 'a1',
         skillInvocations: [invocation('i1', 'review', '2026-01-01T00:00:00Z')],
       },
     ]);
-    const skillId = computeSkillId('proj', 'review');
+  });
 
-    const cycle = createAnalysisCycle(
-      skillId,
-      1,
+  it('creates, lists and deletes analysis cycles', async () => {
+    const id = skillId('review');
+    const cycle = await createAnalysisCycle(
+      id,
       'manual',
       'Analyze',
       ['s1'],
       [],
     );
-    expect(cycle).toMatchObject({ status: 'analyzing', cycleNumber: 1 });
-    expect(listAnalysisCycles(skillId).map((c) => c.id)).toEqual([cycle.id]);
-    expect((await getSkillDetail(skillId))?.skill.lastAnalysisStatus).toBe(
+    expect(cycle).toMatchObject({
+      status: 'analyzing',
+      cycleNumber: 1,
+      sessionsAnalyzed: ['s1'],
+      feedbackAnalyzed: [],
+    });
+    expect((await listAnalysisCycles(id)).map((c) => c.id)).toEqual([cycle.id]);
+    expect((await getSkillDetail(id))?.skill.lastAnalysisStatus).toBe(
       'analyzing',
     );
 
-    deleteAnalysisCycle(cycle.id);
-    expect(listAnalysisCycles(skillId)).toEqual([]);
+    await deleteAnalysisCycle(cycle.id);
+    expect(await listAnalysisCycles(id)).toEqual([]);
+  });
+
+  it('gives cycles started at the same time different numbers', async () => {
+    const id = skillId('review');
+    const cycles = await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        createAnalysisCycle(id, 'manual', `p${i}`, [], []),
+      ),
+    );
+    expect(cycles.map((c) => c.cycleNumber).sort()).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('stores the analysis result as JSON and strips NUL characters', async () => {
+    const id = skillId('review');
+    const cycle = await createAnalysisCycle(id, 'manual', 'p', [], []);
+    await updateAnalysisCycle(cycle.id, {
+      status: 'completed',
+      analysisResponse: 'done\u0000',
+      recommendations: [
+        {
+          severity: 'high',
+          title: 'Fix',
+          rootCause: 'r',
+          affectedComponent: 'c',
+          proposedChange: 'p',
+          selfCorrectionSignal: 's',
+        } as never,
+      ],
+      streamEntries: [{ kind: 'system', text: 'a\u0000b' } as never],
+    });
+
+    const [stored] = await listAnalysisCycles(id);
+    expect(stored).toMatchObject({
+      status: 'completed',
+      analysisResponse: 'done',
+      recommendations: [expect.objectContaining({ title: 'Fix' })],
+      streamEntries: [expect.objectContaining({ text: 'ab' })],
+    });
+    expect(stored.completedAt).not.toBeNull();
+  });
+
+  it('fails cycles that have been running for more than ten minutes', async () => {
+    const id = skillId('review');
+    await insertCycle('old', id, 'analyzing', Date.now() - 11 * 60 * 1000);
+    await insertCycle('new', id, 'applying', Date.now() - 1000);
+
+    const cycles = await listAnalysisCycles(id);
+    expect(Object.fromEntries(cycles.map((c) => [c.id, c.status]))).toEqual({
+      old: 'failed',
+      new: 'applying',
+    });
+  });
+});
+
+describe('project context documents', () => {
+  it('lists the documents of one data source', async () => {
+    await createProjectContextFile(
+      'proj',
+      'a.md',
+      'text/markdown',
+      1,
+      '/r',
+      '/t',
+      'x',
+    );
+    await createProjectContextFile(
+      'proj',
+      'b.md',
+      'text/markdown',
+      1,
+      '/r',
+      '/t',
+      'x',
+      'wsl',
+    );
+
+    expect(
+      (await listProjectContextFiles('proj')).map((f) => f.filename),
+    ).toEqual(['a.md']);
+    expect(
+      (await listProjectContextFiles('proj', 'wsl')).map((f) => f.filename),
+    ).toEqual(['b.md']);
+    const [row] = await getDb()
+      .select({ sourceId: projectContextFiles.sourceId })
+      .from(projectContextFiles)
+      .where(eq(projectContextFiles.filename, 'b.md'));
+    expect(row.sourceId).toBe('wsl');
   });
 });

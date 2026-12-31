@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   listAnalysisCycles,
-  getNextCycleNumber,
   createAnalysisCycle,
 } from '@/features/skills/server/skill-analysis-cycles';
 import {
@@ -33,7 +32,7 @@ export async function GET(
       return NextResponse.json({ prompt });
     }
 
-    const cycles = listAnalysisCycles(skillId, sourceId);
+    const cycles = await listAnalysisCycles(skillId);
     return NextResponse.json({ cycles });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -63,7 +62,6 @@ export async function POST(
       return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
     }
 
-    const cycleNumber = getNextCycleNumber(skillId, sourceId);
     const prompt =
       customPrompt ||
       (await generatePromptPreview(skillId, sourceId)) ||
@@ -72,16 +70,14 @@ export async function POST(
     const sessionIds = [
       ...new Set(detail.recentExecutions.map((e) => e.sessionId)),
     ];
-    const feedbackIds = listSkillFeedbackIds(skillId, sourceId);
+    const feedbackIds = await listSkillFeedbackIds(skillId);
 
-    const cycle = createAnalysisCycle(
+    const cycle = await createAnalysisCycle(
       skillId,
-      cycleNumber,
       'manual',
       prompt,
       sessionIds,
       feedbackIds,
-      sourceId,
     );
 
     setImmediate(() => {

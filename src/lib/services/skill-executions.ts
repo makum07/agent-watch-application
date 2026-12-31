@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getDb } from '@/lib/db/client';
+import { getDb, type Db } from '@/lib/db/client';
 import { skillExecutions, skills } from '@/lib/db/schema/skills';
 import { sourceIdFor } from '@/lib/db/source-id';
 import { inBatches, stripNul, toEpochMs } from '@/lib/db/write-helpers';
@@ -9,10 +9,19 @@ import type { SkillInvocation } from '@/types/session';
 // rows (features/skills/server/skill-registry.ts); ingestion lives here so lib/ never
 // imports a feature.
 
-export function computeSkillId(project: string, name: string): string {
+/**
+ * A skill's id. Every data source keeps its own skills (as it did with one
+ * SQLite file per source), so the same project and name in two sources are
+ * two skills.
+ */
+export function computeSkillId(
+  sourceId: string,
+  project: string,
+  name: string,
+): string {
   return crypto
     .createHash('sha256')
-    .update(`${project}:${name}`)
+    .update(`${sourceId}:${project}:${name}`)
     .digest('hex')
     .slice(0, 16);
 }
@@ -21,11 +30,17 @@ export function normalizeSkillName(name: string): string {
   return name.toLowerCase().replace(/_/g, '-').trim();
 }
 
+/**
+ * Records the skills and executions of a session's agents. Pass `db` to
+ * write inside a transaction the caller already holds; otherwise the writes
+ * get a transaction of their own.
+ */
 export async function registerSkillExecutions(
   sessionId: string,
   project: string,
   agents: Array<{ id: string; skillInvocations: SkillInvocation[] }>,
   sourceId?: string,
+  db?: Db,
 ): Promise<void> {
   const now = Date.now();
   const source = sourceIdFor(sourceId);
@@ -36,7 +51,7 @@ export async function registerSkillExecutions(
   for (const agent of agents) {
     for (const inv of agent.skillInvocations ?? []) {
       const skillName = stripNul(normalizeSkillName(inv.skill));
-      const skillId = computeSkillId(project, skillName);
+      const skillId = computeSkillId(source, project, skillName);
       skillRows.set(skillId, {
         id: skillId,
         sourceId: source,
@@ -63,10 +78,8 @@ export async function registerSkillExecutions(
   }
   if (executionRows.length === 0) return;
 
-  await getDb().transaction(async (tx) => {
-    // The id hashes project and name only, so a skill with the same project
-    // and name in two data sources shares the row of the source that
-    // registered it first. Seeing it again only refreshes updated_at.
+  const write = async (tx: Db) => {
+    // A skill seen again only refreshes updated_at.
     for (const batch of inBatches([...skillRows.values()])) {
       await tx
         .insert(skills)
@@ -77,5 +90,7 @@ export async function registerSkillExecutions(
     for (const batch of inBatches(executionRows)) {
       await tx.insert(skillExecutions).values(batch).onConflictDoNothing();
     }
-  });
+  };
+  if (db) await write(db);
+  else await getDb().transaction(write);
 }

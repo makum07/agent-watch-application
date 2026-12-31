@@ -29,7 +29,7 @@ export async function POST(
       contextDocumentsDir('skill-attachments', sourceId, skillId),
     );
 
-    const record = createContextFile(
+    const record = await createContextFile(
       skillId,
       saved.filename,
       saved.mimeType,
@@ -37,7 +37,6 @@ export async function POST(
       saved.rawPath,
       saved.textPath,
       saved.extractedText,
-      sourceId,
     );
     const { extractedText, ...summary } = record;
     void extractedText;

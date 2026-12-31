@@ -5,23 +5,21 @@ import {
   deleteContextFile,
 } from '@/features/skills/server/skill-documents';
 import { toViewedDocument } from '@/features/skills/server/context-document-upload';
-import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ fileId: string }> },
 ) {
   try {
     const { fileId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
-    const file = getContextFile(fileId, sourceId);
+    const file = await getContextFile(fileId);
     if (!file) {
       return NextResponse.json({ error: 'File not found' }, { status: 404 });
     }
-    const viewed = toViewedDocument(file, () =>
-      getContextFileRawBuffer(fileId, sourceId),
+    const viewed = await toViewedDocument(file, () =>
+      getContextFileRawBuffer(fileId),
     );
     if (!viewed) {
       return NextResponse.json(
@@ -36,13 +34,12 @@ export async function GET(
 }
 
 export async function DELETE(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ skillId: string; fileId: string }> },
 ) {
   try {
     const { fileId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
-    deleteContextFile(fileId, sourceId);
+    await deleteContextFile(fileId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

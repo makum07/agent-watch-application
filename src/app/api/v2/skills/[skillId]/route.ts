@@ -44,7 +44,6 @@ export async function PATCH(
 ) {
   try {
     const { skillId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
     const body = await req.json();
 
     const updates: Record<string, unknown> = {};
@@ -56,7 +55,7 @@ export async function PATCH(
       updates.selfHealingThreshold = body.selfHealingThreshold;
     if (body.description !== undefined) updates.description = body.description;
 
-    const skill = updateSkillConfig(skillId, updates, sourceId);
+    const skill = await updateSkillConfig(skillId, updates);
     if (!skill) {
       return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
     }

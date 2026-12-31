@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
       );
     }
     const sourceId = await resolveSourceFromRequest(req);
-    const files = listProjectContextFiles(project, sourceId).map(
+    const files = (await listProjectContextFiles(project, sourceId)).map(
       ({ extractedText, ...summary }) => {
         void extractedText;
         return summary;
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
       ),
     );
 
-    const record = createProjectContextFile(
+    const record = await createProjectContextFile(
       project,
       saved.filename,
       saved.mimeType,

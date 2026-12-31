@@ -605,7 +605,7 @@ export async function generatePromptPreview(
   if (!detail) return null;
   const skillCwd = resolveSkillProjectCwd(detail.skill.project, sourceId);
   const externalDirs = skillCwd
-    ? resolveExternalSkillDirs(skillId, skillCwd, sourceId)
+    ? await resolveExternalSkillDirs(skillId, skillCwd)
     : [];
   const definition = getWslDistro(sourceId)
     ? null

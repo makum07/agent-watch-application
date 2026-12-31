@@ -1,234 +1,186 @@
 import crypto from 'crypto';
-import { getDatabase } from '@/lib/db/database';
-import type { SkillAnalysisCycle, AnalysisStatus } from '@/types/skills';
+import { and, desc, eq, inArray, lt, max, sql } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { skillAnalysisCycles } from '@/lib/db/schema/skills';
+import { stripNul } from '@/lib/db/write-helpers';
+import type {
+  AnalysisRecommendation,
+  AnalysisStatus,
+  PhaseGrowthOpportunity,
+  SkillAnalysisCycle,
+  SkillGrowthOpportunity,
+} from '@/types/skills';
+import type { StreamEntry } from '@/types/feedback';
 
 // Stores a skill's analysis cycles.
 
-export function mapAnalysisCycleRow(
-  row: Record<string, unknown>,
-): SkillAnalysisCycle {
+type CycleRow = typeof skillAnalysisCycles.$inferSelect;
+
+export function mapAnalysisCycleRow(row: CycleRow): SkillAnalysisCycle {
   return {
-    id: row.id as string,
-    skillId: row.skill_id as string,
-    cycleNumber: row.cycle_number as number,
-    triggerType: (row.trigger_type as 'manual' | 'auto_threshold') ?? 'manual',
-    sessionsAnalyzed: JSON.parse((row.sessions_analyzed as string) || '[]'),
-    feedbackAnalyzed: JSON.parse((row.feedback_analyzed as string) || '[]'),
-    analysisPrompt: row.analysis_prompt as string,
-    analysisResponse: (row.analysis_response as string) ?? null,
-    fixPrompt: (row.fix_prompt as string) ?? null,
-    recommendations: row.recommendations
-      ? JSON.parse(row.recommendations as string)
-      : null,
-    currentStatus: (row.current_status as string) ?? null,
-    growthOpportunities: row.growth_opportunities
-      ? JSON.parse(row.growth_opportunities as string)
-      : null,
-    phaseGrowthOpportunities: row.phase_growth_opportunities
-      ? JSON.parse(row.phase_growth_opportunities as string)
-      : null,
+    id: row.id,
+    skillId: row.skillId,
+    cycleNumber: row.cycleNumber,
+    triggerType:
+      (row.triggerType as SkillAnalysisCycle['triggerType']) ?? 'manual',
+    sessionsAnalyzed: (row.sessionsAnalyzed as string[] | null) ?? [],
+    feedbackAnalyzed: (row.feedbackAnalyzed as string[] | null) ?? [],
+    analysisPrompt: row.analysisPrompt,
+    analysisResponse: row.analysisResponse ?? null,
+    fixPrompt: row.fixPrompt ?? null,
+    recommendations:
+      (row.recommendations as AnalysisRecommendation[] | null) ?? null,
+    currentStatus: row.currentStatus ?? null,
+    growthOpportunities:
+      (row.growthOpportunities as SkillGrowthOpportunity[] | null) ?? null,
+    phaseGrowthOpportunities:
+      (row.phaseGrowthOpportunities as PhaseGrowthOpportunity[] | null) ?? null,
     status: (row.status as AnalysisStatus) ?? 'pending',
-    createdAt: new Date(row.created_at as number).toISOString(),
-    completedAt: row.completed_at
-      ? new Date(row.completed_at as number).toISOString()
+    createdAt: new Date(row.createdAt).toISOString(),
+    completedAt: row.completedAt
+      ? new Date(row.completedAt).toISOString()
       : null,
-    streamEntries: row.stream_entries
-      ? JSON.parse(row.stream_entries as string)
-      : null,
-    model: (row.model as string) ?? null,
-    cliSessionId: (row.cli_session_id as string) ?? null,
+    streamEntries: (row.streamEntries as StreamEntry[] | null) ?? null,
+    model: row.model ?? null,
+    cliSessionId: row.cliSessionId ?? null,
   };
 }
 
-export function getNextCycleNumber(skillId: string, sourceId?: string): number {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare(
-      'SELECT MAX(cycle_number) as max_num FROM skill_analysis_cycles WHERE skill_id = ?',
-    )
-    .get(skillId) as { max_num: number | null };
-  return (row?.max_num ?? 0) + 1;
-}
-
-export function createAnalysisCycle(
+/**
+ * Records a new cycle in the 'analyzing' state, numbered after the skill's
+ * last one. A per-skill lock around the number and the insert keeps two
+ * analyses started at once from sharing a number.
+ */
+export async function createAnalysisCycle(
   skillId: string,
-  cycleNumber: number,
   triggerType: 'manual' | 'auto_threshold',
   prompt: string,
   sessionsAnalyzed: string[],
   feedbackAnalyzed: string[],
-  sourceId?: string,
-): SkillAnalysisCycle {
-  const db = getDatabase(sourceId);
-  const id = crypto.randomUUID();
-  const now = Date.now();
-
-  db.prepare(
-    `
-    INSERT INTO skill_analysis_cycles
-    (id, skill_id, cycle_number, trigger_type, sessions_analyzed, feedback_analyzed, analysis_prompt, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'analyzing', ?)
-  `,
-  ).run(
-    id,
-    skillId,
-    cycleNumber,
-    triggerType,
-    JSON.stringify(sessionsAnalyzed),
-    JSON.stringify(feedbackAnalyzed),
-    prompt,
-    now,
-  );
-
-  return {
-    id,
-    skillId,
-    cycleNumber,
-    triggerType,
-    sessionsAnalyzed,
-    feedbackAnalyzed,
-    analysisPrompt: prompt,
-    analysisResponse: null,
-    fixPrompt: null,
-    recommendations: null,
-    currentStatus: null,
-    growthOpportunities: null,
-    phaseGrowthOpportunities: null,
-    status: 'analyzing',
-    createdAt: new Date(now).toISOString(),
-    completedAt: null,
-    streamEntries: null,
-    model: null,
-    cliSessionId: null,
-  };
+): Promise<SkillAnalysisCycle> {
+  return getDb().transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`skill-analysis-cycle:${skillId}`}))`,
+    );
+    const [last] = await tx
+      .select({ n: max(skillAnalysisCycles.cycleNumber) })
+      .from(skillAnalysisCycles)
+      .where(eq(skillAnalysisCycles.skillId, skillId));
+    const [row] = await tx
+      .insert(skillAnalysisCycles)
+      .values({
+        id: crypto.randomUUID(),
+        skillId,
+        cycleNumber: (last?.n ?? 0) + 1,
+        triggerType,
+        sessionsAnalyzed,
+        feedbackAnalyzed,
+        analysisPrompt: stripNul(prompt),
+        status: 'analyzing',
+        createdAt: Date.now(),
+      })
+      .returning();
+    return mapAnalysisCycleRow(row);
+  });
 }
 
-export function updateAnalysisCycle(
-  cycleId: string,
-  updates: Partial<
-    Pick<
-      SkillAnalysisCycle,
-      | 'analysisResponse'
-      | 'fixPrompt'
-      | 'recommendations'
-      | 'currentStatus'
-      | 'growthOpportunities'
-      | 'phaseGrowthOpportunities'
-      | 'status'
-      | 'streamEntries'
-      | 'model'
-      | 'cliSessionId'
-    >
-  >,
-  sourceId?: string,
-): void {
-  const db = getDatabase(sourceId);
-  const fields: string[] = [];
-  const values: unknown[] = [];
+export type AnalysisCycleUpdate = Partial<
+  Pick<
+    SkillAnalysisCycle,
+    | 'analysisResponse'
+    | 'fixPrompt'
+    | 'recommendations'
+    | 'currentStatus'
+    | 'growthOpportunities'
+    | 'phaseGrowthOpportunities'
+    | 'status'
+    | 'streamEntries'
+    | 'model'
+    | 'cliSessionId'
+  >
+>;
 
-  if (updates.analysisResponse !== undefined) {
-    fields.push('analysis_response = ?');
-    values.push(updates.analysisResponse);
-  }
-  if (updates.fixPrompt !== undefined) {
-    fields.push('fix_prompt = ?');
-    values.push(updates.fixPrompt);
-  }
-  if (updates.recommendations !== undefined) {
-    fields.push('recommendations = ?');
-    values.push(JSON.stringify(updates.recommendations));
-  }
-  if (updates.currentStatus !== undefined) {
-    fields.push('current_status = ?');
-    values.push(updates.currentStatus);
-  }
-  if (updates.growthOpportunities !== undefined) {
-    fields.push('growth_opportunities = ?');
-    values.push(
-      updates.growthOpportunities
-        ? JSON.stringify(updates.growthOpportunities)
-        : null,
-    );
-  }
-  if (updates.phaseGrowthOpportunities !== undefined) {
-    fields.push('phase_growth_opportunities = ?');
-    values.push(
-      updates.phaseGrowthOpportunities
-        ? JSON.stringify(updates.phaseGrowthOpportunities)
-        : null,
-    );
-  }
-  if (updates.streamEntries !== undefined) {
-    fields.push('stream_entries = ?');
-    values.push(
-      updates.streamEntries ? JSON.stringify(updates.streamEntries) : null,
-    );
-  }
+export async function updateAnalysisCycle(
+  cycleId: string,
+  updates: AnalysisCycleUpdate,
+): Promise<void> {
+  const set: Partial<typeof skillAnalysisCycles.$inferInsert> = {};
+
+  if (updates.analysisResponse !== undefined)
+    set.analysisResponse = updates.analysisResponse;
+  if (updates.fixPrompt !== undefined) set.fixPrompt = updates.fixPrompt;
+  if (updates.recommendations !== undefined)
+    set.recommendations = updates.recommendations;
+  if (updates.currentStatus !== undefined)
+    set.currentStatus = updates.currentStatus;
+  if (updates.growthOpportunities !== undefined)
+    set.growthOpportunities = updates.growthOpportunities || null;
+  if (updates.phaseGrowthOpportunities !== undefined)
+    set.phaseGrowthOpportunities = updates.phaseGrowthOpportunities || null;
+  if (updates.streamEntries !== undefined)
+    set.streamEntries = updates.streamEntries || null;
   if (updates.status !== undefined) {
-    fields.push('status = ?');
-    values.push(updates.status);
+    set.status = updates.status;
     if (
       updates.status === 'completed' ||
       updates.status === 'failed' ||
       updates.status === 'cancelled'
     ) {
-      fields.push('completed_at = ?');
-      values.push(Date.now());
+      set.completedAt = Date.now();
     }
   }
-  if (updates.model !== undefined) {
-    fields.push('model = ?');
-    values.push(updates.model);
-  }
-  if (updates.cliSessionId !== undefined) {
-    fields.push('cli_session_id = ?');
-    values.push(updates.cliSessionId);
-  }
+  if (updates.model !== undefined) set.model = updates.model;
+  if (updates.cliSessionId !== undefined)
+    set.cliSessionId = updates.cliSessionId;
 
-  if (fields.length === 0) return;
-
-  values.push(cycleId);
-  db.prepare(
-    `UPDATE skill_analysis_cycles SET ${fields.join(', ')} WHERE id = ?`,
-  ).run(...values);
+  if (Object.keys(set).length === 0) return;
+  // Most of this comes from Claude's stream, which may carry NUL characters
+  // that Postgres text and jsonb reject.
+  await getDb()
+    .update(skillAnalysisCycles)
+    .set(stripNul(set))
+    .where(eq(skillAnalysisCycles.id, cycleId));
 }
 
-export function deleteAnalysisCycle(cycleId: string, sourceId?: string): void {
-  const db = getDatabase(sourceId);
-  db.prepare('DELETE FROM skill_analysis_cycles WHERE id = ?').run(cycleId);
+export async function deleteAnalysisCycle(cycleId: string): Promise<void> {
+  await getDb()
+    .delete(skillAnalysisCycles)
+    .where(eq(skillAnalysisCycles.id, cycleId));
 }
 
-export function getAnalysisCycle(
+export async function getAnalysisCycle(
   cycleId: string,
-  sourceId?: string,
-): SkillAnalysisCycle | null {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare('SELECT * FROM skill_analysis_cycles WHERE id = ?')
-    .get(cycleId) as Record<string, unknown> | undefined;
+): Promise<SkillAnalysisCycle | null> {
+  const [row] = await getDb()
+    .select()
+    .from(skillAnalysisCycles)
+    .where(eq(skillAnalysisCycles.id, cycleId));
   return row ? mapAnalysisCycleRow(row) : null;
 }
 
-export function listAnalysisCycles(
+/** A skill's cycles, newest first, after failing runs that went stale. */
+export async function listAnalysisCycles(
   skillId: string,
-  sourceId?: string,
-): SkillAnalysisCycle[] {
-  const db = getDatabase(sourceId);
+): Promise<SkillAnalysisCycle[]> {
+  const db = getDb();
 
   const STALE_THRESHOLD_MS = 10 * 60 * 1000;
-  const cutoff = Date.now() - STALE_THRESHOLD_MS;
-  db.prepare(
-    `
-    UPDATE skill_analysis_cycles
-    SET status = 'failed', completed_at = ?
-    WHERE skill_id = ? AND status IN ('analyzing', 'applying') AND created_at < ?
-  `,
-  ).run(Date.now(), skillId, cutoff);
+  const now = Date.now();
+  await db
+    .update(skillAnalysisCycles)
+    .set({ status: 'failed', completedAt: now })
+    .where(
+      and(
+        eq(skillAnalysisCycles.skillId, skillId),
+        inArray(skillAnalysisCycles.status, ['analyzing', 'applying']),
+        lt(skillAnalysisCycles.createdAt, now - STALE_THRESHOLD_MS),
+      ),
+    );
 
-  const rows = db
-    .prepare(
-      'SELECT * FROM skill_analysis_cycles WHERE skill_id = ? ORDER BY created_at DESC',
-    )
-    .all(skillId) as Array<Record<string, unknown>>;
+  const rows = await db
+    .select()
+    .from(skillAnalysisCycles)
+    .where(eq(skillAnalysisCycles.skillId, skillId))
+    .orderBy(desc(skillAnalysisCycles.createdAt));
   return rows.map(mapAnalysisCycleRow);
 }
