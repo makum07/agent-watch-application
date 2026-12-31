@@ -2,7 +2,11 @@
 // improvement prompt, relays Edit/Write approvals to the browser, records the
 // stream log and the files it changed. Moved from the improvements route.
 
-import { getDatabase } from '@/lib/db/database';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { conversations } from '@/lib/db/schema/sessions';
+import { getSessionFilePath } from '@/lib/services/session-ingester';
+import { getWslDistro } from '@/lib/sources';
 import { getWsServer } from '@/lib/websocket/ws-server';
 import { randomUUID } from 'crypto';
 import { execSync } from 'child_process';
@@ -31,55 +35,10 @@ import {
   unregisterJob,
   isJobCancelled,
 } from '@/lib/services/job-control';
-import { env } from '@/config/env';
-
-export interface DbFeedbackItem {
-  id: string;
-  session_id: string;
-  agent_id: string;
-  message_id: string | null;
-  artifact_id: string | null;
-  category: string;
-  text: string;
-  agent_name: string | null;
-  created_at: number;
-}
-
-export interface DbCycle {
-  id: string;
-  session_id: string;
-  cycle_number: number;
-  feedback_ids: string;
-  generated_prompt: string;
-  claude_response: string | null;
-  status: string;
-  created_at: number;
-  completed_at: number | null;
-  jsonl_snapshot_size: number | null;
-  file_changes: string | null;
-  stream_entries: string | null;
-  permission_mode: string | null;
-}
-
-export function mapCycle(row: DbCycle) {
-  return {
-    id: row.id,
-    sessionId: row.session_id,
-    cycleNumber: row.cycle_number,
-    feedbackIds: JSON.parse(row.feedback_ids ?? '[]'),
-    generatedPrompt: row.generated_prompt,
-    claudeResponse: row.claude_response,
-    status: row.status,
-    createdAt: new Date(row.created_at).toISOString(),
-    completedAt: row.completed_at
-      ? new Date(row.completed_at).toISOString()
-      : null,
-    snapshotSize: row.jsonl_snapshot_size ?? null,
-    fileChanges: row.file_changes ? JSON.parse(row.file_changes) : null,
-    streamEntries: row.stream_entries ? JSON.parse(row.stream_entries) : null,
-    permissionMode: row.permission_mode ?? 'approve',
-  };
-}
+import {
+  failImprovementCycle,
+  finishImprovementCycle,
+} from './improvement-cycles';
 
 // ── Git diff capture ──────────────────────────────────────────────────────────
 
@@ -205,22 +164,45 @@ export function captureFileChanges(
 // Claude Code was run from (the "cwd" field on its first line) — read that
 // directly rather than guessing the project's location from its Claude
 // Code slug, which breaks for any project outside the user's home directory.
-export function resolveProjectCwd(
-  db: ReturnType<typeof getDatabase>,
-  sessionId: string,
-): string {
-  try {
-    const conv = db
-      .prepare('SELECT file_path FROM conversations WHERE id = ?')
-      .get(sessionId) as { file_path: string } | undefined;
-    if (conv?.file_path && fs.existsSync(conv.file_path)) {
-      const cwd = readCwdFromJsonl(conv.file_path);
-      if (cwd) return cwd;
-    }
-  } catch {
-    /* fall back to server cwd */
+export async function resolveProjectCwd(sessionId: string): Promise<string> {
+  const filePath = await getSessionFilePath(sessionId);
+  if (filePath && fs.existsSync(filePath)) {
+    const cwd = readCwdFromJsonl(filePath);
+    if (cwd) return cwd;
   }
   return process.cwd();
+}
+
+type WslCtx = { distro: string; wslCwd: string };
+
+// A session indexed from a WSL source has to run `claude` inside that
+// distro, from the working directory its own transcript records.
+async function resolveWslContext(
+  sessionId: string,
+): Promise<WslCtx | undefined> {
+  const [conv] = await getDb()
+    .select({
+      sourceId: conversations.sourceId,
+      filePath: conversations.filePath,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, sessionId));
+  const distro = conv ? getWslDistro(conv.sourceId) : null;
+  if (!conv || !distro) return undefined;
+  // The cwd is optional: without it, claude starts in the home directory.
+  return { distro, wslCwd: readCwdFromJsonl(conv.filePath) ?? '~' };
+}
+
+// The runner works long after the request that started it has returned, so
+// there is no caller to report to: log a failed write rather than let it
+// become an unhandled rejection that stops the server.
+async function recordFailure(cycleId: string, error: string) {
+  await failImprovementCycle(cycleId, error).catch((writeErr) =>
+    console.error(
+      `Could not record the failure of improvement cycle ${cycleId}:`,
+      writeErr,
+    ),
+  );
 }
 
 export async function runClaudeResumeAsync(
@@ -234,57 +216,19 @@ export async function runClaudeResumeAsync(
 ) {
   const resolvedModel = sanitizeClaudeCliModel(model);
   const wss = getWsServer();
-  const db = getDatabase();
 
   const broadcast = createCycleBroadcaster({ sessionId, cycleId });
 
-  // Detect WSL sessions by scanning all configured sources.
-  // AGENTWATCH_SOURCES format: "Label:/path,Label2:/path2" — colon-split on first colon.
-  type WslCtx = { distro: string; wslCwd: string };
   let wslCtx: WslCtx | undefined;
-  let sessionDb = db;
-  const rawSources = env.AGENTWATCH_SOURCES ?? '';
-  if (rawSources) {
-    for (const entry of rawSources.split(',')) {
-      const ci = entry.indexOf(':');
-      if (ci < 0) continue;
-      const label = entry.slice(0, ci).trim();
-      const srcPath = entry.slice(ci + 1).trim();
-      const srcId = label
-        .toLowerCase()
-        .replace(/\s+/g, '-')
-        .replace(/[^a-z0-9-]/g, '');
-      const distroMatch = srcPath.match(/^\/\/wsl[^/]*\/([^/]+)/i);
-      if (!distroMatch) continue; // not a WSL source
-      // Step 1: check if this session exists in the WSL DB (separate try-catch)
-      let wslDistro: string | undefined;
-      let jsonlFilePath: string | undefined;
-      try {
-        const wslDb = getDatabase(srcId);
-        const row = wslDb
-          .prepare('SELECT file_path FROM conversations WHERE id = ?')
-          .get(sessionId) as { file_path: string } | undefined;
-        if (row?.file_path) {
-          sessionDb = wslDb;
-          wslDistro = distroMatch[1];
-          jsonlFilePath = row.file_path;
-        }
-      } catch {
-        /* DB not accessible */
-      }
-      if (!wslDistro) continue;
-
-      // Step 2: read cwd from JSONL — optional, fallback to home dir
-      let wslCwd = '~';
-      const cwdFromJsonl = readCwdFromJsonl(jsonlFilePath!);
-      if (cwdFromJsonl) wslCwd = cwdFromJsonl;
-      wslCtx = { distro: wslDistro, wslCwd };
-      break;
-    }
+  let projectCwd: string;
+  try {
+    wslCtx = await resolveWslContext(sessionId);
+    projectCwd = resolvedProjectCwd ?? (await resolveProjectCwd(sessionId));
+  } catch (err) {
+    await recordFailure(cycleId, String(err));
+    broadcast('improvement_failed', { error: String(err) });
+    return;
   }
-
-  const projectCwd =
-    resolvedProjectCwd ?? resolveProjectCwd(sessionDb, sessionId);
 
   // Snapshot the working tree before Claude runs so rewind can restore it.
   // Skip for WSL sessions (cmd.exe can't run git in WSL cwd) and when the
@@ -535,7 +479,6 @@ export async function runClaudeResumeAsync(
 
     const cancelled = isJobCancelled(cycleId);
     const fileChanges = captureFileChanges(projectCwd);
-    const now = Date.now();
     const fullResponse = responseChunks.join('');
 
     let status: string;
@@ -560,20 +503,12 @@ export async function runClaudeResumeAsync(
           : `Process exited with code ${exitCode}`;
     }
 
-    db.prepare(
-      `
-      UPDATE improvement_cycles
-      SET claude_response = ?, status = ?, completed_at = ?, file_changes = ?, stream_entries = ?
-      WHERE id = ?
-    `,
-    ).run(
+    await finishImprovementCycle(cycleId, {
       response,
       status,
-      now,
-      fileChanges.length ? JSON.stringify(fileChanges) : null,
-      log.entries.length ? JSON.stringify(log.entries) : null,
-      cycleId,
-    );
+      fileChanges,
+      streamEntries: log.entries,
+    });
 
     if (cancelled) {
       broadcast('improvement_failed', {
@@ -585,11 +520,7 @@ export async function runClaudeResumeAsync(
     }
   } catch (err) {
     const errMsg = String(err);
-    db.prepare(
-      `
-      UPDATE improvement_cycles SET claude_response = ?, status = 'failed', completed_at = ? WHERE id = ?
-    `,
-    ).run(errMsg, Date.now(), cycleId);
+    await recordFailure(cycleId, errMsg);
     broadcast('improvement_failed', { error: errMsg });
   } finally {
     unregisterJob(cycleId);

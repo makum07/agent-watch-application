@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getDatabase } from '@/lib/db/database';
-import { insertSession, resetSessions } from '@/testing/session-fixtures';
+import { getDb } from '@/lib/db/client';
+import { feedbackItems } from '@/lib/db/schema/feedback';
 import {
   createFeedbackItem,
   deleteFeedbackItem,
@@ -9,10 +9,7 @@ import {
 } from './feedback-items';
 
 beforeEach(async () => {
-  getDatabase().prepare('DELETE FROM feedback_items').run();
-  await resetSessions();
-  await insertSession('s1');
-  await insertSession('s2');
+  await getDb().delete(feedbackItems);
 });
 
 const note = {
@@ -23,45 +20,66 @@ const note = {
 
 describe('feedback items', () => {
   it('creates items with trimmed text and lists them oldest first', async () => {
-    const first = createFeedbackItem(getDatabase(), 's1', note);
+    const first = await createFeedbackItem('s1', note);
     await new Promise((r) => setTimeout(r, 2));
-    const second = createFeedbackItem(getDatabase(), 's1', {
-      ...note,
-      text: 'Second',
-    });
-    createFeedbackItem(getDatabase(), 's2', note);
+    const second = await createFeedbackItem('s1', { ...note, text: 'Second' });
+    await createFeedbackItem('s2', note);
 
-    expect(first).toMatchObject({
+    expect(first).toEqual({
+      id: expect.any(String),
       sessionId: 's1',
       agentId: 'a1',
+      messageId: null,
+      artifactId: null,
+      category: 'missing_context',
       text: 'Read the spec first',
       agentName: null,
+      createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT.*Z$/),
     });
-    expect(listFeedbackItems(getDatabase(), 's1').map((i) => i.id)).toEqual([
+    expect((await listFeedbackItems('s1')).map((i) => i.id)).toEqual([
       first.id,
       second.id,
     ]);
   });
 
-  it('updates text and category, but not through another session', () => {
-    const item = createFeedbackItem(getDatabase(), 's1', note);
+  it('strips NUL characters, which Postgres rejects', async () => {
+    const item = await createFeedbackItem('s1', {
+      ...note,
+      text: 'copied\u0000 from a finding',
+    });
+    expect(item.text).toBe('copied from a finding');
 
-    expect(
-      updateFeedbackItem(getDatabase(), 's1', item.id, { category: 'other' }),
-    ).toMatchObject({ category: 'other', text: 'Read the spec first' });
-    expect(
-      updateFeedbackItem(getDatabase(), 's2', item.id, { text: 'hijack' }),
-    ).toBeNull();
-    expect(listFeedbackItems(getDatabase(), 's1')[0].text).toBe(
-      'Read the spec first',
-    );
+    const updated = await updateFeedbackItem('s1', item.id, {
+      text: 'again\u0000',
+    });
+    expect(updated?.text).toBe('again');
   });
 
-  it('deletes only within the session', () => {
-    const item = createFeedbackItem(getDatabase(), 's1', note);
-    deleteFeedbackItem(getDatabase(), 's2', item.id);
-    expect(listFeedbackItems(getDatabase(), 's1')).toHaveLength(1);
-    deleteFeedbackItem(getDatabase(), 's1', item.id);
-    expect(listFeedbackItems(getDatabase(), 's1')).toEqual([]);
+  it('updates text and category, but not through another session', async () => {
+    const item = await createFeedbackItem('s1', note);
+
+    expect(
+      await updateFeedbackItem('s1', item.id, { category: 'other' }),
+    ).toMatchObject({ category: 'other', text: 'Read the spec first' });
+    expect(
+      await updateFeedbackItem('s2', item.id, { text: 'hijack' }),
+    ).toBeNull();
+    expect((await listFeedbackItems('s1'))[0].text).toBe('Read the spec first');
+  });
+
+  it('returns the item unchanged when there is nothing to update', async () => {
+    const item = await createFeedbackItem('s1', note);
+    expect(await updateFeedbackItem('s1', item.id, { text: '  ' })).toEqual(
+      item,
+    );
+    expect(await updateFeedbackItem('s1', 'missing', {})).toBeNull();
+  });
+
+  it('deletes only within the session', async () => {
+    const item = await createFeedbackItem('s1', note);
+    await deleteFeedbackItem('s2', item.id);
+    expect(await listFeedbackItems('s1')).toHaveLength(1);
+    await deleteFeedbackItem('s1', item.id);
+    expect(await listFeedbackItems('s1')).toEqual([]);
   });
 });

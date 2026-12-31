@@ -1,11 +1,9 @@
-export interface FeedbackItem {
-  id: string;
-  session_id: string;
-  agent_id: string;
-  category: string;
-  text: string;
-  agent_name: string | null;
-}
+import type { FeedbackItem as StoredFeedbackItem } from '@/types/feedback';
+
+type FeedbackItem = Pick<
+  StoredFeedbackItem,
+  'agentId' | 'category' | 'text' | 'agentName'
+>;
 
 function formatCategory(c: string): string {
   return c
@@ -20,8 +18,8 @@ export function generateImprovementPrompt(
 ): string {
   const byAgent = new Map<string, FeedbackItem[]>();
   for (const item of items) {
-    if (!byAgent.has(item.agent_id)) byAgent.set(item.agent_id, []);
-    byAgent.get(item.agent_id)!.push(item);
+    if (!byAgent.has(item.agentId)) byAgent.set(item.agentId, []);
+    byAgent.get(item.agentId)!.push(item);
   }
 
   const byCategory = new Map<string, FeedbackItem[]>();
@@ -51,7 +49,7 @@ export function generateImprovementPrompt(
   for (const [cat, catItems] of sortedCategories) {
     lines.push(`### ${formatCategory(cat)} (${catItems.length})\n`);
     for (const item of catItems) {
-      const agentLabel = item.agent_name || item.agent_id.slice(0, 12);
+      const agentLabel = item.agentName || item.agentId.slice(0, 12);
       lines.push(`- ${item.text} *(${agentLabel})*`);
     }
     lines.push('');
@@ -62,7 +60,7 @@ export function generateImprovementPrompt(
       .map(([cat, catItems]) => {
         const agentNames = [
           ...new Set(
-            catItems.map((i) => i.agent_name || i.agent_id.slice(0, 12)),
+            catItems.map((i) => i.agentName || i.agentId.slice(0, 12)),
           ),
         ];
         return `${formatCategory(cat)} (${catItems.length} occurrences across ${agentNames.join(', ')})`;

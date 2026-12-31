@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
-import { resolveSessionSource } from '@/lib/api/resolve-source';
 import { cancelJob } from '@/lib/services/job-control';
 import { getAnalysisCycleStatus } from '@/features/execution-analysis/server/analysis-cycles';
 
@@ -12,8 +10,6 @@ export async function PATCH(
 ) {
   try {
     const { id: sessionId, cycleId } = await params;
-    const sourceId = await resolveSessionSource(req, sessionId);
-    const db = getDatabase(sourceId);
 
     let action: string | undefined;
     try {
@@ -30,7 +26,7 @@ export async function PATCH(
       );
     }
 
-    const status = getAnalysisCycleStatus(db, sessionId, cycleId);
+    const status = await getAnalysisCycleStatus(sessionId, cycleId);
     if (!status)
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 

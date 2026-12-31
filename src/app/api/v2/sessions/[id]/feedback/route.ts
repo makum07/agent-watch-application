@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
-import { resolveSessionSource } from '@/lib/api/resolve-source';
 import {
   createFeedbackItem,
   deleteFeedbackItem,
@@ -9,15 +7,12 @@ import {
 } from '@/features/feedback/server/feedback-items';
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id: sessionId } = await params;
-    const sourceId = await resolveSessionSource(req, sessionId);
-    return NextResponse.json({
-      items: listFeedbackItems(getDatabase(sourceId), sessionId),
-    });
+    return NextResponse.json({ items: await listFeedbackItems(sessionId) });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
@@ -38,8 +33,7 @@ export async function POST(
       );
     }
 
-    const sourceId = await resolveSessionSource(req, sessionId);
-    const item = createFeedbackItem(getDatabase(sourceId), sessionId, body);
+    const item = await createFeedbackItem(sessionId, body);
     return NextResponse.json(item, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
@@ -66,13 +60,7 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    const sourceId = await resolveSessionSource(req, sessionId);
-    const item = updateFeedbackItem(
-      getDatabase(sourceId),
-      sessionId,
-      itemId,
-      body,
-    );
+    const item = await updateFeedbackItem(sessionId, itemId, body);
     if (!item)
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json(item);
@@ -94,8 +82,7 @@ export async function DELETE(
         { status: 400 },
       );
     }
-    const sourceId = await resolveSessionSource(req, sessionId);
-    deleteFeedbackItem(getDatabase(sourceId), sessionId, itemId);
+    await deleteFeedbackItem(sessionId, itemId);
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
 import { ingestSession } from '@/lib/services/session-ingester';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 import { getWsServer } from '@/lib/websocket/ws-server';
@@ -21,7 +20,6 @@ export async function GET(
   try {
     const { id: sessionId } = await params;
     const sourceId = await resolveSessionSource(req, sessionId);
-    const db = getDatabase(sourceId);
 
     const preview = req.nextUrl.searchParams.get('preview');
     if (preview === '1') {
@@ -32,17 +30,14 @@ export async function GET(
           { status: 404 },
         );
 
-      const promptData = await buildPromptData(
-        sessionId,
-        session,
-        db,
-        sourceId,
-      );
+      const promptData = await buildPromptData(sessionId, session, sourceId);
       const prompt = generateExecutionAnalysisPrompt(promptData);
       return NextResponse.json({ prompt });
     }
 
-    return NextResponse.json({ cycles: listAnalysisCycles(db, sessionId) });
+    return NextResponse.json({
+      cycles: await listAnalysisCycles(sessionId),
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
@@ -55,7 +50,6 @@ export async function POST(
   try {
     const { id: sessionId } = await params;
     const sourceId = await resolveSessionSource(req, sessionId);
-    const db = getDatabase(sourceId);
 
     const session = await ingestSession(sessionId, sourceId);
     if (!session) {
@@ -82,11 +76,11 @@ export async function POST(
       /* no body is fine */
     }
 
-    const promptData = await buildPromptData(sessionId, session, db, sourceId);
+    const promptData = await buildPromptData(sessionId, session, sourceId);
     const prompt =
       customPrompt?.trim() || generateExecutionAnalysisPrompt(promptData);
 
-    const cycle = createAnalysisCycle(db, sessionId, prompt);
+    const cycle = await createAnalysisCycle(sessionId, prompt);
 
     setImmediate(() => {
       runExecutionAnalysis(
@@ -114,13 +108,11 @@ export async function DELETE(
 ) {
   try {
     const { id: sessionId } = await params;
-    const sourceId = await resolveSessionSource(req, sessionId);
-    const db = getDatabase(sourceId);
     const cycleId = req.nextUrl.searchParams.get('cycleId');
     if (!cycleId)
       return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
 
-    if (!deleteAnalysisCycle(db, sessionId, cycleId))
+    if (!(await deleteAnalysisCycle(sessionId, cycleId)))
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {

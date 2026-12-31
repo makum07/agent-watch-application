@@ -1,21 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
 import { getWsServer } from '@/lib/websocket/ws-server';
-import { randomUUID } from 'crypto';
 import { execSync } from 'child_process';
 import fs from 'fs';
 import { generateImprovementPrompt } from '@/features/feedback/server/improvement-prompt';
 import { findExternalSkillDirsFromSession } from '@/lib/services/external-dirs';
 import { cancelJob } from '@/lib/services/job-control';
+import { getSessionFilePath } from '@/lib/services/session-ingester';
+import { listFeedbackItems } from '@/features/feedback/server/feedback-items';
 import {
-  mapCycle,
+  countCyclesToRewind,
+  deleteImprovementCycle,
+  deleteRewoundCycles,
+  getImprovementCycle,
+  hasApplyingCycle,
+  listImprovementCycles,
+  markCyclesRewound,
+  startImprovementCycle,
+} from '@/features/feedback/server/improvement-cycles';
+import {
   resolveProjectCwd,
   runClaudeResumeAsync,
 } from '@/features/feedback/server/improvement-runner';
-import type {
-  DbFeedbackItem,
-  DbCycle,
-} from '@/features/feedback/server/improvement-runner';
+
+const CYCLE_RUNNING_ERROR =
+  'An improvement cycle is already running for this session. Wait for it to finish before starting another.';
 
 export async function GET(
   _req: NextRequest,
@@ -23,13 +31,9 @@ export async function GET(
 ) {
   try {
     const { id: sessionId } = await params;
-    const db = getDatabase();
-    const cycles = db
-      .prepare(
-        `SELECT * FROM improvement_cycles WHERE session_id = ? ORDER BY created_at DESC`,
-      )
-      .all(sessionId) as DbCycle[];
-    return NextResponse.json({ cycles: cycles.map(mapCycle) });
+    return NextResponse.json({
+      cycles: await listImprovementCycles(sessionId),
+    });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
@@ -41,13 +45,8 @@ export async function POST(
 ) {
   try {
     const { id: sessionId } = await params;
-    const db = getDatabase();
 
-    const items = db
-      .prepare(
-        `SELECT * FROM feedback_items WHERE session_id = ? ORDER BY created_at ASC`,
-      )
-      .all(sessionId) as DbFeedbackItem[];
+    const items = await listFeedbackItems(sessionId);
 
     if (items.length === 0) {
       return NextResponse.json(
@@ -75,43 +74,21 @@ export async function POST(
     // one is still applying — the pre-run `git stash` snapshots the whole
     // working tree, so an overlapping cycle would stash away (and appear to
     // silently discard) the first cycle's not-yet-committed edits.
-    const activeCycle = db
-      .prepare(
-        `SELECT id FROM improvement_cycles WHERE session_id = ? AND status = 'applying'`,
-      )
-      .get(sessionId) as { id: string } | undefined;
-    if (activeCycle) {
-      return NextResponse.json(
-        {
-          error:
-            'An improvement cycle is already running for this session. Wait for it to finish before starting another.',
-        },
-        { status: 409 },
-      );
+    if (await hasApplyingCycle(sessionId)) {
+      return NextResponse.json({ error: CYCLE_RUNNING_ERROR }, { status: 409 });
     }
 
     const rewindCycleId = req.nextUrl.searchParams.get('rewind');
     if (rewindCycleId) {
-      const targetCycle = db
-        .prepare(
-          `SELECT * FROM improvement_cycles WHERE id = ? AND session_id = ?`,
-        )
-        .get(rewindCycleId, sessionId) as DbCycle | undefined;
+      const targetCycle = await getImprovementCycle(sessionId, rewindCycleId);
 
       if (!targetCycle)
         return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
-      // Count non-rewound cycles from the target cycle onward (inclusive).
-      // Each improvement cycle adds exactly one conversation turn, so this is
-      // also how many times we need to call /rewind.
-      const { n: cyclesToRewind } = db
-        .prepare(
-          `
-        SELECT COUNT(*) as n FROM improvement_cycles
-        WHERE session_id = ? AND cycle_number >= ? AND status != 'rewound'
-      `,
-        )
-        .get(sessionId, targetCycle.cycle_number) as { n: number };
+      const cyclesToRewind = await countCyclesToRewind(
+        sessionId,
+        targetCycle.cycleNumber,
+      );
 
       if (cyclesToRewind === 0) {
         return NextResponse.json(
@@ -121,7 +98,7 @@ export async function POST(
       }
 
       // Resolve the project working directory (same logic as apply)
-      const projectCwd = resolveProjectCwd(db, sessionId);
+      const projectCwd = await resolveProjectCwd(sessionId);
 
       // Delegate to Claude Code's built-in /rewind for each cycle.
       // Each improvement cycle adds exactly one conversation turn, so one
@@ -166,12 +143,7 @@ export async function POST(
       }
 
       // Mark this cycle and all later ones as rewound
-      db.prepare(
-        `
-        UPDATE improvement_cycles SET status = 'rewound'
-        WHERE session_id = ? AND cycle_number >= ?
-      `,
-      ).run(sessionId, targetCycle.cycle_number);
+      await markCyclesRewound(sessionId, targetCycle.cycleNumber);
 
       return NextResponse.json({ ok: true, rewoundCycles: cyclesToRewind });
     }
@@ -189,18 +161,8 @@ export async function POST(
     }
     const skipPermissions = body.skipPermissions === true;
 
-    const row = db
-      .prepare(
-        `SELECT MAX(cycle_number) as n FROM improvement_cycles WHERE session_id = ?`,
-      )
-      .get(sessionId) as { n: number | null };
-    const cycleNumber = (row?.n ?? 0) + 1;
-
-    // Query the JSONL path once — used for snapshot size, projectCwd, and external skill detection
-    const conv = db
-      .prepare('SELECT file_path FROM conversations WHERE id = ?')
-      .get(sessionId) as { file_path: string } | undefined;
-    const jsonlPath = conv?.file_path ?? null;
+    // Query the JSONL path once — used for snapshot size and external skill detection
+    const jsonlPath = await getSessionFilePath(sessionId);
 
     let snapshotSize = 0;
     try {
@@ -211,49 +173,42 @@ export async function POST(
       /* non-fatal */
     }
 
-    const projectCwd = resolveProjectCwd(db, sessionId);
+    const projectCwd = await resolveProjectCwd(sessionId);
     const externalSkillDirs = jsonlPath
       ? findExternalSkillDirsFromSession(jsonlPath, projectCwd)
       : [];
     const prompt =
       body.customPrompt?.trim() || generateImprovementPrompt(sessionId, items);
-    const cycleId = randomUUID();
-    const now = Date.now();
 
-    db.prepare(
-      `
-      INSERT INTO improvement_cycles
-        (id, session_id, cycle_number, feedback_ids, generated_prompt, status, jsonl_snapshot_size, permission_mode, created_at)
-      VALUES (?, ?, ?, ?, ?, 'applying', ?, ?, ?)
-    `,
-    ).run(
-      cycleId,
-      sessionId,
-      cycleNumber,
-      JSON.stringify(items.map((i) => i.id)),
+    const cycle = await startImprovementCycle(sessionId, {
+      feedbackIds: items.map((i) => i.id),
       prompt,
-      snapshotSize || null,
-      skipPermissions ? 'skip' : 'approve',
-      now,
-    );
+      snapshotSize: snapshotSize || null,
+      permissionMode: skipPermissions ? 'skip' : 'approve',
+    });
+    // Another request started a cycle while this one was preparing.
+    if (!cycle) {
+      return NextResponse.json({ error: CYCLE_RUNNING_ERROR }, { status: 409 });
+    }
 
-    // Fire-and-forget — client polls GET or listens via WebSocket
-    setImmediate(() =>
+    // Fire-and-forget — client polls GET or listens via WebSocket. The runner
+    // records its own failures; this catch only keeps an unexpected error
+    // from becoming an unhandled rejection.
+    setImmediate(() => {
       runClaudeResumeAsync(
-        cycleId,
+        cycle.id,
         sessionId,
         prompt,
         projectCwd,
         externalSkillDirs,
         skipPermissions,
         body.model,
-      ),
-    );
+      ).catch((err) => {
+        console.error('Improvement cycle failed:', err);
+      });
+    });
 
-    const cycle = db
-      .prepare(`SELECT * FROM improvement_cycles WHERE id = ?`)
-      .get(cycleId) as DbCycle;
-    return NextResponse.json(mapCycle(cycle), { status: 201 });
+    return NextResponse.json(cycle, { status: 201 });
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });
   }
@@ -265,7 +220,6 @@ export async function PATCH(
 ) {
   try {
     const { id: sessionId } = await params;
-    const db = getDatabase();
 
     let body: { cycleId?: string; action?: string } = {};
     try {
@@ -281,11 +235,7 @@ export async function PATCH(
       );
     }
 
-    const cycle = db
-      .prepare(
-        `SELECT status FROM improvement_cycles WHERE id = ? AND session_id = ?`,
-      )
-      .get(body.cycleId, sessionId) as { status: string } | undefined;
+    const cycle = await getImprovementCycle(sessionId, body.cycleId);
     if (!cycle)
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
@@ -319,12 +269,9 @@ export async function DELETE(
 ) {
   try {
     const { id: sessionId } = await params;
-    const db = getDatabase();
 
     if (req.nextUrl.searchParams.get('clearRewound') === 'true') {
-      db.prepare(
-        `DELETE FROM improvement_cycles WHERE session_id = ? AND status = 'rewound'`,
-      ).run(sessionId);
+      await deleteRewoundCycles(sessionId);
       return NextResponse.json({ ok: true });
     }
 
@@ -332,10 +279,7 @@ export async function DELETE(
     if (!cycleId)
       return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
 
-    const result = db
-      .prepare(`DELETE FROM improvement_cycles WHERE id = ? AND session_id = ?`)
-      .run(cycleId, sessionId);
-    if (result.changes === 0)
+    if (!(await deleteImprovementCycle(sessionId, cycleId)))
       return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
 
     return NextResponse.json({ ok: true });

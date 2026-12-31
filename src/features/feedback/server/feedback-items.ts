@@ -1,43 +1,35 @@
 import { randomUUID } from 'crypto';
-import type Database from 'better-sqlite3';
+import { and, asc, eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { feedbackItems } from '@/lib/db/schema/feedback';
+import { stripNul } from '@/lib/db/write-helpers';
 import type { FeedbackCategory, FeedbackItem } from '@/types/feedback';
 
-interface DbFeedbackItem {
-  id: string;
-  session_id: string;
-  agent_id: string;
-  message_id: string | null;
-  artifact_id: string | null;
-  category: string;
-  text: string;
-  agent_name: string | null;
-  created_at: number;
-}
+type FeedbackRow = typeof feedbackItems.$inferSelect;
 
-function mapItem(row: DbFeedbackItem): FeedbackItem {
+function mapItem(row: FeedbackRow): FeedbackItem {
   return {
     id: row.id,
-    sessionId: row.session_id,
-    agentId: row.agent_id,
-    messageId: row.message_id,
-    artifactId: row.artifact_id,
+    sessionId: row.sessionId,
+    agentId: row.agentId,
+    messageId: row.messageId,
+    artifactId: row.artifactId,
     category: row.category as FeedbackCategory,
     text: row.text,
-    agentName: row.agent_name,
-    createdAt: new Date(row.created_at).toISOString(),
+    agentName: row.agentName,
+    createdAt: new Date(row.createdAt).toISOString(),
   };
 }
 
 /** A session's feedback items, oldest first. */
-export function listFeedbackItems(
-  db: Database.Database,
+export async function listFeedbackItems(
   sessionId: string,
-): FeedbackItem[] {
-  const rows = db
-    .prepare(
-      `SELECT * FROM feedback_items WHERE session_id = ? ORDER BY created_at ASC`,
-    )
-    .all(sessionId) as DbFeedbackItem[];
+): Promise<FeedbackItem[]> {
+  const rows = await getDb()
+    .select()
+    .from(feedbackItems)
+    .where(eq(feedbackItems.sessionId, sessionId))
+    .orderBy(asc(feedbackItems.createdAt));
   return rows.map(mapItem);
 }
 
@@ -50,69 +42,59 @@ export type NewFeedbackItem = {
   artifactId?: string | null;
 };
 
-export function createFeedbackItem(
-  db: Database.Database,
+export async function createFeedbackItem(
   sessionId: string,
   input: NewFeedbackItem,
-): FeedbackItem {
-  const id = randomUUID();
-  db.prepare(
-    `
-      INSERT INTO feedback_items (id, session_id, agent_id, message_id, artifact_id, category, text, agent_name, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-  ).run(
-    id,
-    sessionId,
-    input.agentId,
-    input.messageId ?? null,
-    input.artifactId ?? null,
-    input.category,
-    input.text.trim(),
-    input.agentName ?? null,
-    Date.now(),
-  );
-  const row = db
-    .prepare(`SELECT * FROM feedback_items WHERE id = ?`)
-    .get(id) as DbFeedbackItem;
+): Promise<FeedbackItem> {
+  // Feedback text is often copied from an analysis finding, which is
+  // Claude's output and may carry NUL characters Postgres rejects.
+  const [row] = await getDb()
+    .insert(feedbackItems)
+    .values(
+      stripNul({
+        id: randomUUID(),
+        sessionId,
+        agentId: input.agentId,
+        messageId: input.messageId ?? null,
+        artifactId: input.artifactId ?? null,
+        category: input.category,
+        text: input.text.trim(),
+        agentName: input.agentName ?? null,
+        createdAt: Date.now(),
+      }),
+    )
+    .returning();
   return mapItem(row);
 }
 
 /** Updates the given fields; returns null when the session has no item with this id. */
-export function updateFeedbackItem(
-  db: Database.Database,
+export async function updateFeedbackItem(
   sessionId: string,
   itemId: string,
   updates: { text?: string; category?: string },
-): FeedbackItem | null {
-  const fields: string[] = [];
-  const values: unknown[] = [];
-  if (updates.text?.trim()) {
-    fields.push('text = ?');
-    values.push(updates.text.trim());
-  }
-  if (updates.category) {
-    fields.push('category = ?');
-    values.push(updates.category);
-  }
-  if (fields.length > 0) {
-    db.prepare(
-      `UPDATE feedback_items SET ${fields.join(', ')} WHERE id = ? AND session_id = ?`,
-    ).run(...values, itemId, sessionId);
-  }
-  const row = db
-    .prepare(`SELECT * FROM feedback_items WHERE id = ? AND session_id = ?`)
-    .get(itemId, sessionId) as DbFeedbackItem | undefined;
+): Promise<FeedbackItem | null> {
+  const set: { text?: string; category?: string } = {};
+  if (updates.text?.trim()) set.text = stripNul(updates.text.trim());
+  if (updates.category) set.category = updates.category;
+
+  const where = and(
+    eq(feedbackItems.id, itemId),
+    eq(feedbackItems.sessionId, sessionId),
+  );
+  const [row] =
+    Object.keys(set).length > 0
+      ? await getDb().update(feedbackItems).set(set).where(where).returning()
+      : await getDb().select().from(feedbackItems).where(where);
   return row ? mapItem(row) : null;
 }
 
-export function deleteFeedbackItem(
-  db: Database.Database,
+export async function deleteFeedbackItem(
   sessionId: string,
   itemId: string,
-) {
-  db.prepare(`DELETE FROM feedback_items WHERE id = ? AND session_id = ?`).run(
-    itemId,
-    sessionId,
-  );
+): Promise<void> {
+  await getDb()
+    .delete(feedbackItems)
+    .where(
+      and(eq(feedbackItems.id, itemId), eq(feedbackItems.sessionId, sessionId)),
+    );
 }
