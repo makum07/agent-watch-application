@@ -193,7 +193,21 @@ cd agent-watch-application
 
 **Prerequisites:** Node.js 22+, npm and Docker Desktop.
 
-**Step 1 — Install and start**
+**Step 1 — Settings**
+
+Copy the example settings file:
+
+```bash
+cp .env.local.example .env.local
+```
+
+Then open `.env.local` and uncomment the database's address:
+
+```env
+DATABASE_URL=postgres://agentwatch:agentwatch@localhost:5433/agentwatch
+```
+
+**Step 2 — Install and start**
 
 ```bash
 npm install
@@ -202,27 +216,13 @@ npm run db:migrate   # create its tables
 npm run dev:server
 ```
 
-Before the first start, add the database's address to `.env.local`:
-
-```env
-DATABASE_URL=postgres://agentwatch:agentwatch@localhost:5433/agentwatch
-```
-
-See [docs/database.md](docs/database.md) for how the database works.
-
-(`npm run aw` is a shorter alias for the same command.)
+(`npm run aw` is a shorter alias for `npm run dev:server`.) See [docs/database.md](docs/database.md) for how the database works.
 
 By default AgentWatch auto-detects your Claude data at `~/.claude` (macOS/Linux) or `%USERPROFILE%\.claude` (Windows) — no configuration needed for a standard install.
 
-**Step 2 — (Optional) Point to a non-standard Claude data path**
+**Step 3 — (Optional) Point to a non-standard Claude data path**
 
-If your `.claude` folder lives somewhere else, copy the example file:
-
-```bash
-cp .env.local.example .env.local
-```
-
-Then edit `.env.local` and set `CLAUDE_HOME`:
+If your `.claude` folder lives somewhere else, set `CLAUDE_HOME` in `.env.local`:
 
 ```env
 # macOS / Linux
