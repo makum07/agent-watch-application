@@ -59,7 +59,7 @@ export async function runSkillAnalysis(
   try {
     broadcast('skill_analysis_started', {});
 
-    const detail = getSkillDetail(skillId, sourceId);
+    const detail = await getSkillDetail(skillId, sourceId);
     if (!detail) {
       updateAnalysisCycle(cycleId, { status: 'failed' }, sourceId);
       broadcast('skill_analysis_failed', { error: 'Skill not found' });
@@ -284,7 +284,7 @@ export async function applySkillFix(
   const wss = getWsServer();
   const broadcast = createCycleBroadcaster({ skillId, cycleId });
 
-  const detail = getSkillDetail(skillId, sourceId);
+  const detail = await getSkillDetail(skillId, sourceId);
   const skillCwd = detail
     ? resolveSkillProjectCwd(detail.skill.project, sourceId)
     : null;
@@ -378,12 +378,12 @@ export async function triggerAutoAnalysis(
 ): Promise<void> {
   if (!checkSelfHealingThreshold(skillId, sourceId)) return;
 
-  const detail = getSkillDetail(skillId, sourceId);
+  const detail = await getSkillDetail(skillId, sourceId);
   if (!detail) return;
 
   const cycleNumber = getNextCycleNumber(skillId, sourceId);
   const prompt =
-    generatePromptPreview(skillId, sourceId) ??
+    (await generatePromptPreview(skillId, sourceId)) ??
     generateAnalysisPrompt(detail.skill, detail);
 
   const sessionIds = [

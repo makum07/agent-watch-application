@@ -5,7 +5,8 @@ AgentWatch is moving from one SQLite file per data source to one Postgres databa
 | Area | Database |
 |---|---|
 | Preferences and threshold alerts | Postgres |
-| Everything else (sessions, feedback, cycles, skills, workspace layouts) | SQLite, for now |
+| Sessions: the index of agents, artifacts and timelines, session history, search and workspace layouts; the skill executions found while indexing | Postgres |
+| Everything else (feedback, cycles, the skill registry and skill analysis) | SQLite, for now |
 
 The app needs Postgres to start: run the steps below once before `npm run dev:server`.
 

@@ -10,13 +10,13 @@ export async function GET(
   try {
     const { id } = await params;
     const sourceId = await resolveSessionSource(req, id);
-    const session = ingestSession(id, sourceId);
+    const session = await ingestSession(id, sourceId);
 
     if (!session) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    const facts = computeExecutionFacts(session);
+    const facts = await computeExecutionFacts(session);
     return NextResponse.json(facts);
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

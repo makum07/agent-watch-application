@@ -18,7 +18,7 @@ export async function GET(
     const { id } = await params;
     const format = req.nextUrl.searchParams.get('format') || 'json';
     const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
-    const session = ingestSession(id, sourceId);
+    const session = await ingestSession(id, sourceId);
 
     if (!session) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
@@ -26,7 +26,7 @@ export async function GET(
 
     const alerts = analyzeSession(session);
     const criticalPath = findCriticalPath(session);
-    const facts = computeExecutionFacts(session);
+    const facts = await computeExecutionFacts(session);
 
     if (format === 'markdown') {
       const md = generateMarkdown(session, alerts, criticalPath);

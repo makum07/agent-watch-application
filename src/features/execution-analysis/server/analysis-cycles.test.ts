@@ -8,11 +8,11 @@ import {
   listAnalysisCycles,
 } from './analysis-cycles';
 
-beforeEach(() => {
+beforeEach(async () => {
   getDatabase().prepare('DELETE FROM execution_analysis_cycles').run();
-  resetSessions();
-  insertSession('s1');
-  insertSession('s2');
+  await resetSessions();
+  await insertSession('s1');
+  await insertSession('s2');
 });
 
 describe('analysis cycles', () => {

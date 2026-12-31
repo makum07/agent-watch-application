@@ -1,8 +1,11 @@
-import type Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import { parseJsonlFile, resolveToolCalls } from '@/lib/parser/jsonl-parser';
 import type { ToolTimelineEntry } from '@/types/analytics';
+import {
+  getAgentFileInfo,
+  getSessionFilePath,
+} from '@/lib/services/session-ingester';
 
 export function summarizeInput(input: Record<string, unknown>): string {
   if (input.file_path) return `file_path: ${String(input.file_path)}`;
@@ -30,35 +33,26 @@ export type ToolTimelineResult =
   | { found: false; error: 'Agent not found' | 'Session not found' };
 
 /** Every tool call one agent made, in order, with short input and result previews. */
-export function buildToolTimeline(
-  db: Database.Database,
+export async function buildToolTimeline(
   sessionId: string,
   agentId: string,
-): ToolTimelineResult {
-  const agent = db
-    .prepare(
-      'SELECT conversation_id, session_id, jsonl_path FROM agents WHERE id = ?',
-    )
-    .get(agentId) as
-    | { conversation_id: string; session_id: string; jsonl_path?: string }
-    | undefined;
+): Promise<ToolTimelineResult> {
+  const agent = await getAgentFileInfo(agentId);
 
-  if (!agent || agent.session_id !== sessionId) {
+  if (!agent || agent.sessionId !== sessionId) {
     return { found: false, error: 'Agent not found' };
   }
 
   let convPath: string;
-  if (agent.jsonl_path && fs.existsSync(agent.jsonl_path)) {
-    convPath = agent.jsonl_path;
+  if (agent.jsonlPath && fs.existsSync(agent.jsonlPath)) {
+    convPath = agent.jsonlPath;
   } else {
-    const conv = db
-      .prepare('SELECT file_path FROM conversations WHERE id = ?')
-      .get(sessionId) as { file_path: string } | undefined;
-    if (!conv) {
+    const filePath = await getSessionFilePath(sessionId);
+    if (!filePath) {
       return { found: false, error: 'Session not found' };
     }
-    const projectDir = path.dirname(conv.file_path);
-    convPath = path.join(projectDir, `${agent.conversation_id}.jsonl`);
+    const projectDir = path.dirname(filePath);
+    convPath = path.join(projectDir, `${agent.conversationId}.jsonl`);
   }
 
   if (!fs.existsSync(convPath)) {

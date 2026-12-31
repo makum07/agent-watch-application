@@ -156,8 +156,8 @@ export async function GET(req: NextRequest) {
     }
 
     const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
-    const sessionA = ingestSession(idA, sourceId);
-    const sessionB = ingestSession(idB, sourceId);
+    const sessionA = await ingestSession(idA, sourceId);
+    const sessionB = await ingestSession(idB, sourceId);
 
     if (!sessionA)
       return NextResponse.json(

@@ -9,7 +9,7 @@ export async function GET(
   try {
     const { id } = await params;
     const sourceId = await resolveSessionSource(req, id);
-    const session = ingestSession(id, sourceId);
+    const session = await ingestSession(id, sourceId);
 
     if (!session) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });

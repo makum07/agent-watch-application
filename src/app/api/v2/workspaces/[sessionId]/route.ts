@@ -3,16 +3,14 @@ import {
   listNamedSnapshots,
   saveSnapshot,
 } from '@/features/workspace/server/workspace-snapshots';
-import { resolveSessionSource } from '@/lib/api/resolve-source';
 import type { WorkspaceSnapshot } from '@/types/workspace';
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> },
 ) {
   const { sessionId } = await params;
-  const sourceId = await resolveSessionSource(req, sessionId);
-  const snapshots = listNamedSnapshots(sessionId, sourceId);
+  const snapshots = await listNamedSnapshots(sessionId);
   return NextResponse.json({ snapshots });
 }
 
@@ -22,10 +20,9 @@ export async function POST(
 ) {
   try {
     const { sessionId } = await params;
-    const sourceId = await resolveSessionSource(req, sessionId);
     const snapshot: WorkspaceSnapshot = await req.json();
     snapshot.sessionId = sessionId;
-    const saved = saveSnapshot(snapshot, sourceId);
+    const saved = await saveSnapshot(snapshot);
     return NextResponse.json(saved);
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

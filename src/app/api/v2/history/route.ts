@@ -16,11 +16,11 @@ export async function GET(req: NextRequest) {
     const sourceId = url.searchParams.get('source') ?? undefined;
 
     if (q) {
-      const results = searchSessions(q, limit, sourceId);
+      const results = await searchSessions(q, limit, sourceId);
       return NextResponse.json({ sessions: results, total: results.length });
     }
 
-    const sessions = listSessionHistory(
+    const sessions = await listSessionHistory(
       {
         limit,
         offset,

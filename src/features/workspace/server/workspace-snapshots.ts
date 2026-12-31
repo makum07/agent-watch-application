@@ -1,88 +1,89 @@
-import { getDatabase } from '@/lib/db/database';
+import { and, desc, eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { workspaceSnapshots } from '@/lib/db/schema/sessions';
+import { stripNul } from '@/lib/db/write-helpers';
 import type { WorkspaceSnapshot } from '@/types/workspace';
 
-function rowToSnapshot(row: Record<string, unknown>): WorkspaceSnapshot {
-  return JSON.parse(row.snapshot_data as string) as WorkspaceSnapshot;
-}
-
-export function saveSnapshot(
+export async function saveSnapshot(
   snapshot: WorkspaceSnapshot,
-  sourceId?: string,
-): WorkspaceSnapshot {
-  const db = getDatabase(sourceId);
-  const data = JSON.stringify(snapshot);
+): Promise<WorkspaceSnapshot> {
+  const size = Buffer.byteLength(JSON.stringify(snapshot), 'utf8');
 
-  if (snapshot.isAutoSave) {
-    db.prepare(
-      'DELETE FROM workspace_snapshots WHERE session_id = ? AND is_auto_save = 1',
-    ).run(snapshot.sessionId);
-  }
+  await getDb().transaction(async (tx) => {
+    if (snapshot.isAutoSave) {
+      await tx
+        .delete(workspaceSnapshots)
+        .where(
+          and(
+            eq(workspaceSnapshots.sessionId, snapshot.sessionId),
+            eq(workspaceSnapshots.isAutoSave, true),
+          ),
+        );
+    }
 
-  db.prepare(
-    `
-    INSERT INTO workspace_snapshots (id, session_id, saved_at, is_auto_save, name, snapshot_data, snapshot_size)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    snapshot.id,
-    snapshot.sessionId,
-    new Date(snapshot.savedAt).getTime(),
-    snapshot.isAutoSave ? 1 : 0,
-    snapshot.name,
-    data,
-    Buffer.byteLength(data, 'utf8'),
-  );
+    await tx.insert(workspaceSnapshots).values({
+      id: snapshot.id,
+      sessionId: snapshot.sessionId,
+      savedAt: new Date(snapshot.savedAt).getTime(),
+      isAutoSave: snapshot.isAutoSave,
+      name: snapshot.name,
+      snapshotData: stripNul(snapshot),
+      snapshotSize: size,
+    });
+  });
 
   return snapshot;
 }
 
-export function getAutoSave(
+export async function getAutoSave(
   sessionId: string,
-  sourceId?: string,
-): WorkspaceSnapshot | null {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare(
-      `
-    SELECT * FROM workspace_snapshots
-    WHERE session_id = ? AND is_auto_save = 1
-    ORDER BY saved_at DESC
-    LIMIT 1
-  `,
+): Promise<WorkspaceSnapshot | null> {
+  const [row] = await getDb()
+    .select({ snapshotData: workspaceSnapshots.snapshotData })
+    .from(workspaceSnapshots)
+    .where(
+      and(
+        eq(workspaceSnapshots.sessionId, sessionId),
+        eq(workspaceSnapshots.isAutoSave, true),
+      ),
     )
-    .get(sessionId) as Record<string, unknown> | undefined;
+    .orderBy(desc(workspaceSnapshots.savedAt))
+    .limit(1);
 
-  return row ? rowToSnapshot(row) : null;
+  return row ? (row.snapshotData as WorkspaceSnapshot) : null;
 }
 
-export function listNamedSnapshots(
+export async function listNamedSnapshots(
   sessionId: string,
-  sourceId?: string,
-): WorkspaceSnapshot[] {
-  const db = getDatabase(sourceId);
-  const rows = db
-    .prepare(
-      `
-    SELECT * FROM workspace_snapshots
-    WHERE session_id = ? AND is_auto_save = 0
-    ORDER BY saved_at DESC
-    LIMIT 20
-  `,
+): Promise<WorkspaceSnapshot[]> {
+  const rows = await getDb()
+    .select({ snapshotData: workspaceSnapshots.snapshotData })
+    .from(workspaceSnapshots)
+    .where(
+      and(
+        eq(workspaceSnapshots.sessionId, sessionId),
+        eq(workspaceSnapshots.isAutoSave, false),
+      ),
     )
-    .all(sessionId) as Record<string, unknown>[];
+    .orderBy(desc(workspaceSnapshots.savedAt))
+    .limit(20);
 
-  return rows.map(rowToSnapshot);
+  return rows.map((row) => row.snapshotData as WorkspaceSnapshot);
 }
 
 /** Deletes one of the session's snapshots; false when the session has no such snapshot. */
-export function deleteSnapshot(
+export async function deleteSnapshot(
   sessionId: string,
   snapshotId: string,
-  sourceId?: string,
-): boolean {
-  const db = getDatabase(sourceId);
-  const result = db
-    .prepare('DELETE FROM workspace_snapshots WHERE id = ? AND session_id = ?')
-    .run(snapshotId, sessionId);
-  return result.changes > 0;
+): Promise<boolean> {
+  const deleted = await getDb()
+    .delete(workspaceSnapshots)
+    .where(
+      and(
+        eq(workspaceSnapshots.id, snapshotId),
+        eq(workspaceSnapshots.sessionId, sessionId),
+      ),
+    )
+    .returning({ id: workspaceSnapshots.id });
+  return deleted.length > 0;
 }

@@ -1,25 +1,43 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getDatabase } from '@/lib/db/database';
+import { getDb } from '@/lib/db/client';
+import { executionAnalysisCycles } from '@/lib/db/schema/analysis';
+import {
+  agents,
+  artifacts,
+  conversations,
+  messageSearch,
+  sessionHistory,
+  timelineEvents,
+  workspaceSnapshots,
+} from '@/lib/db/schema/sessions';
+import { skillExecutions } from '@/lib/db/schema/skills';
 
 // Helpers that put a session and its agents into the test database (see setup-test-db.ts).
 
-export function resetSessions() {
-  const db = getDatabase();
-  db.prepare('DELETE FROM agents').run();
-  db.prepare('DELETE FROM conversations').run();
+/** Empties every table a session's rows live in, children before parents. */
+export async function resetSessions() {
+  const db = getDb();
+  await db.delete(skillExecutions);
+  await db.delete(executionAnalysisCycles);
+  await db.delete(agents);
+  await db.delete(artifacts);
+  await db.delete(timelineEvents);
+  await db.delete(messageSearch);
+  await db.delete(conversations);
+  await db.delete(workspaceSnapshots);
+  await db.delete(sessionHistory);
 }
 
-export function insertSession(
+export async function insertSession(
   id: string,
   filePath = path.join(os.tmpdir(), `${id}.jsonl`),
+  sourceId = 'default',
 ) {
-  getDatabase()
-    .prepare(
-      'INSERT INTO conversations (id, project, file_path) VALUES (?, ?, ?)',
-    )
-    .run(id, 'proj', filePath);
+  await getDb()
+    .insert(conversations)
+    .values({ id, sourceId, project: 'proj', filePath });
 }
 
 export interface AgentFixture {
@@ -37,27 +55,24 @@ export interface AgentFixture {
   jsonlPath?: string | null;
 }
 
-export function insertAgent(a: AgentFixture) {
-  getDatabase()
-    .prepare(
-      `INSERT INTO agents (id, session_id, conversation_id, type, subagent_type, description, depth, prompt, response, start_time, end_time, duration_ms, jsonl_path)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      a.id,
-      a.sessionId,
-      a.id,
-      a.type ?? 'subagent',
-      a.subagentType ?? null,
-      a.description ?? null,
-      a.depth ?? 1,
-      a.prompt ?? null,
-      a.response ?? null,
-      a.startTime ?? null,
-      a.endTime ?? null,
-      a.durationMs ?? null,
-      a.jsonlPath ?? null,
-    );
+export async function insertAgent(a: AgentFixture) {
+  await getDb()
+    .insert(agents)
+    .values({
+      id: a.id,
+      sessionId: a.sessionId,
+      conversationId: a.id,
+      type: a.type ?? 'subagent',
+      subagentType: a.subagentType ?? null,
+      description: a.description ?? null,
+      depth: a.depth ?? 1,
+      prompt: a.prompt ?? null,
+      response: a.response ?? null,
+      startTime: a.startTime ?? null,
+      endTime: a.endTime ?? null,
+      durationMs: a.durationMs ?? null,
+      jsonlPath: a.jsonlPath ?? null,
+    });
 }
 
 /** Writes JSONL lines to a fresh temp file and returns its path. */

@@ -1,4 +1,12 @@
-import { getDatabase } from '@/lib/db/database';
+import { and, desc, eq, ilike, sql, type SQL } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import {
+  conversations,
+  messageSearch,
+  sessionHistory,
+} from '@/lib/db/schema/sessions';
+import { sourceIdFor } from '@/lib/db/source-id';
+import { stripNul, toEpochMs } from '@/lib/db/write-helpers';
 import type {
   SessionHistory,
   SessionHistoryUpdate,
@@ -14,149 +22,138 @@ import {
   backfillContentIndex,
 } from '@/lib/services/session-ingester';
 
-function rowToHistory(row: Record<string, unknown>): SessionHistory {
+// Every column but the search vector, which only search queries need.
+const historyColumns = {
+  sessionId: sessionHistory.sessionId,
+  title: sessionHistory.title,
+  summary: sessionHistory.summary,
+  project: sessionHistory.project,
+  sessionCreated: sessionHistory.sessionCreated,
+  firstOpened: sessionHistory.firstOpened,
+  lastOpened: sessionHistory.lastOpened,
+  openCount: sessionHistory.openCount,
+  agentCount: sessionHistory.agentCount,
+  artifactCount: sessionHistory.artifactCount,
+  totalTokens: sessionHistory.totalTokens,
+  totalToolCalls: sessionHistory.totalToolCalls,
+  durationMs: sessionHistory.durationMs,
+  primaryModel: sessionHistory.primaryModel,
+  estimatedCost: sessionHistory.estimatedCost,
+  isPinned: sessionHistory.isPinned,
+  isFavorite: sessionHistory.isFavorite,
+  tags: sessionHistory.tags,
+  notes: sessionHistory.notes,
+  sourceExists: sessionHistory.sourceExists,
+  lastIndexed: sessionHistory.lastIndexed,
+};
+
+type HistoryRow = {
+  [K in keyof typeof historyColumns]: (typeof sessionHistory.$inferSelect)[K];
+};
+
+function rowToHistory(row: HistoryRow): SessionHistory {
   return {
-    sessionId: row.session_id as string,
-    title: row.title as string,
-    summary: row.summary as string | null,
-    project: row.project as string,
-    sessionCreated: row.session_created
-      ? new Date(row.session_created as number).toISOString()
+    sessionId: row.sessionId,
+    title: row.title,
+    summary: row.summary,
+    project: row.project,
+    sessionCreated: row.sessionCreated
+      ? new Date(row.sessionCreated).toISOString()
       : new Date().toISOString(),
-    firstOpened: new Date(row.first_opened as number).toISOString(),
-    lastOpened: new Date(row.last_opened as number).toISOString(),
-    openCount: row.open_count as number,
-    agentCount: row.agent_count as number,
-    artifactCount: row.artifact_count as number,
-    totalTokens: row.total_tokens as number,
-    totalToolCalls: row.total_tool_calls as number,
-    durationMs: row.duration_ms as number,
-    primaryModel: row.primary_model as string,
-    estimatedCost: row.estimated_cost as number,
-    isPinned: Boolean(row.is_pinned),
-    isFavorite: Boolean(row.is_favorite),
-    tags: JSON.parse((row.tags as string) || '[]'),
-    notes: row.notes as string | null,
-    sourceExists: Boolean(row.source_exists),
-    lastIndexed: row.last_indexed
-      ? new Date(row.last_indexed as number).toISOString()
+    firstOpened: new Date(row.firstOpened).toISOString(),
+    lastOpened: new Date(row.lastOpened).toISOString(),
+    openCount: row.openCount ?? 0,
+    agentCount: row.agentCount ?? 0,
+    artifactCount: row.artifactCount ?? 0,
+    totalTokens: row.totalTokens ?? 0,
+    totalToolCalls: row.totalToolCalls ?? 0,
+    durationMs: row.durationMs ?? 0,
+    primaryModel: row.primaryModel ?? '',
+    estimatedCost: row.estimatedCost ?? 0,
+    isPinned: Boolean(row.isPinned),
+    isFavorite: Boolean(row.isFavorite),
+    tags: (row.tags as string[] | null) ?? [],
+    notes: row.notes,
+    sourceExists: Boolean(row.sourceExists),
+    lastIndexed: row.lastIndexed
+      ? new Date(row.lastIndexed).toISOString()
       : new Date().toISOString(),
   };
 }
 
-export function recordSessionOpen(
+export async function recordSessionOpen(
   session: Session,
   sourceId?: string,
-): SessionHistory {
-  const db = getDatabase(sourceId);
+): Promise<SessionHistory> {
+  const db = getDb();
   const now = Date.now();
+  const title = stripNul(generateTitle(session, sourceId));
+  const stats = {
+    lastOpened: now,
+    agentCount: session.totalAgents,
+    artifactCount: 0,
+    totalTokens: session.totalTokens,
+    totalToolCalls: session.totalToolCalls,
+    durationMs: session.duration.wallClock,
+    primaryModel: session.primaryModel,
+    estimatedCost: session.estimatedCost.total,
+    sourceExists: true,
+    lastIndexed: now,
+  };
 
-  const existing = db
-    .prepare('SELECT * FROM session_history WHERE session_id = ?')
-    .get(session.id) as Record<string, unknown> | undefined;
-
-  const title = generateTitle(session, sourceId);
-
-  if (existing) {
-    const existingTitle = existing.title as string;
-    const titleUpdate = isMeaninglessTitle(existingTitle)
-      ? title
-      : existingTitle;
-    db.prepare(
-      `
-      UPDATE session_history SET
-        title = ?,
-        last_opened = ?,
-        open_count = open_count + 1,
-        agent_count = ?,
-        artifact_count = ?,
-        total_tokens = ?,
-        total_tool_calls = ?,
-        duration_ms = ?,
-        primary_model = ?,
-        estimated_cost = ?,
-        source_exists = 1,
-        last_indexed = ?
-      WHERE session_id = ?
-    `,
-    ).run(
-      titleUpdate,
-      now,
-      session.totalAgents,
-      0,
-      session.totalTokens,
-      session.totalToolCalls,
-      session.duration.wallClock,
-      session.primaryModel,
-      session.estimatedCost.total,
-      now,
-      session.id,
-    );
-    if (titleUpdate !== existingTitle) {
-      db.prepare(
-        `
-        INSERT OR REPLACE INTO session_history_fts (session_id, title, summary, project, tags)
-        VALUES (?, ?, ?, ?, ?)
-      `,
-      ).run(
-        session.id,
-        titleUpdate,
-        existing.summary,
-        existing.project,
-        existing.tags || '',
-      );
-    }
-  } else {
-    db.prepare(
-      `
-      INSERT INTO session_history (
-        session_id, title, summary, project,
-        session_created, first_opened, last_opened, open_count,
-        agent_count, artifact_count, total_tokens, total_tool_calls,
-        duration_ms, primary_model, estimated_cost,
-        is_pinned, is_favorite, tags, notes, source_exists, last_indexed
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?, ?, ?, ?, ?, 0, 0, '[]', NULL, 1, ?)
-    `,
-    ).run(
-      session.id,
+  // Insert first, so two first opens at once cannot both insert; the one
+  // that finds a row counts as a later open.
+  const [created] = await db
+    .insert(sessionHistory)
+    .values({
+      sessionId: session.id,
+      sourceId: sourceIdFor(sourceId),
       title,
-      null,
-      session.project,
-      new Date(session.created).getTime(),
-      now,
-      now,
-      session.totalAgents,
-      session.totalTokens,
-      session.totalToolCalls,
-      session.duration.wallClock,
-      session.primaryModel,
-      session.estimatedCost.total,
-      now,
-    );
+      summary: null,
+      project: session.project,
+      sessionCreated: toEpochMs(session.created),
+      firstOpened: now,
+      openCount: 1,
+      isPinned: false,
+      isFavorite: false,
+      tags: [],
+      notes: null,
+      ...stats,
+    })
+    .onConflictDoNothing()
+    .returning(historyColumns);
+  if (created) return rowToHistory(created);
 
-    db.prepare(
-      `
-      INSERT OR REPLACE INTO session_history_fts (session_id, title, summary, project, tags)
-      VALUES (?, ?, ?, ?, ?)
-    `,
-    ).run(session.id, title, null, session.project, '');
-  }
-
-  return getSessionHistory(session.id, sourceId)!;
+  const [existing] = await db
+    .select({ title: sessionHistory.title })
+    .from(sessionHistory)
+    .where(eq(sessionHistory.sessionId, session.id));
+  const [updated] = await db
+    .update(sessionHistory)
+    .set({
+      ...stats,
+      title:
+        existing && !isMeaninglessTitle(existing.title)
+          ? existing.title
+          : title,
+      openCount: sql`${sessionHistory.openCount} + 1`,
+    })
+    .where(eq(sessionHistory.sessionId, session.id))
+    .returning(historyColumns);
+  return rowToHistory(updated);
 }
 
-export function getSessionHistory(
+export async function getSessionHistory(
   sessionId: string,
-  sourceId?: string,
-): SessionHistory | null {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare('SELECT * FROM session_history WHERE session_id = ?')
-    .get(sessionId) as Record<string, unknown> | undefined;
+): Promise<SessionHistory | null> {
+  const [row] = await getDb()
+    .select(historyColumns)
+    .from(sessionHistory)
+    .where(eq(sessionHistory.sessionId, sessionId));
   return row ? rowToHistory(row) : null;
 }
 
-export function listSessionHistory(
+export async function listSessionHistory(
   opts: {
     limit?: number;
     offset?: number;
@@ -166,8 +163,7 @@ export function listSessionHistory(
     project?: string;
   },
   sourceId?: string,
-): SessionHistory[] {
-  const db = getDatabase(sourceId);
+): Promise<SessionHistory[]> {
   const {
     limit = 50,
     offset = 0,
@@ -177,103 +173,85 @@ export function listSessionHistory(
     project,
   } = opts;
 
-  let where = 'WHERE 1=1';
-  const params: unknown[] = [];
-
+  const conditions: SQL[] = [
+    eq(sessionHistory.sourceId, sourceIdFor(sourceId)),
+  ];
   if (pinned !== undefined) {
-    where += ' AND is_pinned = ?';
-    params.push(pinned ? 1 : 0);
+    conditions.push(eq(sessionHistory.isPinned, pinned));
   }
   if (favorite !== undefined) {
-    where += ' AND is_favorite = ?';
-    params.push(favorite ? 1 : 0);
+    conditions.push(eq(sessionHistory.isFavorite, favorite));
   }
   if (project) {
-    where += ' AND project LIKE ?';
-    params.push(`%${project}%`);
+    // SQLite's LIKE ignored case; Postgres needs ILIKE for the same match.
+    conditions.push(ilike(sessionHistory.project, `%${project}%`));
   }
 
+  // NULLS LAST keeps SQLite's order, where NULL sorted below every value.
   const orderMap = {
-    lastOpened: 'last_opened DESC',
-    created: 'session_created DESC',
-    title: 'title ASC',
+    lastOpened: desc(sessionHistory.lastOpened),
+    created: sql`${sessionHistory.sessionCreated} desc nulls last`,
+    title: sessionHistory.title,
   };
-  const order = orderMap[sort] || 'last_opened DESC';
 
-  params.push(limit, offset);
-  const rows = db
-    .prepare(
-      `SELECT * FROM session_history ${where} ORDER BY is_pinned DESC, ${order} LIMIT ? OFFSET ?`,
+  const rows = await getDb()
+    .select(historyColumns)
+    .from(sessionHistory)
+    .where(and(...conditions))
+    .orderBy(
+      sql`${sessionHistory.isPinned} desc nulls last`,
+      orderMap[sort] ?? orderMap.lastOpened,
     )
-    .all(...params) as Record<string, unknown>[];
+    .limit(limit)
+    .offset(offset);
   return rows.map(rowToHistory);
 }
 
-export function searchSessionHistory(
-  query: string,
-  limit = 20,
-  sourceId?: string,
-): SessionHistory[] {
-  const db = getDatabase(sourceId);
-
-  try {
-    const ftsRows = db
-      .prepare(
-        `
-      SELECT session_id FROM session_history_fts
-      WHERE session_history_fts MATCH ?
-      LIMIT ?
-    `,
-      )
-      .all(`${query}*`, limit) as { session_id: string }[];
-
-    if (ftsRows.length === 0) return [];
-
-    const ids = ftsRows.map((r) => `'${r.session_id}'`).join(',');
-    const rows = db
-      .prepare(`SELECT * FROM session_history WHERE session_id IN (${ids})`)
-      .all() as Record<string, unknown>[];
-    return rows.map(rowToHistory);
-  } catch {
-    const rows = db
-      .prepare(
-        `
-      SELECT * FROM session_history
-      WHERE title LIKE ? OR project LIKE ? OR summary LIKE ?
-      LIMIT ?
-    `,
-      )
-      .all(`%${query}%`, `%${query}%`, `%${query}%`, limit) as Record<
-      string,
-      unknown
-    >[];
-    return rows.map(rowToHistory);
-  }
-}
-
-/** Builds a safe FTS5 MATCH expression from free-text (words AND-ed, prefix on the last word). */
-function buildFtsMatch(query: string): string | null {
-  const tokens = query.trim().split(/\s+/).filter(Boolean).slice(0, 12);
-  if (tokens.length === 0) return null;
-  return tokens
-    .map((t, i) => {
-      const escaped = t.replace(/"/g, '""');
-      return i === tokens.length - 1 ? `"${escaped}"*` : `"${escaped}"`;
+/**
+ * Builds a full-text query from free text: every word must match, and the
+ * last one may be the start of a word, so results appear while typing. Each
+ * word is quoted as one lexeme, which Postgres then splits the way it splits
+ * the indexed text (`foo-bar` becomes the phrase `foo <-> bar`), so no input
+ * can produce an invalid query; words with nothing searchable in them are
+ * dropped. Returns null when there are no words at all.
+ */
+export function buildPrefixQuery(query: string): string | null {
+  const words = query.trim().split(/\s+/).filter(Boolean).slice(0, 12);
+  if (words.length === 0) return null;
+  return words
+    .map((word, i) => {
+      const quoted = `'${word.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`;
+      return i === words.length - 1 ? `${quoted}:*` : quoted;
     })
-    .join(' ');
+    .join(' & ');
 }
 
-function titleForUnopenedSession(conv: Record<string, unknown>): string {
-  const filePath = conv.file_path as string;
+// One fragment of up to 14 words around the match, without highlight
+// markers, like the FTS5 snippet() call this replaces.
+const SNIPPET_OPTIONS =
+  'MaxFragments=1, MaxWords=14, MinWords=1, ShortWord=0, StartSel="", StopSel=""';
+
+/** Wraps a fragment of `text` in … on each side where the text continues. */
+function withEllipses(text: string, fragment: string): string {
+  const at = text.indexOf(fragment);
+  const before = at === 0 ? '' : '…';
+  const after = at !== -1 && at + fragment.length >= text.length ? '' : '…';
+  return `${before}${fragment}${after}`;
+}
+
+function titleForUnopenedSession(conv: {
+  filePath: string;
+  project: string;
+}): string {
   try {
-    const aiTitle = extractAiTitle(filePath);
+    const aiTitle = extractAiTitle(conv.filePath);
     if (aiTitle) return aiTitle;
-    const firstMsg = extractFirstUserMessage(filePath);
+    const firstMsg = extractFirstUserMessage(conv.filePath);
     if (firstMsg) return firstMsg;
   } catch {
     /* fall through to project name */
   }
-  return (conv.project as string) || 'Session';
+  return conv.project || 'Session';
 }
 
 /**
@@ -281,142 +259,123 @@ function titleForUnopenedSession(conv: Record<string, unknown>): string {
  * every message in every session — so a remembered phrase from mid-conversation finds
  * the session even when it never made it into the title. Title matches rank first.
  */
-export function searchSessions(
+export async function searchSessions(
   query: string,
   limit = 10,
   sourceId?: string,
-): SessionSearchResult[] {
-  const db = getDatabase(sourceId);
-  const matchExpr = buildFtsMatch(query);
-  if (!matchExpr) return [];
+): Promise<SessionSearchResult[]> {
+  const tsQuery = buildPrefixQuery(query);
+  if (!tsQuery) return [];
 
   // Best-effort: catch up indexing a few never-opened sessions so they become
   // searchable too. Bounded so a single search never pays for a full history scan.
   try {
-    backfillContentIndex(sourceId, 8);
+    await backfillContentIndex(sourceId, 8);
   } catch {
     /* non-fatal */
   }
 
+  const db = getDb();
+  const source = sourceIdFor(sourceId);
+  const matches = sql`to_tsquery('simple', ${tsQuery})`;
   const results = new Map<string, SessionSearchResult>();
 
-  try {
-    const titleRows = db
-      .prepare(
-        `
-      SELECT session_id FROM session_history_fts WHERE session_history_fts MATCH ? LIMIT ?
-    `,
-      )
-      .all(matchExpr, limit) as { session_id: string }[];
-    for (const row of titleRows) {
-      const hist = getSessionHistory(row.session_id, sourceId);
-      if (!hist) continue;
-      results.set(hist.sessionId, {
-        sessionId: hist.sessionId,
-        title: hist.title,
-        project: hist.project,
-        lastOpened: hist.lastOpened,
-        snippet: null,
-        matchType: 'title',
-      });
-    }
-  } catch {
-    /* malformed FTS query — skip title pass, content pass still runs */
+  const titleRows = await db
+    .select({
+      sessionId: sessionHistory.sessionId,
+      title: sessionHistory.title,
+      project: sessionHistory.project,
+      lastOpened: sessionHistory.lastOpened,
+    })
+    .from(sessionHistory)
+    .where(
+      and(
+        eq(sessionHistory.sourceId, source),
+        sql`${sessionHistory.searchVector} @@ ${matches}`,
+      ),
+    )
+    .orderBy(
+      sql`ts_rank(${sessionHistory.searchVector}, ${matches}) desc`,
+      desc(sessionHistory.lastOpened),
+    )
+    .limit(limit);
+  for (const row of titleRows) {
+    results.set(row.sessionId, {
+      sessionId: row.sessionId,
+      title: row.title,
+      project: row.project,
+      lastOpened: new Date(row.lastOpened).toISOString(),
+      snippet: null,
+      matchType: 'title',
+    });
   }
 
   if (results.size < limit) {
-    try {
-      const contentRows = db
-        .prepare(
-          `
-        SELECT session_id, snippet(message_fts, 0, '', '', '…', 14) AS snip
-        FROM message_fts WHERE message_fts MATCH ? ORDER BY rank LIMIT ?
-      `,
-        )
-        .all(matchExpr, limit * 4) as { session_id: string; snip: string }[];
+    const contentRows = await db
+      .select({
+        sessionId: messageSearch.sessionId,
+        text: messageSearch.text,
+        fragment: sql<string>`ts_headline('simple', ${messageSearch.text}, ${matches}, ${SNIPPET_OPTIONS})`,
+        filePath: conversations.filePath,
+        project: conversations.project,
+        lastModified: conversations.lastModified,
+        historyTitle: sessionHistory.title,
+        historyProject: sessionHistory.project,
+        historyLastOpened: sessionHistory.lastOpened,
+      })
+      .from(messageSearch)
+      .innerJoin(conversations, eq(conversations.id, messageSearch.sessionId))
+      .leftJoin(
+        sessionHistory,
+        eq(sessionHistory.sessionId, messageSearch.sessionId),
+      )
+      .where(
+        and(
+          eq(conversations.sourceId, source),
+          sql`${messageSearch.searchVector} @@ ${matches}`,
+        ),
+      )
+      .orderBy(sql`ts_rank(${messageSearch.searchVector}, ${matches}) desc`)
+      .limit(limit * 4);
 
-      for (const row of contentRows) {
-        if (results.has(row.session_id) || results.size >= limit) continue;
-        const conv = db
-          .prepare('SELECT * FROM conversations WHERE id = ?')
-          .get(row.session_id) as Record<string, unknown> | undefined;
-        if (!conv) continue;
-        const hist = getSessionHistory(row.session_id, sourceId);
-        results.set(row.session_id, {
-          sessionId: row.session_id,
-          title: hist?.title ?? titleForUnopenedSession(conv),
-          project: hist?.project ?? (conv.project as string),
-          lastOpened:
-            hist?.lastOpened ??
-            new Date(conv.last_modified as number).toISOString(),
-          snippet: row.snip,
-          matchType: 'content',
-        });
-      }
-    } catch {
-      /* malformed FTS query — return whatever the title pass found */
+    for (const row of contentRows) {
+      if (results.has(row.sessionId) || results.size >= limit) continue;
+      results.set(row.sessionId, {
+        sessionId: row.sessionId,
+        title: row.historyTitle ?? titleForUnopenedSession(row),
+        project: row.historyProject ?? row.project,
+        lastOpened: new Date(
+          row.historyLastOpened ?? row.lastModified ?? Date.now(),
+        ).toISOString(),
+        snippet: withEllipses(row.text, row.fragment),
+        matchType: 'content',
+      });
     }
   }
 
   return Array.from(results.values()).slice(0, limit);
 }
 
-export function updateSessionHistory(
+export async function updateSessionHistory(
   sessionId: string,
   update: SessionHistoryUpdate,
-  sourceId?: string,
-): SessionHistory | null {
-  const db = getDatabase(sourceId);
-  const fields: string[] = [];
-  const params: unknown[] = [];
+): Promise<SessionHistory | null> {
+  const changes: Partial<typeof sessionHistory.$inferInsert> = {};
+  if (update.title !== undefined) changes.title = update.title;
+  if (update.summary !== undefined) changes.summary = update.summary;
+  if (update.isPinned !== undefined) changes.isPinned = update.isPinned;
+  if (update.isFavorite !== undefined) changes.isFavorite = update.isFavorite;
+  if (update.tags !== undefined) changes.tags = update.tags;
+  if (update.notes !== undefined) changes.notes = update.notes;
 
-  if (update.title !== undefined) {
-    fields.push('title = ?');
-    params.push(update.title);
-  }
-  if (update.summary !== undefined) {
-    fields.push('summary = ?');
-    params.push(update.summary);
-  }
-  if (update.isPinned !== undefined) {
-    fields.push('is_pinned = ?');
-    params.push(update.isPinned ? 1 : 0);
-  }
-  if (update.isFavorite !== undefined) {
-    fields.push('is_favorite = ?');
-    params.push(update.isFavorite ? 1 : 0);
-  }
-  if (update.tags !== undefined) {
-    fields.push('tags = ?');
-    params.push(JSON.stringify(update.tags));
-  }
-  if (update.notes !== undefined) {
-    fields.push('notes = ?');
-    params.push(update.notes);
-  }
+  if (Object.keys(changes).length === 0) return getSessionHistory(sessionId);
 
-  if (fields.length === 0) return getSessionHistory(sessionId, sourceId);
-
-  params.push(sessionId);
-  db.prepare(
-    `UPDATE session_history SET ${fields.join(', ')} WHERE session_id = ?`,
-  ).run(...params);
-
-  if (update.title || update.tags) {
-    const row = db
-      .prepare('SELECT * FROM session_history WHERE session_id = ?')
-      .get(sessionId) as Record<string, unknown>;
-    if (row) {
-      db.prepare(
-        `
-        INSERT OR REPLACE INTO session_history_fts (session_id, title, summary, project, tags)
-        VALUES (?, ?, ?, ?, ?)
-      `,
-      ).run(sessionId, row.title, row.summary, row.project, row.tags);
-    }
-  }
-
-  return getSessionHistory(sessionId, sourceId);
+  const [row] = await getDb()
+    .update(sessionHistory)
+    .set(stripNul(changes))
+    .where(eq(sessionHistory.sessionId, sessionId))
+    .returning(historyColumns);
+  return row ? rowToHistory(row) : null;
 }
 
 function generateTitle(session: Session, sourceId?: string): string {

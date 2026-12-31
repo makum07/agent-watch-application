@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getDatabase } from '@/lib/db/database';
 import {
   insertAgent,
   insertSession,
@@ -53,9 +52,9 @@ const conversation = [
   },
 ];
 
-beforeEach(() => {
-  resetSessions();
-  insertSession('s1');
+beforeEach(async () => {
+  await resetSessions();
+  await insertSession('s1');
 });
 
 describe('session search', () => {
@@ -67,15 +66,15 @@ describe('session search', () => {
     expect(snippet.slice(matchOffset, matchOffset + 6)).toBe('needle');
   });
 
-  it('finds matching messages across agents, filtered by role', () => {
-    insertAgent({
+  it('finds matching messages across agents, filtered by role', async () => {
+    await insertAgent({
       id: 'tester',
       sessionId: 's1',
       description: 'Test runner',
       jsonlPath: writeJsonl(conversation),
     });
 
-    const all = searchSessionMessages(getDatabase(), 's1', {
+    const all = await searchSessionMessages('s1', {
       q: 'billing',
       agentTypes: [],
       roles: [],
@@ -87,7 +86,7 @@ describe('session search', () => {
       ['a1', 'assistant', 'Test runner'],
     ]);
 
-    const userOnly = searchSessionMessages(getDatabase(), 's1', {
+    const userOnly = await searchSessionMessages('s1', {
       q: 'billing',
       agentTypes: [],
       roles: ['user'],
@@ -106,14 +105,14 @@ describe('tool timeline', () => {
     expect(previewResult(null, false)).toBe('');
   });
 
-  it('lists an agent tool calls with error flags', () => {
-    insertAgent({
+  it('lists an agent tool calls with error flags', async () => {
+    await insertAgent({
       id: 'tester',
       sessionId: 's1',
       jsonlPath: writeJsonl(conversation),
     });
 
-    const result = buildToolTimeline(getDatabase(), 's1', 'tester');
+    const result = await buildToolTimeline('s1', 'tester');
 
     expect(result).toMatchObject({
       found: true,
@@ -128,9 +127,9 @@ describe('tool timeline', () => {
     });
   });
 
-  it('reports an agent that is not in the session', () => {
-    insertAgent({ id: 'tester', sessionId: 's1' });
-    expect(buildToolTimeline(getDatabase(), 'other', 'tester')).toEqual({
+  it('reports an agent that is not in the session', async () => {
+    await insertAgent({ id: 'tester', sessionId: 's1' });
+    expect(await buildToolTimeline('other', 'tester')).toEqual({
       found: false,
       error: 'Agent not found',
     });

@@ -11,13 +11,11 @@ export async function GET(
     const page = parseInt(url.searchParams.get('page') || '0', 10);
     const limit = parseInt(url.searchParams.get('limit') || '50', 10);
 
-    const sourceId = url.searchParams.get('source') ?? undefined;
-    const result = getAgentMessages(
+    const result = await getAgentMessages(
       id,
       agentId,
       page,
       Math.min(limit, 100),
-      sourceId,
     );
 
     if (!result) {

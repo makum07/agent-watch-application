@@ -16,14 +16,14 @@ export async function GET(
     const cookieSource = cookieStore.get('aw-source')?.value ?? undefined;
 
     let sourceId = paramSource ?? cookieSource;
-    let session = ingestSession(id, sourceId);
+    let session = await ingestSession(id, sourceId);
 
     // If not found under resolved source, try all other sources
     if (!session) {
       const allSources = getSources();
       for (const src of allSources) {
         if (src.id === sourceId) continue;
-        const s = ingestSession(id, src.id);
+        const s = await ingestSession(id, src.id);
         if (s) {
           session = s;
           sourceId = src.id;
@@ -36,7 +36,7 @@ export async function GET(
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    recordSessionOpen(session, sourceId);
+    await recordSessionOpen(session, sourceId);
 
     return NextResponse.json(session);
   } catch (err) {
@@ -51,7 +51,7 @@ export async function DELETE(
   try {
     const { id } = await params;
     const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
-    const session = forceReindex(id, sourceId);
+    const session = await forceReindex(id, sourceId);
 
     if (!session) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });

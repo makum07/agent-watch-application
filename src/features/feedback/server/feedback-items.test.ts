@@ -8,11 +8,11 @@ import {
   updateFeedbackItem,
 } from './feedback-items';
 
-beforeEach(() => {
+beforeEach(async () => {
   getDatabase().prepare('DELETE FROM feedback_items').run();
-  resetSessions();
-  insertSession('s1');
-  insertSession('s2');
+  await resetSessions();
+  await insertSession('s1');
+  await insertSession('s2');
 });
 
 const note = {

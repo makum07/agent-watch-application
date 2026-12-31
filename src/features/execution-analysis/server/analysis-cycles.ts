@@ -142,7 +142,7 @@ function statJsonl(
   }
 }
 
-export function buildPromptData(
+export async function buildPromptData(
   sessionId: string,
   session: import('@/types/session').Session,
   db: ReturnType<typeof getDatabase>,
@@ -197,7 +197,7 @@ export function buildPromptData(
     )
     .all(sessionId) as Array<Record<string, unknown>>;
 
-  const facts = computeExecutionFacts(session);
+  const facts = await computeExecutionFacts(session);
 
   // Load full tool call timeline for every agent + collect skill definition paths
   const agentToolTimelines = new Map<string, PromptToolCall[]>();

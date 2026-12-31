@@ -1,4 +1,6 @@
-import type Database from 'better-sqlite3';
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { agents } from '@/lib/db/schema/sessions';
 import type { AgentContextEntry } from '../types/agent-context';
 
 const GAP_MS = 5 * 60 * 1000; // same threshold as agent-sidebar.tsx
@@ -63,28 +65,22 @@ export function containsExcerpt(
 }
 
 /** Which agents in a session delegated to, or used the output of, which others. */
-export function buildContextGraph(
-  db: Database.Database,
+export async function buildContextGraph(
   id: string,
-): Record<string, AgentContextEntry> {
+): Promise<Record<string, AgentContextEntry>> {
   // Load every non-root agent with timing + content fields
-  const rows = db
-    .prepare(
-      `
-    SELECT id, prompt, response, start_time, end_time, duration_ms
-    FROM agents
-    WHERE session_id = ? AND depth > 0
-    ORDER BY start_time ASC NULLS LAST
-  `,
-    )
-    .all(id) as Array<{
-    id: string;
-    prompt: string | null;
-    response: string | null;
-    start_time: number | null;
-    end_time: number | null;
-    duration_ms: number | null;
-  }>;
+  const rows = await getDb()
+    .select({
+      id: agents.id,
+      prompt: agents.prompt,
+      response: agents.response,
+      start_time: agents.startTime,
+      end_time: agents.endTime,
+      duration_ms: agents.durationMs,
+    })
+    .from(agents)
+    .where(and(eq(agents.sessionId, id), gt(agents.depth, 0)))
+    .orderBy(sql`${agents.startTime} asc nulls last`, asc(agents.id));
 
   if (rows.length === 0) return {};
 

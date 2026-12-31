@@ -1,32 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 import { readCwdFromJsonl } from '@/lib/parser/session-cwd';
 import { toAccessiblePath } from '@/lib/sources';
 import { findExternalSkillDirsFromSession } from '@/lib/services/external-dirs';
+import { getSessionFilePath } from '@/lib/services/session-ingester';
 import path from 'path';
 import fs from 'fs';
 
-function resolveSessionPaths(
+async function resolveSessionPaths(
   sessionId: string,
-  sourceId?: string,
-): { projectCwd: string; externalDirs: string[] } {
-  const db = getDatabase(sourceId);
+): Promise<{ projectCwd: string; externalDirs: string[] }> {
   try {
-    const conv = db
-      .prepare('SELECT file_path FROM conversations WHERE id = ?')
-      .get(sessionId) as { file_path: string } | undefined;
-    if (conv?.file_path && fs.existsSync(conv.file_path)) {
-      const cwd = readCwdFromJsonl(conv.file_path) ?? process.cwd();
+    const sessionFile = await getSessionFilePath(sessionId);
+    if (sessionFile && fs.existsSync(sessionFile)) {
+      const cwd = readCwdFromJsonl(sessionFile) ?? process.cwd();
       // Cross-project improvement cycles are legitimately granted --add-dir
       // access to skill/agent directories outside the project cwd (see
       // findExternalSkillDirsFromSession) — the file viewer needs the same
       // allowlist, or clicking a touched file outside the project 403s even
       // though the cycle itself was allowed to read and edit it.
-      const externalDirs = findExternalSkillDirsFromSession(
-        conv.file_path,
-        cwd,
-      );
+      const externalDirs = findExternalSkillDirsFromSession(sessionFile, cwd);
       return { projectCwd: cwd, externalDirs };
     }
   } catch {
@@ -51,7 +44,7 @@ export async function GET(
 
     const sourceId = await resolveSessionSource(req, sessionId);
     const { projectCwd: rawProjectCwd, externalDirs: rawExternalDirs } =
-      resolveSessionPaths(sessionId, sourceId);
+      await resolveSessionPaths(sessionId);
     const projectCwd = toAccessiblePath(rawProjectCwd, sourceId);
     const externalDirs = rawExternalDirs.map((d) =>
       toAccessiblePath(d, sourceId),

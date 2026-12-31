@@ -37,11 +37,11 @@ function mapSkillRow(row: Record<string, unknown>): Skill {
   };
 }
 
-export function listSkills(
+export async function listSkills(
   opts?: { project?: string },
   sourceId?: string,
-): SkillSummary[] {
-  autoRegisterFromSessions(sourceId);
+): Promise<SkillSummary[]> {
+  await autoRegisterFromSessions(sourceId);
   const db = getDatabase(sourceId);
 
   let query = `
@@ -130,10 +130,10 @@ export function listSkills(
   }));
 }
 
-export function getSkillDetail(
+export async function getSkillDetail(
   skillId: string,
   sourceId?: string,
-): SkillDetailData | null {
+): Promise<SkillDetailData | null> {
   const db = getDatabase(sourceId);
 
   const skillRow = db
@@ -141,7 +141,10 @@ export function getSkillDetail(
     .get(skillId) as Record<string, unknown> | undefined;
   if (!skillRow) return null;
 
-  const skills = listSkills({ project: skillRow.project as string }, sourceId);
+  const skills = await listSkills(
+    { project: skillRow.project as string },
+    sourceId,
+  );
   const skillSummary = skills.find((s) => s.id === skillId);
   if (!skillSummary) return null;
 

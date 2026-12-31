@@ -14,7 +14,7 @@ import {
 } from '@/lib/services/skill-executions';
 import {
   discoverSessions,
-  ingestSession,
+  forceReindex,
 } from '@/lib/services/session-ingester';
 import type { SkillInvocation } from '@/types/session';
 import type { Skill } from '@/types/skills';
@@ -91,7 +91,7 @@ function enrichSkillDescriptions(sourceId?: string): void {
   }
 }
 
-export function syncSkillRegistry(sourceId?: string): number {
+export async function syncSkillRegistry(sourceId?: string): Promise<number> {
   const db = getDatabase(sourceId);
 
   // Step 1: Force re-index sessions that may have skills but were indexed before v5.
@@ -148,12 +148,12 @@ export function syncSkillRegistry(sourceId?: string): number {
       sessionId,
     );
     db.prepare('DELETE FROM conversations WHERE id = ?').run(sessionId);
-    ingestSession(sessionId, sourceId);
   });
 
   for (const sessionId of sessionsToIndex) {
     try {
       reindexSession(sessionId);
+      await forceReindex(sessionId, sourceId);
     } catch (err) {
       console.error(`Failed to re-index session ${sessionId}:`, err);
     }
@@ -164,6 +164,7 @@ export function syncSkillRegistry(sourceId?: string): number {
   // Wrapped in one transaction — skill_executions is deleted wholesale in Step 2,
   // so any failure before Step 6 completes must roll back the whole rebuild rather
   // than leaving it wiped/half-rebuilt.
+  const registrations: Array<Parameters<typeof registerSkillExecutions>> = [];
   const rebuildRegistry = db.transaction(() => {
     // Step 1.5: Normalize conversations.project for a whole .claude/projects directory
     // at once, including sessions whose source .jsonl has since been pruned from disk
@@ -235,12 +236,12 @@ export function syncSkillRegistry(sourceId?: string): number {
       const invocations: SkillInvocation[] = JSON.parse(row.skill_invocations);
       if (invocations.length === 0) continue;
 
-      registerSkillExecutions(
+      registrations.push([
         row.session_id,
         project,
         [{ id: row.id, skillInvocations: invocations }],
         sourceId,
-      );
+      ]);
       execCount += invocations.length;
     }
 
@@ -292,6 +293,9 @@ export function syncSkillRegistry(sourceId?: string): number {
   });
 
   const execCount = rebuildRegistry();
+  for (const args of registrations) {
+    await registerSkillExecutions(...args);
+  }
 
   // Step 5: Enrich descriptions from SKILL.md files on disk — pure enrichment
   // (UPDATE ... WHERE description IS NULL), safe to run outside the rebuild
@@ -301,7 +305,9 @@ export function syncSkillRegistry(sourceId?: string): number {
   return execCount;
 }
 
-export function autoRegisterFromSessions(sourceId?: string): void {
+export async function autoRegisterFromSessions(
+  sourceId?: string,
+): Promise<void> {
   const db = getDatabase(sourceId);
 
   const agentRows = db
@@ -324,7 +330,7 @@ export function autoRegisterFromSessions(sourceId?: string): void {
   for (const row of agentRows) {
     const invocations: SkillInvocation[] = JSON.parse(row.skill_invocations);
     if (invocations.length === 0) continue;
-    registerSkillExecutions(
+    await registerSkillExecutions(
       row.session_id,
       row.project,
       [{ id: row.id, skillInvocations: invocations }],

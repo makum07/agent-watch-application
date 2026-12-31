@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAutoSave } from '@/features/workspace/server/workspace-snapshots';
-import { resolveSessionSource } from '@/lib/api/resolve-source';
 
 export async function GET(
-  req: NextRequest,
+  _req: NextRequest,
   { params }: { params: Promise<{ sessionId: string }> },
 ) {
   const { sessionId } = await params;
-  const sourceId = await resolveSessionSource(req, sessionId);
-  const snapshot = getAutoSave(sessionId, sourceId);
+  const snapshot = await getAutoSave(sessionId);
   if (!snapshot)
     return NextResponse.json({ error: 'No snapshot found' }, { status: 404 });
   return NextResponse.json(snapshot);

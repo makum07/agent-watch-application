@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
-import { resolveSessionSource } from '@/lib/api/resolve-source';
 import { searchSessionMessages } from '@/features/session-analytics/server/session-search';
 
 export async function GET(
@@ -21,11 +19,8 @@ export async function GET(
   if (!q) return NextResponse.json({ results: [], total: 0, hasMore: false });
 
   try {
-    const sourceId = await resolveSessionSource(req, id);
-    const db = getDatabase(sourceId);
-
     return NextResponse.json(
-      searchSessionMessages(db, id, { q, agentTypes, roles, page, limit }),
+      await searchSessionMessages(id, { q, agentTypes, roles, page, limit }),
     );
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 });

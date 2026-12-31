@@ -597,11 +597,11 @@ export function generateAnalysisPrompt(
   return lines.join('\n');
 }
 
-export function generatePromptPreview(
+export async function generatePromptPreview(
   skillId: string,
   sourceId?: string,
-): string | null {
-  const detail = getSkillDetail(skillId, sourceId);
+): Promise<string | null> {
+  const detail = await getSkillDetail(skillId, sourceId);
   if (!detail) return null;
   const skillCwd = resolveSkillProjectCwd(detail.skill.project, sourceId);
   const externalDirs = skillCwd

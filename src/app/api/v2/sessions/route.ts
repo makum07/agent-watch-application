@@ -6,7 +6,7 @@ export async function GET(req: NextRequest) {
   try {
     const sourceId = req.nextUrl.searchParams.get('source') ?? undefined;
     const discovered = discoverSessions(sourceId);
-    const history = listSessionHistory({ limit: 200 }, sourceId);
+    const history = await listSessionHistory({ limit: 200 }, sourceId);
 
     const historyMap = new Map(history.map((h) => [h.sessionId, h]));
 

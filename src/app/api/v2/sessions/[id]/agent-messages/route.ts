@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAgentMessages } from '@/lib/services/session-ingester';
-import { resolveSessionSource } from '@/lib/api/resolve-source';
 
 // Flat route: GET /api/v2/sessions/:id/agent-messages?agentId=...&page=0&limit=50
 // Avoids double dynamic segments which Turbopack doesn't handle well
@@ -22,13 +21,11 @@ export async function GET(
       );
     }
 
-    const sourceId = await resolveSessionSource(req, id);
-    const result = getAgentMessages(
+    const result = await getAgentMessages(
       id,
       agentId,
       page,
       Math.min(limit, 100),
-      sourceId,
     );
 
     if (!result) {

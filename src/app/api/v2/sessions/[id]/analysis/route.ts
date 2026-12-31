@@ -25,14 +25,19 @@ export async function GET(
 
     const preview = req.nextUrl.searchParams.get('preview');
     if (preview === '1') {
-      const session = ingestSession(sessionId, sourceId);
+      const session = await ingestSession(sessionId, sourceId);
       if (!session)
         return NextResponse.json(
           { error: 'Session not found' },
           { status: 404 },
         );
 
-      const promptData = buildPromptData(sessionId, session, db, sourceId);
+      const promptData = await buildPromptData(
+        sessionId,
+        session,
+        db,
+        sourceId,
+      );
       const prompt = generateExecutionAnalysisPrompt(promptData);
       return NextResponse.json({ prompt });
     }
@@ -52,7 +57,7 @@ export async function POST(
     const sourceId = await resolveSessionSource(req, sessionId);
     const db = getDatabase(sourceId);
 
-    const session = ingestSession(sessionId, sourceId);
+    const session = await ingestSession(sessionId, sourceId);
     if (!session) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
@@ -77,7 +82,7 @@ export async function POST(
       /* no body is fine */
     }
 
-    const promptData = buildPromptData(sessionId, session, db, sourceId);
+    const promptData = await buildPromptData(sessionId, session, db, sourceId);
     const prompt =
       customPrompt?.trim() || generateExecutionAnalysisPrompt(promptData);
 

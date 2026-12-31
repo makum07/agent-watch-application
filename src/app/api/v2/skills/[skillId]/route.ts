@@ -14,7 +14,7 @@ export async function GET(
   try {
     const { skillId } = await params;
     const sourceId = await resolveSourceFromRequest(req);
-    const detail = getSkillDetail(skillId, sourceId);
+    const detail = await getSkillDetail(skillId, sourceId);
     if (!detail) {
       return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
     }

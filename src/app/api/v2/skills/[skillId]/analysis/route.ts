@@ -27,7 +27,7 @@ export async function GET(
 
     const preview = req.nextUrl.searchParams.get('preview');
     if (preview === '1') {
-      const prompt = generatePromptPreview(skillId, sourceId);
+      const prompt = await generatePromptPreview(skillId, sourceId);
       if (!prompt)
         return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
       return NextResponse.json({ prompt });
@@ -58,7 +58,7 @@ export async function POST(
       // No body — that's fine
     }
 
-    const detail = getSkillDetail(skillId, sourceId);
+    const detail = await getSkillDetail(skillId, sourceId);
     if (!detail) {
       return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
     }
@@ -66,7 +66,7 @@ export async function POST(
     const cycleNumber = getNextCycleNumber(skillId, sourceId);
     const prompt =
       customPrompt ||
-      generatePromptPreview(skillId, sourceId) ||
+      (await generatePromptPreview(skillId, sourceId)) ||
       generateAnalysisPrompt(detail.skill, detail);
 
     const sessionIds = [

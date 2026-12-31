@@ -39,7 +39,7 @@ function insertFeedback(id: string, sessionId: string, agentId: string) {
     .run(id, sessionId, agentId, 'other', 'Note', Date.now());
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   const db = getDatabase();
   for (const table of [
     'skill_analysis_cycles',
@@ -49,14 +49,14 @@ beforeEach(() => {
   ]) {
     db.prepare(`DELETE FROM ${table}`).run();
   }
-  resetSessions();
-  insertSession('s1');
-  insertSession('s2');
+  await resetSessions();
+  await insertSession('s1');
+  await insertSession('s2');
 });
 
 describe('skill registry', () => {
-  it('indexes invocations by normalized name and summarizes them per skill', () => {
-    registerSkillExecutions('s1', 'proj', [
+  it('indexes invocations by normalized name and summarizes them per skill', async () => {
+    await registerSkillExecutions('s1', 'proj', [
       {
         id: 'a1',
         skillInvocations: [
@@ -65,14 +65,14 @@ describe('skill registry', () => {
         ],
       },
     ]);
-    registerSkillExecutions('s2', 'proj', [
+    await registerSkillExecutions('s2', 'proj', [
       {
         id: 'a2',
         skillInvocations: [invocation('i1', 'deploy', '2026-01-03T00:00:00Z')],
       },
     ]);
 
-    const skills = listSkills();
+    const skills = await listSkills();
     expect(skills.map((s) => [s.name, s.totalExecutions])).toEqual([
       ['code-review', 2],
       ['deploy', 1],
@@ -80,9 +80,9 @@ describe('skill registry', () => {
     expect(skills[0].id).toBe(computeSkillId('proj', 'code-review'));
   });
 
-  it('pages executions newest first, with the agent name', () => {
-    insertAgent({ id: 'a1', sessionId: 's1', description: 'Reviewer' });
-    registerSkillExecutions('s1', 'proj', [
+  it('pages executions newest first, with the agent name', async () => {
+    await insertAgent({ id: 'a1', sessionId: 's1', description: 'Reviewer' });
+    await registerSkillExecutions('s1', 'proj', [
       {
         id: 'a1',
         skillInvocations: [
@@ -103,8 +103,8 @@ describe('skill registry', () => {
     ).toHaveLength(1);
   });
 
-  it("collects the feedback left on the skill's own agents", () => {
-    registerSkillExecutions('s1', 'proj', [
+  it("collects the feedback left on the skill's own agents", async () => {
+    await registerSkillExecutions('s1', 'proj', [
       {
         id: 'a1',
         skillInvocations: [invocation('i1', 'review', '2026-01-01T00:00:00Z')],
@@ -118,8 +118,8 @@ describe('skill registry', () => {
     ]);
   });
 
-  it('updates the self-healing settings and reports unknown skills', () => {
-    registerSkillExecutions('s1', 'proj', [
+  it('updates the self-healing settings and reports unknown skills', async () => {
+    await registerSkillExecutions('s1', 'proj', [
       {
         id: 'a1',
         skillInvocations: [invocation('i1', 'review', '2026-01-01T00:00:00Z')],
@@ -141,11 +141,11 @@ describe('skill registry', () => {
     expect(
       updateSkillConfig('missing', { selfHealingEnabled: true }),
     ).toBeNull();
-    expect(getSkillDetail('missing')).toBeNull();
+    expect(await getSkillDetail('missing')).toBeNull();
   });
 
-  it('creates, lists and deletes analysis cycles', () => {
-    registerSkillExecutions('s1', 'proj', [
+  it('creates, lists and deletes analysis cycles', async () => {
+    await registerSkillExecutions('s1', 'proj', [
       {
         id: 'a1',
         skillInvocations: [invocation('i1', 'review', '2026-01-01T00:00:00Z')],
@@ -163,7 +163,9 @@ describe('skill registry', () => {
     );
     expect(cycle).toMatchObject({ status: 'analyzing', cycleNumber: 1 });
     expect(listAnalysisCycles(skillId).map((c) => c.id)).toEqual([cycle.id]);
-    expect(getSkillDetail(skillId)?.skill.lastAnalysisStatus).toBe('analyzing');
+    expect((await getSkillDetail(skillId))?.skill.lastAnalysisStatus).toBe(
+      'analyzing',
+    );
 
     deleteAnalysisCycle(cycle.id);
     expect(listAnalysisCycles(skillId)).toEqual([]);
