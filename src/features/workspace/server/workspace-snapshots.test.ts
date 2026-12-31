@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getDatabase } from '@/lib/db/database';
+import { getDb } from '@/lib/db/client';
+import { sessionHistory } from '@/lib/db/schema/sessions';
+import { fixtureOwner, resetSessions } from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import type { WorkspaceSnapshot } from '@/types/workspace';
 import {
   deleteSnapshot,
@@ -8,13 +11,23 @@ import {
   saveSnapshot,
 } from './workspace-snapshots';
 
-beforeEach(() => {
-  getDatabase().prepare('DELETE FROM workspace_snapshots').run();
+let me: string;
+beforeEach(async () => {
+  await resetSessions();
+  me = await fixtureOwner();
   // Snapshots belong to a session's history row.
-  const addHistory = getDatabase().prepare(
-    'INSERT OR IGNORE INTO session_history (session_id, title, project, first_opened, last_opened) VALUES (?, ?, ?, ?, ?)',
-  );
-  for (const id of ['s1', 's2']) addHistory.run(id, id, 'proj', 0, 0);
+  await getDb()
+    .insert(sessionHistory)
+    .values(
+      ['s1', 's2'].map((id) => ({
+        sessionId: id,
+        userId: me,
+        title: id,
+        project: 'proj',
+        firstOpened: 0,
+        lastOpened: 0,
+      })),
+    );
 });
 
 function snapshot(overrides: Partial<WorkspaceSnapshot>): WorkspaceSnapshot {
@@ -35,9 +48,13 @@ function snapshot(overrides: Partial<WorkspaceSnapshot>): WorkspaceSnapshot {
 }
 
 describe('workspace snapshots', () => {
-  it('keeps one auto-save per session, apart from named layouts', () => {
-    saveSnapshot(snapshot({ id: 'auto_1', isAutoSave: true, name: null }));
-    saveSnapshot(
+  it('keeps one auto-save per session, apart from named layouts', async () => {
+    await saveSnapshot(
+      me,
+      snapshot({ id: 'auto_1', isAutoSave: true, name: null }),
+    );
+    await saveSnapshot(
+      me,
       snapshot({
         id: 'auto_2',
         isAutoSave: true,
@@ -45,19 +62,49 @@ describe('workspace snapshots', () => {
         savedAt: '2026-01-02T00:00:00.000Z',
       }),
     );
-    saveSnapshot(snapshot({ id: 'named' }));
+    await saveSnapshot(me, snapshot({ id: 'named' }));
 
-    expect(getAutoSave('s1')?.id).toBe('auto_2');
-    expect(listNamedSnapshots('s1').map((s) => s.id)).toEqual(['named']);
-    expect(getAutoSave('s2')).toBeNull();
+    expect((await getAutoSave(me, 's1'))?.id).toBe('auto_2');
+    expect((await listNamedSnapshots(me, 's1')).map((s) => s.id)).toEqual([
+      'named',
+    ]);
+    expect(await getAutoSave(me, 's2')).toBeNull();
   });
 
-  it('deletes a snapshot only through its own session', () => {
-    saveSnapshot(snapshot({ id: 'named' }));
+  it('deletes a snapshot only through its own session', async () => {
+    await saveSnapshot(me, snapshot({ id: 'named' }));
 
-    expect(deleteSnapshot('s2', 'named')).toBe(false);
-    expect(listNamedSnapshots('s1')).toHaveLength(1);
-    expect(deleteSnapshot('s1', 'named')).toBe(true);
-    expect(listNamedSnapshots('s1')).toEqual([]);
+    expect(await deleteSnapshot(me, 's2', 'named')).toBe(false);
+    expect(await listNamedSnapshots(me, 's1')).toHaveLength(1);
+    expect(await deleteSnapshot(me, 's1', 'named')).toBe(true);
+    expect(await listNamedSnapshots(me, 's1')).toEqual([]);
+  });
+
+  it('returns the saved layout as it was sent', async () => {
+    const saved = snapshot({ id: 'named', globalSearchQuery: 'billing' });
+    await saveSnapshot(me, saved);
+
+    expect((await listNamedSnapshots(me, 's1'))[0]).toEqual(saved);
+  });
+});
+
+describe("another user's snapshots", () => {
+  it('cannot be read or deleted, and their session takes none', async () => {
+    await saveSnapshot(me, snapshot({ id: 'named' }));
+    await saveSnapshot(
+      me,
+      snapshot({ id: 'auto', isAutoSave: true, name: null }),
+    );
+    const other = await createTestUser();
+
+    expect(await listNamedSnapshots(other, 's1')).toEqual([]);
+    expect(await getAutoSave(other, 's1')).toBeNull();
+    expect(await deleteSnapshot(other, 's1', 'named')).toBe(false);
+    expect(
+      await saveSnapshot(other, snapshot({ id: 'theirs', isAutoSave: true })),
+    ).toBeNull();
+
+    expect((await getAutoSave(me, 's1'))?.id).toBe('auto');
+    expect(await listNamedSnapshots(me, 's1')).toHaveLength(1);
   });
 });

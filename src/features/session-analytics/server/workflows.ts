@@ -1,26 +1,30 @@
-import type Database from 'better-sqlite3';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { sessionOwnedBy } from '@/lib/db/ownership';
+import { agents, conversations } from '@/lib/db/schema/sessions';
+import { agentIndexOrder } from '@/lib/services/session-ingester';
 import { parseJsonlFile } from '@/lib/parser/jsonl-parser';
 import { extractWorkflowMeta, assignAgentsToPhases } from './workflow-parser';
 import type { WorkflowInfo } from './workflow-parser';
 
-/** The workflow scripts a session ran, with their phases mapped to agents. */
-export function listSessionWorkflows(
-  db: Database.Database,
+/** The workflow scripts a session ran, with their phases mapped to agents; empty unless the session is `userId`'s. */
+export async function listSessionWorkflows(
+  userId: string,
   id: string,
-): WorkflowInfo[] {
+): Promise<WorkflowInfo[]> {
   // Find all agents and their JSONL paths for this session
-  const agentRows = db
-    .prepare(
-      'SELECT id, type, subagent_type, description, jsonl_path, start_time FROM agents WHERE session_id = ?',
-    )
-    .all(id) as Array<{
-    id: string;
-    type: string;
-    subagent_type: string | null;
-    description: string | null;
-    jsonl_path: string | null;
-    start_time: number | null;
-  }>;
+  const agentRows = await getDb()
+    .select({
+      id: agents.id,
+      type: agents.type,
+      description: agents.description,
+      jsonl_path: agents.jsonlPath,
+      start_time: agents.startTime,
+    })
+    .from(agents)
+    .innerJoin(conversations, sessionOwnedBy(userId, agents.sessionId))
+    .where(eq(agents.sessionId, id))
+    .orderBy(...agentIndexOrder);
 
   const workflows: WorkflowInfo[] = [];
 

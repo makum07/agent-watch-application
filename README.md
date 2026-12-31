@@ -172,11 +172,11 @@ AgentWatch solves a different problem entirely. It is not a developer instrument
 | Layer | What it is |
 | --- | --- |
 | **Framework** | Next.js (App Router) + React, TypeScript |
-| **Data store** | SQLite (`better-sqlite3`) — a local file, no external database or server to stand up |
+| **Data store** | Postgres, through [Drizzle](https://orm.drizzle.team), with versioned migrations in `db/migrations/` — locally in Docker for now |
 | **Real-time** | WebSocket (`ws`) — pushes live analysis and approval events to the browser |
 | **Runtime** | Node.js 22+ |
 
-AgentWatch is **self-hosted** — no cloud, no account, no upload. It runs on your machine and reads your local `~/.claude` folder directly.
+AgentWatch is **self-hosted**: it runs on your machine and reads your local `~/.claude` folder directly. It needs a Postgres database, which for now runs locally in Docker; no account and no upload.
 
 ---
 
@@ -189,28 +189,43 @@ git clone https://github.com/makum07/agent-watch-application.git
 cd agent-watch-application
 ```
 
-**Prerequisites:** Node.js 22+ and npm.
+> This branch runs AgentWatch on Postgres and needs Docker Desktop. For the current local app without Docker, use the [v1.0.0 release](https://github.com/makum07/agent-watch-application/releases/tag/v1.0.0).
 
-**Step 1 — Install and start**
+**Prerequisites:** Node.js 22+, npm and Docker Desktop.
 
-```bash
-npm install
-npm run dev:server
-```
+**Step 1 — Settings**
 
-(`npm run aw` is a shorter alias for the same command.)
-
-By default AgentWatch auto-detects your Claude data at `~/.claude` (macOS/Linux) or `%USERPROFILE%\.claude` (Windows) — no configuration needed for a standard install.
-
-**Step 2 — (Optional) Point to a non-standard Claude data path**
-
-If your `.claude` folder lives somewhere else, copy the example file:
+Copy the example settings file:
 
 ```bash
 cp .env.local.example .env.local
 ```
 
-Then edit `.env.local` and set `CLAUDE_HOME`:
+Then open `.env.local`, uncomment the database's address and set a secret for sign-in cookies (any long random value, for example the output of `openssl rand -base64 32`; the server will not start without it):
+
+```env
+DATABASE_URL=postgres://agentwatch:agentwatch@localhost:5433/agentwatch
+BETTER_AUTH_SECRET=<a long random value>
+```
+
+Two more sign-in settings are optional: `BETTER_AUTH_URL`, the address people open AgentWatch at (defaults to `http://localhost:3456`), and `AGENTWATCH_ALLOWED_EMAIL_DOMAINS`, a comma-separated list such as `eg.dk` that limits who can sign up. See [ADR-0008](docs/adr/0008-sign-in-with-better-auth.md).
+
+**Step 2 — Install and start**
+
+```bash
+npm install
+npm run db:up        # start Postgres in Docker, on localhost:5433
+npm run db:migrate   # create its tables
+npm run dev:server
+```
+
+(`npm run aw` is a shorter alias for `npm run dev:server`.) See [docs/database.md](docs/database.md) for how the database works.
+
+By default AgentWatch auto-detects your Claude data at `~/.claude` (macOS/Linux) or `%USERPROFILE%\.claude` (Windows) — no configuration needed for a standard install.
+
+**Step 3 — (Optional) Point to a non-standard Claude data path**
+
+If your `.claude` folder lives somewhere else, set `CLAUDE_HOME` in `.env.local`:
 
 ```env
 # macOS / Linux
@@ -224,15 +239,9 @@ Everything else in `.env.local.example` is also optional and commented out — d
 
 To read from **more than one** `.claude` folder (e.g. a WSL distro or Claude Desktop's data dir alongside your default one), skip the env var entirely — use the **Data Sources** panel at the bottom of the Home page sidebar instead. It lists your default path, lets you add others, and shows which ones are actually found on disk.
 
-Open [http://localhost:3456](http://localhost:3456).
+Open [http://localhost:3456](http://localhost:3456). The first time, choose **Sign up** and create an account with your name, email and a password of at least 8 characters; after that, sign in with it. Every page needs you to be signed in, and the account menu at the top right shows who you are and signs you out. Everything you record (sessions you open, feedback, analyses, preferences, alerts) belongs to your account, and other people signed in to the same AgentWatch never see it. The first account to sign in on a machine takes over the data that machine already had ([ADR-0009](docs/adr/0009-ownership-of-data.md)).
 
-If you update Node.js or switch versions and see a 500 error on load, rebuild the native SQLite module:
-
-```bash
-npm run rebuild-native
-```
-
-**Reset the database** (clears the SQLite cache; sessions are re-indexed on next open):
+**Reset the database** (local databases only). This erases everything AgentWatch has stored, including feedback items and cycle history, which cannot be rebuilt from `.claude`. Sessions are indexed again the next time you open them:
 
 ```bash
 npm run db:reset
@@ -240,7 +249,7 @@ npm run db:reset
 
 ### What happens on first open
 
-The home page auto-discovers all Claude sessions from your `~/.claude/projects/` directory and lists them sorted by most recent. Click any session to open it. The first open of a session parses and indexes it — subsequent opens are served from the local SQLite cache instantly.
+You sign up (or sign in), and are taken to the page you asked for. The home page auto-discovers all Claude sessions from your `~/.claude/projects/` directory and lists them sorted by most recent. Click any session to open it. The first open of a session parses it and stores the index in the database, so later opens are served from there instantly.
 
 ---
 
@@ -612,6 +621,7 @@ AgentWatch provides the full progression for Claude-based workflows:
 | **Orchestrator** | The "manager" agent that coordinates the others |
 | **Multi-agent workflow** | A task done by a team of cooperating AI agents |
 | **Session** | One complete run of a workflow |
+| **User** | A person signed in to AgentWatch; every page needs one |
 | **Artifact** | A file or output one agent produces and passes to the next |
 | **Skill** | A reusable, packaged workflow (e.g. "analyse a ticket and produce a deliverable") |
 | **Observability** | Being able to see and understand what happened inside a run |

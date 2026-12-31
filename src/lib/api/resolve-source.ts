@@ -1,13 +1,14 @@
 import { cookies } from 'next/headers';
 import type { NextRequest } from 'next/server';
-import { getSources } from '@/lib/sources';
-import { getDatabase } from '@/lib/db/database';
+import { getDb } from '@/lib/db/client';
+import { sessionOwnedBy } from '@/lib/db/ownership';
+import { conversations } from '@/lib/db/schema/sessions';
 
 /**
- * Resolve the active source for a request with no session to scan by
+ * Resolve the active source for a request with no session to look up
  * (session-less catalogs like skills). Priority: ?source= param → aw-source
  * cookie. Unlike resolveSessionSource, there's nothing to fall back to
- * scanning — callers get whichever source is active, same as the home page.
+ * looking up — callers get whichever source is active, same as the home page.
  */
 export async function resolveSourceFromRequest(
   req: NextRequest,
@@ -19,39 +20,22 @@ export async function resolveSourceFromRequest(
 }
 
 /**
- * Resolve which source a session belongs to.
- * Priority: ?source= param → aw-source cookie → scan all source DBs.
+ * Resolve which source a session belongs to: the source the user indexed
+ * it from, or, for a session they have not indexed, the ?source= param,
+ * then the aw-source cookie.
  */
 export async function resolveSessionSource(
   req: NextRequest,
+  userId: string,
   sessionId: string,
 ): Promise<string | undefined> {
+  const [indexed] = await getDb()
+    .select({ sourceId: conversations.sourceId })
+    .from(conversations)
+    .where(sessionOwnedBy(userId, sessionId));
+  if (indexed) return indexed.sourceId;
+
   const paramSource = req.nextUrl.searchParams.get('source') ?? undefined;
   const cookieStore = await cookies();
-  const cookieSource = cookieStore.get('aw-source')?.value ?? undefined;
-
-  const candidate = paramSource ?? cookieSource;
-
-  // Fast path: session exists in candidate source DB
-  try {
-    const db = getDatabase(candidate);
-    const row = db
-      .prepare('SELECT 1 FROM conversations WHERE id = ?')
-      .get(sessionId);
-    if (row) return candidate;
-  } catch {}
-
-  // Scan all sources
-  for (const src of getSources()) {
-    if (src.id === candidate) continue;
-    try {
-      const db = getDatabase(src.id);
-      const row = db
-        .prepare('SELECT 1 FROM conversations WHERE id = ?')
-        .get(sessionId);
-      if (row) return src.id;
-    } catch {}
-  }
-
-  return candidate;
+  return paramSource ?? cookieStore.get('aw-source')?.value ?? undefined;
 }

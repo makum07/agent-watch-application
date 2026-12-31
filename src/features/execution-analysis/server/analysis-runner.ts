@@ -1,5 +1,13 @@
-import type { ExecutionFinding } from '@/types/analytics';
-import { getDatabase } from '@/lib/db/database';
+import { and, eq } from 'drizzle-orm';
+import type {
+  ExecutionEnhancementOpportunity,
+  ExecutionFinding,
+  ExecutionOutcomeFinding,
+} from '@/types/analytics';
+import { getDb } from '@/lib/db/client';
+import { executionAnalysisCycles } from '@/lib/db/schema/analysis';
+import { agents } from '@/lib/db/schema/sessions';
+import { stripNul } from '@/lib/db/write-helpers';
 import { getWslDistro } from '@/lib/sources';
 import type { StreamEntry } from '@/types/feedback';
 import { runClaudeCliOneShot } from '@/lib/services/claude-cli';
@@ -16,87 +24,76 @@ import { sanitizeClaudeCliModel } from '@/lib/claude-models';
 // Runs an execution analysis: drives the Claude Code CLI with the prompt, streams its
 // progress over the WebSocket and stores the parsed findings on the cycle.
 
-export function updateExecutionAnalysisCycle(
-  cycleId: string,
-  updates: {
-    status?: string;
-    analysisResponse?: string | null;
-    executionFindings?: ExecutionFinding[] | null;
-    outcomeFindings?:
-      import('@/types/analytics').ExecutionOutcomeFinding[] | null;
-    enhancementOpportunities?:
-      import('@/types/analytics').ExecutionEnhancementOpportunity[] | null;
-    streamEntries?: StreamEntry[] | null;
-    model?: string | null;
-    cliSessionId?: string | null;
-  },
-  sourceId?: string,
-): void {
-  const db = getDatabase(sourceId);
-  const sets: string[] = [];
-  const values: unknown[] = [];
+type CycleUpdate = {
+  status?: string;
+  analysisResponse?: string | null;
+  executionFindings?: ExecutionFinding[] | null;
+  outcomeFindings?: ExecutionOutcomeFinding[] | null;
+  enhancementOpportunities?: ExecutionEnhancementOpportunity[] | null;
+  streamEntries?: StreamEntry[] | null;
+  model?: string | null;
+  cliSessionId?: string | null;
+};
 
+export async function updateExecutionAnalysisCycle(
+  userId: string,
+  cycleId: string,
+  updates: CycleUpdate,
+): Promise<void> {
+  const set: Partial<typeof executionAnalysisCycles.$inferInsert> = {};
   if (updates.status !== undefined) {
-    sets.push('status = ?');
-    values.push(updates.status);
+    set.status = updates.status;
     if (
       updates.status === 'completed' ||
       updates.status === 'failed' ||
       updates.status === 'cancelled'
     ) {
-      sets.push('completed_at = ?');
-      values.push(Date.now());
+      set.completedAt = Date.now();
     }
   }
-  if (updates.analysisResponse !== undefined) {
-    sets.push('analysis_response = ?');
-    values.push(updates.analysisResponse);
-  }
-  if (updates.executionFindings !== undefined) {
-    sets.push('execution_findings = ?');
-    values.push(
-      updates.executionFindings
-        ? JSON.stringify(updates.executionFindings)
-        : null,
-    );
-  }
-  if (updates.outcomeFindings !== undefined) {
-    sets.push('outcome_findings = ?');
-    values.push(
-      updates.outcomeFindings ? JSON.stringify(updates.outcomeFindings) : null,
-    );
-  }
-  if (updates.enhancementOpportunities !== undefined) {
-    sets.push('enhancement_opportunities = ?');
-    values.push(
-      updates.enhancementOpportunities
-        ? JSON.stringify(updates.enhancementOpportunities)
-        : null,
-    );
-  }
-  if (updates.streamEntries !== undefined) {
-    sets.push('stream_entries = ?');
-    values.push(
-      updates.streamEntries ? JSON.stringify(updates.streamEntries) : null,
-    );
-  }
-  if (updates.model !== undefined) {
-    sets.push('model = ?');
-    values.push(updates.model);
-  }
-  if (updates.cliSessionId !== undefined) {
-    sets.push('cli_session_id = ?');
-    values.push(updates.cliSessionId);
-  }
+  if (updates.analysisResponse !== undefined)
+    set.analysisResponse = updates.analysisResponse;
+  if (updates.executionFindings !== undefined)
+    set.executionFindings = updates.executionFindings;
+  if (updates.outcomeFindings !== undefined)
+    set.outcomeFindings = updates.outcomeFindings;
+  if (updates.enhancementOpportunities !== undefined)
+    set.enhancementOpportunities = updates.enhancementOpportunities;
+  if (updates.streamEntries !== undefined)
+    set.streamEntries = updates.streamEntries;
+  if (updates.model !== undefined) set.model = updates.model;
+  if (updates.cliSessionId !== undefined)
+    set.cliSessionId = updates.cliSessionId;
 
-  if (sets.length === 0) return;
-  values.push(cycleId);
-  db.prepare(
-    `UPDATE execution_analysis_cycles SET ${sets.join(', ')} WHERE id = ?`,
-  ).run(...values);
+  if (Object.keys(set).length === 0) return;
+  // Everything here comes from Claude's stream, which may carry NUL
+  // characters that Postgres text and jsonb reject.
+  await getDb()
+    .update(executionAnalysisCycles)
+    .set(stripNul(set))
+    .where(
+      and(
+        eq(executionAnalysisCycles.id, cycleId),
+        eq(executionAnalysisCycles.userId, userId),
+      ),
+    );
+}
+
+// The run outlives the request that started it, so a failed write has no
+// caller to go to: log it instead of letting it become an unhandled
+// rejection that stops the server.
+function updateInBackground(
+  userId: string,
+  cycleId: string,
+  updates: CycleUpdate,
+): void {
+  updateExecutionAnalysisCycle(userId, cycleId, updates).catch((err) =>
+    console.error(`Could not update analysis cycle ${cycleId}:`, err),
+  );
 }
 
 export async function runExecutionAnalysis(
+  userId: string,
   cycleId: string,
   sessionId: string,
   prompt: string,
@@ -106,12 +103,14 @@ export async function runExecutionAnalysis(
   model?: string,
 ): Promise<void> {
   const resolvedModel = sanitizeClaudeCliModel(model);
-  const broadcast = createCycleBroadcaster({ sessionId, cycleId });
+  const broadcast = createCycleBroadcaster(userId, { sessionId, cycleId });
   const log = createStreamLogger('ea');
 
   try {
     broadcast('execution_analysis_started', {});
-    updateExecutionAnalysisCycle(cycleId, { status: 'analyzing' }, sourceId);
+    await updateExecutionAnalysisCycle(userId, cycleId, {
+      status: 'analyzing',
+    });
 
     log.push({
       kind: 'system',
@@ -123,11 +122,10 @@ export async function runExecutionAnalysis(
       const resolvedActualModel = extractResolvedModel(event);
       const cliSessionId = extractCliSessionId(event);
       if (resolvedActualModel || cliSessionId) {
-        updateExecutionAnalysisCycle(
-          cycleId,
-          { model: resolvedActualModel, cliSessionId },
-          sourceId,
-        );
+        updateInBackground(userId, cycleId, {
+          model: resolvedActualModel,
+          cliSessionId,
+        });
       }
       for (const entry of translateStreamEvent(event)) log.push(entry);
     }
@@ -153,15 +151,11 @@ export async function runExecutionAnalysis(
 
     if (cancelled) {
       log.push({ kind: 'system', text: 'Analysis stopped by user.' });
-      updateExecutionAnalysisCycle(
-        cycleId,
-        {
-          status: 'cancelled',
-          analysisResponse: responseText || null,
-          streamEntries: log.entries.length > 0 ? log.entries : null,
-        },
-        sourceId,
-      );
+      await updateExecutionAnalysisCycle(userId, cycleId, {
+        status: 'cancelled',
+        analysisResponse: responseText || null,
+        streamEntries: log.entries.length > 0 ? log.entries : null,
+      });
       broadcast('execution_analysis_failed', {
         error: 'Stopped by user',
         cancelled: true,
@@ -192,16 +186,12 @@ export async function runExecutionAnalysis(
           text: `Salvaged ${salvagedFindings.length} finding(s) from the partial response before the failure.`,
         });
       }
-      updateExecutionAnalysisCycle(
-        cycleId,
-        {
-          status: 'failed',
-          analysisResponse: responseText || null,
-          executionFindings: salvagedFindings,
-          streamEntries: log.entries.length > 0 ? log.entries : null,
-        },
-        sourceId,
-      );
+      await updateExecutionAnalysisCycle(userId, cycleId, {
+        status: 'failed',
+        analysisResponse: responseText || null,
+        executionFindings: salvagedFindings,
+        streamEntries: log.entries.length > 0 ? log.entries : null,
+      });
       broadcast('execution_analysis_failed', {
         error: errorDetail.slice(0, 300),
       });
@@ -218,14 +208,10 @@ export async function runExecutionAnalysis(
         kind: 'system',
         text: `Analysis produced no output. ${hint}`,
       });
-      updateExecutionAnalysisCycle(
-        cycleId,
-        {
-          status: 'failed',
-          streamEntries: log.entries.length > 0 ? log.entries : null,
-        },
-        sourceId,
-      );
+      await updateExecutionAnalysisCycle(userId, cycleId, {
+        status: 'failed',
+        streamEntries: log.entries.length > 0 ? log.entries : null,
+      });
       broadcast('execution_analysis_failed', {
         error: 'Analysis produced no output',
       });
@@ -259,9 +245,10 @@ export async function runExecutionAnalysis(
     if (executionFindings || outcomeFindings || enhancementOpportunities) {
       const realAgentIds = new Set(
         (
-          getDatabase(sourceId)
-            .prepare('SELECT id FROM agents WHERE session_id = ?')
-            .all(sessionId) as { id: string }[]
+          await getDb()
+            .select({ id: agents.id })
+            .from(agents)
+            .where(eq(agents.sessionId, sessionId))
         ).map((r) => r.id),
       );
       let droppedCount = 0;
@@ -302,42 +289,35 @@ export async function runExecutionAnalysis(
       text: `Analysis completed. ${executionFindings?.length ?? 0} execution findings, ${outcomeFindings?.length ?? 0} outcome findings, ${enhancementOpportunities?.length ?? 0} enhancement opportunities generated.`,
     });
 
-    updateExecutionAnalysisCycle(
-      cycleId,
-      {
-        status: 'completed',
-        analysisResponse: fullResponse,
-        executionFindings,
-        outcomeFindings,
-        enhancementOpportunities,
-        streamEntries: log.entries.length > 0 ? log.entries : null,
-      },
-      sourceId,
-    );
+    await updateExecutionAnalysisCycle(userId, cycleId, {
+      status: 'completed',
+      analysisResponse: fullResponse,
+      executionFindings,
+      outcomeFindings,
+      enhancementOpportunities,
+      streamEntries: log.entries.length > 0 ? log.entries : null,
+    });
 
     broadcast('execution_analysis_complete', { status: 'completed' });
   } catch (err) {
     log.push({ kind: 'system', text: `Analysis failed: ${String(err)}` });
 
+    // Fall back to the bare status if the stream log is what failed to save,
+    // so the cycle does not stay 'analyzing' forever.
     try {
-      updateExecutionAnalysisCycle(
-        cycleId,
-        {
-          status: 'failed',
-          streamEntries: log.entries.length > 0 ? log.entries : null,
-        },
-        sourceId,
-      );
+      await updateExecutionAnalysisCycle(userId, cycleId, {
+        status: 'failed',
+        streamEntries: log.entries.length > 0 ? log.entries : null,
+      });
     } catch {
-      try {
-        getDatabase(sourceId)
-          .prepare(
-            'UPDATE execution_analysis_cycles SET status = ?, completed_at = ? WHERE id = ?',
-          )
-          .run('failed', Date.now(), cycleId);
-      } catch {
-        /* best effort */
-      }
+      await updateExecutionAnalysisCycle(userId, cycleId, {
+        status: 'failed',
+      }).catch((writeErr) =>
+        console.error(
+          `Could not record the failure of analysis cycle ${cycleId}:`,
+          writeErr,
+        ),
+      );
     }
     broadcast('execution_analysis_failed', { error: String(err) });
   }

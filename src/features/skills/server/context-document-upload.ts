@@ -89,17 +89,18 @@ export function contextDocumentsDir(
 }
 
 /** What the viewer shows: an image as a data URL, anything else as its extracted text. */
-export function toViewedDocument(
+export async function toViewedDocument(
   file: { filename: string; mimeType: string; extractedText: string },
-  readRaw: () => Buffer | null,
-):
+  readRaw: () => Promise<Buffer | null>,
+): Promise<
   | { filename: string; extractedText: string }
   | { filename: string; mimeType: string; dataUrl: string }
-  | null {
+  | null
+> {
   if (!isImageMimeType(file.mimeType)) {
     return { filename: file.filename, extractedText: file.extractedText };
   }
-  const buffer = readRaw();
+  const buffer = await readRaw();
   if (!buffer) return null;
   return {
     filename: file.filename,

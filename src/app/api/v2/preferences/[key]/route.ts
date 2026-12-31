@@ -1,17 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { setPreference } from '@/lib/services/preferences';
+import { isPreferenceKey, setPreference } from '@/lib/services/preferences';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: Promise<{ key: string }> },
-) {
-  try {
+export const PUT = withUser(
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ key: string }> },
+    user,
+  ) => {
     const { key } = await params;
+    if (!isPreferenceKey(key)) {
+      return NextResponse.json(
+        { error: `Unknown preference: ${key}` },
+        { status: 400 },
+      );
+    }
     const { value } = await req.json();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    setPreference(key as any, value);
+    await setPreference(user.id, key, value);
     return NextResponse.json({ ok: true });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+  },
+);

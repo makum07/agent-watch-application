@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getWsServer } from '@/lib/websocket/ws-server';
 import { randomUUID } from 'crypto';
-import {
-  getActiveCycleId,
-  waitForApproval,
-} from '@/lib/hooks/permission-state';
+import { getActiveCycle, waitForApproval } from '@/lib/hooks/permission-state';
+import { isLoopbackRequest } from '@/lib/auth/loopback';
 
+// Claude Code's PreToolUse hook calls this with no session cookie, so it is
+// the one /api/v2 route without sign-in. It answers callers on this machine
+// only (ADR-0008).
 export async function POST(req: NextRequest) {
+  if (!isLoopbackRequest(req)) {
+    return NextResponse.json(
+      { error: 'Only callers on this machine may use this route' },
+      { status: 403 },
+    );
+  }
   const input = await req.json();
   const { tool_name, tool_input, session_id } = input;
 
-  const cycleId = getActiveCycleId(session_id);
-  if (!cycleId) {
+  const active = getActiveCycle(session_id);
+  if (!active) {
     return NextResponse.json({
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
@@ -33,9 +40,12 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Only the user who started the cycle is asked, and only their answer
+  // counts (the runner checks who sent it).
+  const { cycleId, userId } = active;
   const requestId = randomUUID();
 
-  wss.broadcast({
+  wss.sendToUser(userId, {
     type: 'improvement_permission_request',
     sessionId: session_id,
     cycleId,
@@ -46,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   const { approved, expired } = await waitForApproval(requestId);
 
-  wss.broadcast({
+  wss.sendToUser(userId, {
     type: 'improvement_permission_resolved',
     sessionId: session_id,
     cycleId,

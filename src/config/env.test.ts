@@ -23,4 +23,13 @@ describe('parseEnv', () => {
       /PORT[\s\S]*AGENTWATCH_PUBLIC_URL|AGENTWATCH_PUBLIC_URL[\s\S]*PORT/,
     );
   });
+
+  it('splits the allowed email domains and refuses a short auth secret', () => {
+    expect(
+      parseEnv({ AGENTWATCH_ALLOWED_EMAIL_DOMAINS: ' EG.dk, @eg.no ,' }),
+    ).toMatchObject({ AGENTWATCH_ALLOWED_EMAIL_DOMAINS: ['eg.dk', 'eg.no'] });
+    expect(() => parseEnv({ BETTER_AUTH_SECRET: 'short' })).toThrow(
+      /BETTER_AUTH_SECRET/,
+    );
+  });
 });

@@ -1,40 +1,58 @@
 import fs from 'fs';
 import path from 'path';
-import { randomUUID } from 'crypto';
-import { getDatabase } from '@/lib/db/database';
 import { getSources } from '@/lib/sources';
 import { getWsServer } from '@/lib/websocket/ws-server';
 import { getPreference } from '@/lib/services/preferences';
 import { computeCostFromJsonl } from '@/lib/session-cost';
-import type { ThresholdAlert } from '@/types/events';
 import { fmtCost, fmtDuration, fmtTokens, stripTags } from '../utils/format';
-import { mapAlertRow } from './alert-store';
+import {
+  markNotifiedInTeams,
+  recordBreach,
+  resolveEndedSessionAlerts,
+  sessionsOwnedByOthers,
+  type Breach,
+} from './alert-store';
 import { env } from '@/config/env';
+import { getLocalUserId } from '@/lib/auth/local-user';
 
 const ACTIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 const CHECK_INTERVAL_MS = env.ALERT_CHECK_INTERVAL_MS;
 
-function getThresholds() {
-  const costThreshold = getPreference('alertCostThreshold');
-  const durationHours = getPreference('alertDurationThresholdHours');
+async function getThresholds(userId: string) {
+  const costThreshold = await getPreference(userId, 'alertCostThreshold');
+  const durationHours = await getPreference(
+    userId,
+    'alertDurationThresholdHours',
+  );
   return { costThreshold, durationThresholdMs: durationHours * 3_600_000 };
 }
 
 let intervalHandle: ReturnType<typeof setInterval> | null = null;
+// A check reads every active session's JSONL; when that takes longer than
+// the interval, the next tick is skipped instead of running alongside it.
+let checking = false;
 
-export function startThresholdMonitor() {
+export async function startThresholdMonitor() {
   if (intervalHandle) return;
 
-  const { costThreshold, durationThresholdMs } = getThresholds();
-  const parts = [`cost: $${costThreshold}`];
-  if (durationThresholdMs > 0)
-    parts.push(`duration: ${durationThresholdMs / 3_600_000}h`);
-  else parts.push('duration: disabled');
+  // The thresholds are the local user's preferences; with nobody signed in
+  // yet, there is nothing to check until someone does.
+  const userId = getLocalUserId();
+  const parts: string[] = [];
+  if (userId) {
+    const { costThreshold, durationThresholdMs } = await getThresholds(userId);
+    parts.push(`cost: $${costThreshold}`);
+    if (durationThresholdMs > 0)
+      parts.push(`duration: ${durationThresholdMs / 3_600_000}h`);
+    else parts.push('duration: disabled');
+  } else {
+    parts.push('waiting for the first sign-in');
+  }
   parts.push(`interval: ${CHECK_INTERVAL_MS / 1000}s`);
   console.log(`> Threshold monitor started (${parts.join(', ')})`);
 
-  setTimeout(checkThresholds, 5_000);
-  intervalHandle = setInterval(checkThresholds, CHECK_INTERVAL_MS);
+  setTimeout(() => void checkThresholds(), 5_000);
+  intervalHandle = setInterval(() => void checkThresholds(), CHECK_INTERVAL_MS);
 }
 
 export function stopThresholdMonitor() {
@@ -57,16 +75,21 @@ interface BreachingSession {
   durationMs: number;
 }
 
-function checkThresholds() {
+async function checkThresholds() {
+  if (checking) return;
+  // Alerts belong to this machine's user (ADR-0008, ADR-0009); until someone
+  // has signed in here, there is nobody to file them for.
+  const userId = getLocalUserId();
+  if (!userId) return;
+  checking = true;
   try {
-    const { costThreshold, durationThresholdMs } = getThresholds();
+    const { costThreshold, durationThresholdMs } = await getThresholds(userId);
     if (costThreshold <= 0 && durationThresholdMs <= 0) return;
 
     const sources = getSources();
-    const db = getDatabase();
     const now = Date.now();
     const activeSessionIds = new Set<string>();
-    const breachingSessions: BreachingSession[] = [];
+    const breaches: Breach[] = [];
 
     for (const source of sources) {
       const projectsDir = path.join(source.path, 'projects');
@@ -108,217 +131,92 @@ function checkThresholds() {
           const projectName = proj.replace(/^-/, '').replace(/-/g, '/');
           const displayName =
             projectName.split('/').filter(Boolean).pop() ?? proj;
+          const session = {
+            sessionId,
+            source: source.label,
+            project: displayName,
+            title: result.title || displayName,
+            sessionCost: result.cost,
+            sessionTokens: result.tokens,
+            sessionDurationMs: result.durationMs,
+          };
 
           if (costThreshold > 0 && result.cost >= costThreshold) {
-            upsertAlert(db, {
-              sessionId,
-              source: source.label,
-              project: displayName,
-              title: result.title || displayName,
+            breaches.push({
+              ...session,
               thresholdType: 'cost',
               thresholdValue: costThreshold,
               actualValue: result.cost,
-              sessionCost: result.cost,
-              sessionTokens: result.tokens,
-              sessionDurationMs: result.durationMs,
-            });
-            breachingSessions.push({
-              sessionId,
-              source: source.label,
-              project: displayName,
-              title: result.title || displayName,
-              thresholdType: 'cost',
-              thresholdValue: costThreshold,
-              actualValue: result.cost,
-              cost: result.cost,
-              tokens: result.tokens,
-              durationMs: result.durationMs,
             });
           }
-
           if (
             durationThresholdMs > 0 &&
             result.durationMs >= durationThresholdMs
           ) {
-            upsertAlert(db, {
-              sessionId,
-              source: source.label,
-              project: displayName,
-              title: result.title || displayName,
+            breaches.push({
+              ...session,
               thresholdType: 'duration',
               thresholdValue: durationThresholdMs,
               actualValue: result.durationMs,
-              sessionCost: result.cost,
-              sessionTokens: result.tokens,
-              sessionDurationMs: result.durationMs,
-            });
-            breachingSessions.push({
-              sessionId,
-              source: source.label,
-              project: displayName,
-              title: result.title || displayName,
-              thresholdType: 'duration',
-              thresholdValue: durationThresholdMs,
-              actualValue: result.durationMs,
-              cost: result.cost,
-              tokens: result.tokens,
-              durationMs: result.durationMs,
             });
           }
         }
       }
     }
 
-    autoResolveAlerts(db, activeSessionIds);
+    // A session another user on this machine indexed is theirs, not the
+    // local user's: leave it alone.
+    const othersSessions = await sessionsOwnedByOthers(
+      userId,
+      breaches.map((b) => b.sessionId),
+    );
 
-    if (breachingSessions.length > 0) {
-      sendConsolidatedTeamsNotification(
-        breachingSessions,
+    const wss = getWsServer();
+    const toNotify: BreachingSession[] = [];
+    for (const breach of breaches) {
+      if (othersSessions.has(breach.sessionId)) continue;
+      const result = await recordBreach(userId, breach);
+      // A dismissed alert stays quiet in Teams too, until the session ends.
+      if (result.outcome === 'dismissed') continue;
+      wss?.sendToUser(userId, {
+        type:
+          result.outcome === 'created'
+            ? 'threshold_alert_created'
+            : 'threshold_alert_updated',
+        alert: result.alert,
+      });
+      toNotify.push({
+        sessionId: breach.sessionId,
+        source: breach.source,
+        project: breach.project,
+        title: breach.title,
+        thresholdType: breach.thresholdType,
+        thresholdValue: breach.thresholdValue,
+        actualValue: breach.actualValue,
+        cost: breach.sessionCost,
+        tokens: breach.sessionTokens,
+        durationMs: breach.sessionDurationMs,
+      });
+    }
+
+    for (const alert of await resolveEndedSessionAlerts(userId, [
+      ...activeSessionIds,
+    ])) {
+      wss?.sendToUser(userId, { type: 'threshold_alert_updated', alert });
+    }
+
+    if (toNotify.length > 0) {
+      await sendConsolidatedTeamsNotification(
+        userId,
+        toNotify,
         costThreshold,
         durationThresholdMs,
       );
     }
   } catch (err) {
     console.error('Threshold monitor error:', err);
-  }
-}
-
-interface AlertData {
-  sessionId: string;
-  source: string;
-  project: string;
-  title: string;
-  thresholdType: 'cost' | 'duration';
-  thresholdValue: number;
-  actualValue: number;
-  sessionCost: number;
-  sessionTokens: number;
-  sessionDurationMs: number;
-}
-
-function upsertAlert(db: ReturnType<typeof getDatabase>, data: AlertData) {
-  const dismissed = db
-    .prepare(
-      `SELECT id FROM threshold_alerts WHERE session_id = ? AND threshold_type = ? AND status = 'dismissed'`,
-    )
-    .get(data.sessionId, data.thresholdType);
-  if (dismissed) return;
-
-  const existing = db
-    .prepare(
-      `SELECT id, actual_value, created_at FROM threshold_alerts WHERE session_id = ? AND threshold_type = ? AND status = 'active'`,
-    )
-    .get(data.sessionId, data.thresholdType) as
-    { id: string; actual_value: number; created_at: number } | undefined;
-
-  const now = Date.now();
-
-  if (existing) {
-    db.prepare(
-      `UPDATE threshold_alerts SET actual_value = ?, session_cost = ?, session_tokens = ?, session_duration_ms = ?, updated_at = ? WHERE id = ?`,
-    ).run(
-      data.actualValue,
-      data.sessionCost,
-      data.sessionTokens,
-      data.sessionDurationMs,
-      now,
-      existing.id,
-    );
-
-    const alert: ThresholdAlert = {
-      id: existing.id,
-      sessionId: data.sessionId,
-      source: data.source,
-      project: data.project,
-      title: data.title,
-      thresholdType: data.thresholdType,
-      thresholdValue: data.thresholdValue,
-      actualValue: data.actualValue,
-      status: 'active',
-      createdAt: existing.created_at,
-      updatedAt: now,
-      sessionCost: data.sessionCost,
-      sessionTokens: data.sessionTokens,
-      sessionDurationMs: data.sessionDurationMs,
-    };
-
-    const wss = getWsServer();
-    wss?.broadcast({ type: 'threshold_alert_updated', alert });
-    return;
-  }
-
-  const id = randomUUID();
-  db.prepare(
-    `INSERT INTO threshold_alerts (id, session_id, source, project, title, threshold_type, threshold_value, actual_value, status, created_at, updated_at, session_cost, session_tokens, session_duration_ms, notified_teams)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, 0)`,
-  ).run(
-    id,
-    data.sessionId,
-    data.source,
-    data.project,
-    data.title,
-    data.thresholdType,
-    data.thresholdValue,
-    data.actualValue,
-    now,
-    now,
-    data.sessionCost,
-    data.sessionTokens,
-    data.sessionDurationMs,
-  );
-
-  const alert: ThresholdAlert = {
-    id,
-    sessionId: data.sessionId,
-    source: data.source,
-    project: data.project,
-    title: data.title,
-    thresholdType: data.thresholdType,
-    thresholdValue: data.thresholdValue,
-    actualValue: data.actualValue,
-    status: 'active',
-    createdAt: now,
-    updatedAt: now,
-    sessionCost: data.sessionCost,
-    sessionTokens: data.sessionTokens,
-    sessionDurationMs: data.sessionDurationMs,
-  };
-
-  const wss = getWsServer();
-  wss?.broadcast({ type: 'threshold_alert_created', alert });
-}
-
-function autoResolveAlerts(
-  db: ReturnType<typeof getDatabase>,
-  activeSessionIds: Set<string>,
-) {
-  const activeAlerts = db
-    .prepare(
-      `SELECT id, session_id FROM threshold_alerts WHERE status = 'active'`,
-    )
-    .all() as { id: string; session_id: string }[];
-
-  const now = Date.now();
-  const wss = getWsServer();
-
-  for (const row of activeAlerts) {
-    if (activeSessionIds.has(row.session_id)) continue;
-
-    db.prepare(
-      `UPDATE threshold_alerts SET status = 'resolved', resolved_at = ?, updated_at = ? WHERE id = ?`,
-    ).run(now, now, row.id);
-
-    if (wss) {
-      const full = db
-        .prepare(`SELECT * FROM threshold_alerts WHERE id = ?`)
-        .get(row.id) as Record<string, unknown> | undefined;
-      if (full) {
-        wss.broadcast({
-          type: 'threshold_alert_updated',
-          alert: mapAlertRow(full),
-        });
-      }
-    }
+  } finally {
+    checking = false;
   }
 }
 
@@ -340,11 +238,12 @@ function fmtDate(d: Date) {
 }
 
 async function sendConsolidatedTeamsNotification(
+  userId: string,
   sessions: BreachingSession[],
   costThreshold: number,
   durationThresholdMs: number,
 ) {
-  const webhook = getPreference('teamsWebhookUrl');
+  const webhook = await getPreference(userId, 'teamsWebhookUrl');
   if (!webhook) return;
 
   const publicUrl = env.AGENTWATCH_PUBLIC_URL || `http://localhost:${env.PORT}`;
@@ -509,12 +408,10 @@ async function sendConsolidatedTeamsNotification(
     });
 
     if (res.ok) {
-      const db = getDatabase();
-      const ids = sessions.map((s) => s.sessionId);
-      const placeholders = ids.map(() => '?').join(',');
-      db.prepare(
-        `UPDATE threshold_alerts SET notified_teams = 1 WHERE session_id IN (${placeholders}) AND status = 'active'`,
-      ).run(...ids);
+      await markNotifiedInTeams(
+        userId,
+        sessions.map((s) => s.sessionId),
+      );
       console.log(
         `> Teams alert sent — ${deduped.length} session(s), total ${fmtCost(totalCost)}`,
       );

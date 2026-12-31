@@ -1,4 +1,8 @@
-import type Database from 'better-sqlite3';
+import { and, eq, inArray, or } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { sessionOwnedBy } from '@/lib/db/ownership';
+import { agents, conversations } from '@/lib/db/schema/sessions';
+import { agentIndexOrder } from '@/lib/services/session-ingester';
 import { parseJsonlFile } from '@/lib/parser/jsonl-parser';
 import type { SearchResult } from '@/types/session';
 import type { ParsedMessage } from '@/lib/parser/jsonl-parser';
@@ -61,29 +65,37 @@ export interface SessionSearchOptions {
   limit: number;
 }
 
-/** Finds messages in every agent of a session that contain the query, oldest first. */
-export function searchSessionMessages(
-  db: Database.Database,
+/**
+ * Finds messages in every agent of a session that contain the query, oldest
+ * first; nothing unless the session is `userId`'s.
+ */
+export async function searchSessionMessages(
+  userId: string,
   id: string,
   { q, agentTypes, roles, page, limit }: SessionSearchOptions,
 ) {
-  let sql =
-    'SELECT id, type, subagent_type, description, jsonl_path FROM agents WHERE session_id = ?';
-  const args: unknown[] = [id];
-
-  if (agentTypes.length > 0) {
-    const placeholders = agentTypes.map(() => '?').join(',');
-    sql += ` AND (type IN (${placeholders}) OR subagent_type IN (${placeholders}))`;
-    args.push(...agentTypes, ...agentTypes);
-  }
-
-  const agentRows = db.prepare(sql).all(...args) as Array<{
-    id: string;
-    type: string;
-    subagent_type: string | null;
-    description: string | null;
-    jsonl_path: string | null;
-  }>;
+  const agentRows = await getDb()
+    .select({
+      id: agents.id,
+      type: agents.type,
+      subagent_type: agents.subagentType,
+      description: agents.description,
+      jsonl_path: agents.jsonlPath,
+    })
+    .from(agents)
+    .innerJoin(conversations, sessionOwnedBy(userId, agents.sessionId))
+    .where(
+      and(
+        eq(agents.sessionId, id),
+        agentTypes.length > 0
+          ? or(
+              inArray(agents.type, agentTypes),
+              inArray(agents.subagentType, agentTypes),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(...agentIndexOrder);
 
   const results: SearchResult[] = [];
   const qLower = q.toLowerCase();

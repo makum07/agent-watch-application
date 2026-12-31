@@ -52,9 +52,17 @@ export interface AnalysisPromptData {
   agentJsonlPaths?: Map<string, string>;
   agentJsonlStats?: Map<string, { lines: number; sizeBytes: number }>;
   agentToolTimelines?: Map<string, PromptToolCall[]>;
-  artifacts?: Array<Record<string, unknown>>;
-  feedbackItems?: Array<Record<string, unknown>>;
-  improvementCycles?: Array<Record<string, unknown>>;
+  artifacts?: Array<{ filePath: string; type: string; agentId: string }>;
+  feedbackItems?: Array<{
+    category: string;
+    text: string;
+    agentName: string | null;
+  }>;
+  improvementCycles?: Array<{
+    cycleNumber: number;
+    status: string | null;
+    generatedPrompt: string;
+  }>;
   skillDefinitionPaths?: Map<string, string>;
   agentDefinitionPaths?: Map<string, string>;
   priorExecutionAnalyses?: Array<{
@@ -263,7 +271,7 @@ export function generateExecutionAnalysisPrompt(
     );
     for (const fb of feedbackItems) {
       lines.push(
-        `- [${fb.category}] ${fb.text} *(${fb.agent_name || 'unknown'})*`,
+        `- [${fb.category}] ${fb.text} *(${fb.agentName || 'unknown'})*`,
       );
     }
     lines.push('');
@@ -277,9 +285,8 @@ export function generateExecutionAnalysisPrompt(
     // section with copies that add no signal.
     const seenPreviews = new Set<string>();
     const dedupedCycles = improvementCycles.filter((cycle) => {
-      const p =
-        (cycle.generated_prompt as string | undefined)?.slice(0, 200) ?? '';
-      const key = p || `#${cycle.cycle_number}`;
+      const p = cycle.generatedPrompt.slice(0, 200);
+      const key = p || `#${cycle.cycleNumber}`;
       if (seenPreviews.has(key)) return false;
       seenPreviews.add(key);
       return true;
@@ -293,9 +300,9 @@ export function generateExecutionAnalysisPrompt(
       `If a cycle below addressed an issue and this session shows the same failure pattern anyway, that is a regression worth flagging as high severity — do not suppress it just because it resembles something "already addressed." Only skip re-recommending fixes that are visibly absent from this session's failures.`,
     );
     for (const cycle of dedupedCycles) {
-      const p = cycle.generated_prompt as string | undefined;
+      const p = cycle.generatedPrompt;
       lines.push(
-        `- Cycle #${cycle.cycle_number} (${cycle.status})${p ? ': ' + p.slice(0, 200) + (p.length > 200 ? '…' : '') : ''}`,
+        `- Cycle #${cycle.cycleNumber} (${cycle.status})${p ? ': ' + p.slice(0, 200) + (p.length > 200 ? '…' : '') : ''}`,
       );
     }
     lines.push('');
@@ -548,13 +555,13 @@ export function generateExecutionAnalysisPrompt(
       { type: string; agentName: string }
     >();
     for (const art of artifacts) {
-      const fp = art.file_path as string;
-      const agentName = art.agent_id
+      const fp = art.filePath;
+      const agentName = art.agentId
         ? session.agents
-            .find((a) => a.id === art.agent_id)
-            ?.description?.slice(0, 40) || (art.agent_id as string).slice(0, 12)
+            .find((a) => a.id === art.agentId)
+            ?.description?.slice(0, 40) || art.agentId.slice(0, 12)
         : 'unknown';
-      uniqueArtifacts.set(fp, { type: art.type as string, agentName });
+      uniqueArtifacts.set(fp, { type: art.type, agentName });
     }
     lines.push(`## Artifacts (${uniqueArtifacts.size} files produced)\n`);
     let count = 0;

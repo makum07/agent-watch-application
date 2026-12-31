@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSources, addCustomSource } from '@/lib/sources';
 import { toSourceStatuses } from '@/features/sources/server/source-status';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function GET() {
+export const GET = withUser(async () => {
   return NextResponse.json({ sources: toSourceStatuses(getSources()) });
-}
+});
 
-export async function POST(req: NextRequest) {
+export const POST = withUser(async (req: NextRequest) => {
   try {
     const { label, path } = await req.json();
     if (typeof label !== 'string' || typeof path !== 'string') {
@@ -24,4 +25,4 @@ export async function POST(req: NextRequest) {
       { status: 400 },
     );
   }
-}
+});

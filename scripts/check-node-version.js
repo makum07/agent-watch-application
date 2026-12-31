@@ -1,5 +1,5 @@
 const REQUIRED =
-  '20.x, 22.x, 23.x, 24.x, 25.x, or 26.x (21.x is not supported by better-sqlite3)';
+  '20.x, 22.x, 23.x, 24.x, 25.x, or 26.x (21.x is not supported by Vite and Vitest)';
 
 const major = parseInt(process.versions.node.split('.')[0], 10);
 const ok = major >= 20 && major !== 21;

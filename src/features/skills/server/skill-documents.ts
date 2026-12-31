@@ -1,66 +1,88 @@
 import crypto from 'crypto';
 import fs from 'fs';
-import { getDatabase } from '@/lib/db/database';
+import { and, desc, eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { skillContextFiles } from '@/lib/db/schema/skills';
+import { stripNul } from '@/lib/db/write-helpers';
 import type { SkillContextFile } from '@/types/skills';
+import { isSkillVisible } from './skill-visibility';
 
-// Stores the documents attached to one skill (project-wide ones are in project-context.ts).
+// Stores the documents attached to one skill (project-wide ones are in
+// project-context.ts). The files stay on disk under data/; only their rows
+// are in the database. Each document is its uploader's (ADR-0009).
 
-function mapContextFileRow(row: Record<string, unknown>): SkillContextFile {
+/** The condition "this document is `userId`'s". */
+function ownFile(userId: string, fileId: string) {
+  return and(
+    eq(skillContextFiles.id, fileId),
+    eq(skillContextFiles.userId, userId),
+  );
+}
+
+function mapContextFileRow(
+  row: typeof skillContextFiles.$inferSelect,
+): SkillContextFile {
   return {
-    id: row.id as string,
-    skillId: row.skill_id as string,
-    filename: row.filename as string,
-    mimeType: row.mime_type as string,
-    fileSize: row.file_size as number,
-    textPath: (row.text_path as string) ?? null,
-    extractedText: row.extracted_text as string,
-    createdAt: new Date(row.created_at as number).toISOString(),
+    id: row.id,
+    skillId: row.skillId,
+    filename: row.filename,
+    mimeType: row.mimeType,
+    fileSize: row.fileSize,
+    textPath: row.textPath ?? null,
+    extractedText: row.extractedText,
+    createdAt: new Date(row.createdAt).toISOString(),
   };
 }
 
-export function listContextFiles(
+export async function listContextFiles(
+  userId: string,
   skillId: string,
-  sourceId?: string,
-): SkillContextFile[] {
-  const db = getDatabase(sourceId);
-  const rows = db
-    .prepare(
-      'SELECT * FROM skill_context_files WHERE skill_id = ? ORDER BY created_at DESC',
+): Promise<SkillContextFile[]> {
+  const rows = await getDb()
+    .select()
+    .from(skillContextFiles)
+    .where(
+      and(
+        eq(skillContextFiles.skillId, skillId),
+        eq(skillContextFiles.userId, userId),
+      ),
     )
-    .all(skillId) as Array<Record<string, unknown>>;
+    .orderBy(desc(skillContextFiles.createdAt));
   return rows.map(mapContextFileRow);
 }
 
-export function getContextFile(
+export async function getContextFile(
+  userId: string,
   fileId: string,
-  sourceId?: string,
-): SkillContextFile | null {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare('SELECT * FROM skill_context_files WHERE id = ?')
-    .get(fileId) as Record<string, unknown> | undefined;
+): Promise<SkillContextFile | null> {
+  const [row] = await getDb()
+    .select()
+    .from(skillContextFiles)
+    .where(ownFile(userId, fileId));
   return row ? mapContextFileRow(row) : null;
 }
 
 // For image context files, "viewing" the file means previewing the raw
 // bytes, not the extracted-text placeholder (see extractContextFileText).
-export function getContextFileRawBuffer(
+export async function getContextFileRawBuffer(
+  userId: string,
   fileId: string,
-  sourceId?: string,
-): Buffer | null {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare('SELECT raw_path FROM skill_context_files WHERE id = ?')
-    .get(fileId) as { raw_path: string } | undefined;
+): Promise<Buffer | null> {
+  const [row] = await getDb()
+    .select({ rawPath: skillContextFiles.rawPath })
+    .from(skillContextFiles)
+    .where(ownFile(userId, fileId));
   if (!row) return null;
   try {
-    return fs.readFileSync(row.raw_path);
+    return fs.readFileSync(row.rawPath);
   } catch {
     return null;
   }
 }
 
-export function createContextFile(
+/** Returns null when `userId` cannot see the skill. */
+export async function createContextFile(
+  userId: string,
   skillId: string,
   filename: string,
   mimeType: string,
@@ -68,49 +90,41 @@ export function createContextFile(
   rawPath: string,
   textPath: string,
   extractedText: string,
-  sourceId?: string,
-): SkillContextFile {
-  const db = getDatabase(sourceId);
-  const id = crypto.randomUUID();
-  const now = Date.now();
-
-  db.prepare(
-    `
-    INSERT INTO skill_context_files (id, skill_id, filename, mime_type, file_size, raw_path, text_path, extracted_text, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  ).run(
-    id,
-    skillId,
-    filename,
-    mimeType,
-    fileSize,
-    rawPath,
-    textPath,
-    extractedText,
-    now,
-  );
-
-  return {
-    id,
-    skillId,
-    filename,
-    mimeType,
-    fileSize,
-    textPath,
-    extractedText,
-    createdAt: new Date(now).toISOString(),
-  };
+): Promise<SkillContextFile | null> {
+  if (!(await isSkillVisible(userId, skillId))) return null;
+  const [row] = await getDb()
+    .insert(skillContextFiles)
+    .values({
+      id: crypto.randomUUID(),
+      userId,
+      skillId,
+      filename: stripNul(filename),
+      mimeType,
+      fileSize,
+      rawPath,
+      textPath,
+      // Text extracted from an uploaded document may contain NUL characters.
+      extractedText: stripNul(extractedText),
+      createdAt: Date.now(),
+    })
+    .returning();
+  return mapContextFileRow(row);
 }
 
-export function deleteContextFile(fileId: string, sourceId?: string): void {
-  const db = getDatabase(sourceId);
-  const row = db
-    .prepare('SELECT raw_path, text_path FROM skill_context_files WHERE id = ?')
-    .get(fileId) as { raw_path: string; text_path: string | null } | undefined;
-  db.prepare('DELETE FROM skill_context_files WHERE id = ?').run(fileId);
-  if (row) {
-    for (const p of [row.raw_path, row.text_path]) {
+/** Returns false when the user has no document with this id. */
+export async function deleteContextFile(
+  userId: string,
+  fileId: string,
+): Promise<boolean> {
+  const deleted = await getDb()
+    .delete(skillContextFiles)
+    .where(ownFile(userId, fileId))
+    .returning({
+      rawPath: skillContextFiles.rawPath,
+      textPath: skillContextFiles.textPath,
+    });
+  for (const row of deleted) {
+    for (const p of [row.rawPath, row.textPath]) {
       if (!p) continue;
       try {
         fs.unlinkSync(p);
@@ -119,4 +133,5 @@ export function deleteContextFile(fileId: string, sourceId?: string): void {
       }
     }
   }
+  return deleted.length > 0;
 }

@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   listAnalysisCycles,
-  getNextCycleNumber,
   createAnalysisCycle,
 } from '@/features/skills/server/skill-analysis-cycles';
 import {
@@ -13,87 +12,105 @@ import {
   generatePromptPreview,
 } from '@/features/skills/server/skill-analysis-prompt';
 import { runSkillAnalysis } from '@/features/skills/server/self-healing-controller';
+import { isSkillVisible } from '@/features/skills/server/skill-visibility';
 import { resolveSourceFromRequest } from '@/lib/api/resolve-source';
+import { withUser } from '@/lib/auth/current-user';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> },
-) {
-  try {
-    const { skillId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
-
-    const preview = req.nextUrl.searchParams.get('preview');
-    if (preview === '1') {
-      const prompt = generatePromptPreview(skillId, sourceId);
-      if (!prompt)
-        return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
-      return NextResponse.json({ prompt });
-    }
-
-    const cycles = listAnalysisCycles(skillId, sourceId);
-    return NextResponse.json({ cycles });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
-
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ skillId: string }> },
-) {
-  try {
-    const { skillId } = await params;
-    const sourceId = await resolveSourceFromRequest(req);
-    let customPrompt: string | undefined;
-    let model: string | undefined;
-
+export const GET = withUser(
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ skillId: string }> },
+    user,
+  ) => {
     try {
-      const body = await req.json();
-      customPrompt = body.customPrompt;
-      model = body.model;
-    } catch {
-      // No body — that's fine
+      const { skillId } = await params;
+      const sourceId = await resolveSourceFromRequest(req);
+
+      const preview = req.nextUrl.searchParams.get('preview');
+      if (preview === '1') {
+        const prompt = await generatePromptPreview(user.id, skillId, sourceId);
+        if (!prompt)
+          return NextResponse.json(
+            { error: 'Skill not found' },
+            { status: 404 },
+          );
+        return NextResponse.json({ prompt });
+      }
+
+      if (!(await isSkillVisible(user.id, skillId)))
+        return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
+      const cycles = await listAnalysisCycles(user.id, skillId);
+      return NextResponse.json({ cycles });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
     }
+  },
+);
 
-    const detail = getSkillDetail(skillId, sourceId);
-    if (!detail) {
-      return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
-    }
+export const POST = withUser(
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ skillId: string }> },
+    user,
+  ) => {
+    try {
+      const { skillId } = await params;
+      const sourceId = await resolveSourceFromRequest(req);
+      let customPrompt: string | undefined;
+      let model: string | undefined;
 
-    const cycleNumber = getNextCycleNumber(skillId, sourceId);
-    const prompt =
-      customPrompt ||
-      generatePromptPreview(skillId, sourceId) ||
-      generateAnalysisPrompt(detail.skill, detail);
+      try {
+        const body = await req.json();
+        customPrompt = body.customPrompt;
+        model = body.model;
+      } catch {
+        // No body — that's fine
+      }
 
-    const sessionIds = [
-      ...new Set(detail.recentExecutions.map((e) => e.sessionId)),
-    ];
-    const feedbackIds = listSkillFeedbackIds(skillId, sourceId);
+      const detail = await getSkillDetail(user.id, skillId, sourceId);
+      if (!detail) {
+        return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
+      }
 
-    const cycle = createAnalysisCycle(
-      skillId,
-      cycleNumber,
-      'manual',
-      prompt,
-      sessionIds,
-      feedbackIds,
-      sourceId,
-    );
+      const prompt =
+        customPrompt ||
+        (await generatePromptPreview(user.id, skillId, sourceId)) ||
+        generateAnalysisPrompt(detail.skill, detail);
 
-    setImmediate(() => {
-      runSkillAnalysis(cycle.id, skillId, customPrompt, sourceId, model).catch(
-        (err) => {
-          console.error('Skill analysis failed:', err);
-        },
+      const sessionIds = [
+        ...new Set(detail.recentExecutions.map((e) => e.sessionId)),
+      ];
+      const feedbackIds = await listSkillFeedbackIds(user.id, skillId);
+
+      const cycle = await createAnalysisCycle(
+        user.id,
+        skillId,
+        'manual',
+        prompt,
+        sessionIds,
+        feedbackIds,
       );
-    });
+      if (!cycle)
+        return NextResponse.json({ error: 'Skill not found' }, { status: 404 });
 
-    return NextResponse.json(cycle, { status: 201 });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+      setImmediate(() => {
+        runSkillAnalysis(
+          user.id,
+          cycle.id,
+          skillId,
+          customPrompt,
+          sourceId,
+          model,
+        ).catch((err) => {
+          console.error('Skill analysis failed:', err);
+        });
+      });
+
+      return NextResponse.json(cycle, { status: 201 });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
+    }
+  },
+);

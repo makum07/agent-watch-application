@@ -1,31 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAgentMessages } from '@/lib/services/session-ingester';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string; agentId: string }> },
-) {
-  try {
-    const { id, agentId } = await params;
-    const url = new URL(req.url);
-    const page = parseInt(url.searchParams.get('page') || '0', 10);
-    const limit = parseInt(url.searchParams.get('limit') || '50', 10);
+export const GET = withUser(
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string; agentId: string }> },
+    user,
+  ) => {
+    try {
+      const { id, agentId } = await params;
+      const url = new URL(req.url);
+      const page = parseInt(url.searchParams.get('page') || '0', 10);
+      const limit = parseInt(url.searchParams.get('limit') || '50', 10);
 
-    const sourceId = url.searchParams.get('source') ?? undefined;
-    const result = getAgentMessages(
-      id,
-      agentId,
-      page,
-      Math.min(limit, 100),
-      sourceId,
-    );
+      const result = await getAgentMessages(
+        user.id,
+        id,
+        agentId,
+        page,
+        Math.min(limit, 100),
+      );
 
-    if (!result) {
-      return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
+      if (!result) {
+        return NextResponse.json({ error: 'Agent not found' }, { status: 404 });
+      }
+
+      return NextResponse.json(result);
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
     }
-
-    return NextResponse.json(result);
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+  },
+);

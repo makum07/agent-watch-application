@@ -49,7 +49,7 @@ server.log
 # playwright mcp artifacts
 .playwright-mcp/
 
-# sqlite database (runtime data)
+# database files left by the old SQLite version of AgentWatch (ADR-0003); never commit them
 data/*.db
 data/*.db-shm
 data/*.db-wal
@@ -63,6 +63,7 @@ data/project-attachments/
 
 # live-synced model pricing cache (runtime data — see lib/pricing/default-pricing.json for the committed baseline)
 data/model-pricing.json
+data/local-settings.json
 
 # Claude Code internals
 .claude/worktrees/

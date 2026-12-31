@@ -597,15 +597,17 @@ export function generateAnalysisPrompt(
   return lines.join('\n');
 }
 
-export function generatePromptPreview(
+/** The analysis prompt for the user's view of a skill; null when they cannot see it. */
+export async function generatePromptPreview(
+  userId: string,
   skillId: string,
   sourceId?: string,
-): string | null {
-  const detail = getSkillDetail(skillId, sourceId);
+): Promise<string | null> {
+  const detail = await getSkillDetail(userId, skillId, sourceId);
   if (!detail) return null;
   const skillCwd = resolveSkillProjectCwd(detail.skill.project, sourceId);
   const externalDirs = skillCwd
-    ? resolveExternalSkillDirs(skillId, skillCwd, sourceId)
+    ? await resolveExternalSkillDirs(userId, skillId, skillCwd)
     : [];
   const definition = getWslDistro(sourceId)
     ? null

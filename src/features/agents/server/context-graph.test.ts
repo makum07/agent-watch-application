@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getDatabase } from '@/lib/db/database';
 import {
+  fixtureOwner,
   insertAgent,
   insertSession,
   resetSessions,
 } from '@/testing/session-fixtures';
+import { createTestUser } from '@/testing/users';
 import {
   assignRounds,
   buildContextGraph,
@@ -15,9 +16,9 @@ const MIN = 60_000;
 const report =
   'The audit found three failing integration tests in the billing module and a flaky retry loop.';
 
-beforeEach(() => {
-  resetSessions();
-  insertSession('s1');
+beforeEach(async () => {
+  await resetSessions();
+  await insertSession('s1');
 });
 
 describe('assignRounds', () => {
@@ -50,36 +51,38 @@ describe('containsExcerpt', () => {
 });
 
 describe('buildContextGraph', () => {
-  it('links an agent whose prompt quotes an earlier agent response', () => {
-    insertAgent({
+  it('links an agent whose prompt quotes an earlier agent response', async () => {
+    await insertAgent({
       id: 'auditor',
       sessionId: 's1',
       response: report,
       startTime: 0,
       endTime: MIN,
     });
-    insertAgent({
+    await insertAgent({
       id: 'fixer',
       sessionId: 's1',
       prompt: `Fix these: ${report}`,
       startTime: 2 * MIN,
     });
-    insertAgent({
+    await insertAgent({
       id: 'root',
       sessionId: 's1',
       depth: 0,
       type: 'orchestrator',
     });
 
-    const graph = buildContextGraph(getDatabase(), 's1');
+    const graph = await buildContextGraph(await fixtureOwner(), 's1');
 
     expect(graph).toEqual({
       auditor: { round: 1, delegatedBy: [], consumedBy: ['fixer'] },
       fixer: { round: 1, delegatedBy: ['auditor'], consumedBy: [] },
     });
+    // Another user sees nothing of the session (ADR-0009).
+    expect(await buildContextGraph(await createTestUser(), 's1')).toEqual({});
   });
 
-  it('is empty for a session with no subagents', () => {
-    expect(buildContextGraph(getDatabase(), 's1')).toEqual({});
+  it('is empty for a session with no subagents', async () => {
+    expect(await buildContextGraph(await fixtureOwner(), 's1')).toEqual({});
   });
 });

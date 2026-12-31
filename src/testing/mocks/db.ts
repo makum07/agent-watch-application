@@ -7,6 +7,7 @@ import type { ThresholdAlert } from '@/types/events';
 import type { FeedbackItem, ImprovementCycle } from '@/types/feedback';
 import type { SessionHistory } from '@/types/history';
 import type { SearchResult, Session } from '@/types/session';
+import type { User } from '@/types/user';
 import type { WorkspaceSnapshot } from '@/types/workspace';
 import type {
   ProjectContextFileSummary,
@@ -19,6 +20,10 @@ import type {
 // In-memory state behind the MSW handlers; reset before every test.
 
 export type MockDb = {
+  /** Accounts Better Auth's mocked routes know, with their passwords. */
+  users: Array<User & { password: string }>;
+  /** Whoever the browser is signed in as; null when signed out. */
+  currentUser: User | null;
   sources: SourceStatus[];
   alerts: ThresholdAlert[];
   preferences: Record<string, unknown>;
@@ -53,8 +58,16 @@ export type MockDb = {
   workspaceSnapshots: WorkspaceSnapshot[];
 };
 
+export const testUser: User = {
+  id: 'user-1',
+  email: 'dev@example.com',
+  name: 'Dev User',
+};
+
 function initialDb(): MockDb {
   return {
+    users: [{ ...testUser, password: 'correct-horse-battery' }],
+    currentUser: testUser,
     sources: [
       {
         id: 'default',

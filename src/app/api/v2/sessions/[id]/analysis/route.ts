@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDatabase } from '@/lib/db/database';
 import { ingestSession } from '@/lib/services/session-ingester';
 import { resolveSessionSource } from '@/lib/api/resolve-source';
 import { getWsServer } from '@/lib/websocket/ws-server';
@@ -11,114 +10,139 @@ import {
   deleteAnalysisCycle,
   listAnalysisCycles,
 } from '@/features/execution-analysis/server/analysis-cycles';
+import { withUser } from '@/lib/auth/current-user';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id: sessionId } = await params;
-    const sourceId = await resolveSessionSource(req, sessionId);
-    const db = getDatabase(sourceId);
+export const GET = withUser(
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
+    try {
+      const { id: sessionId } = await params;
+      const sourceId = await resolveSessionSource(req, user.id, sessionId);
 
-    const preview = req.nextUrl.searchParams.get('preview');
-    if (preview === '1') {
-      const session = ingestSession(sessionId, sourceId);
-      if (!session)
+      const preview = req.nextUrl.searchParams.get('preview');
+      if (preview === '1') {
+        const session = await ingestSession(user.id, sessionId, sourceId);
+        const promptData =
+          session &&
+          (await buildPromptData(user.id, sessionId, session, sourceId));
+        if (!promptData)
+          return NextResponse.json(
+            { error: 'Session not found' },
+            { status: 404 },
+          );
+        const prompt = generateExecutionAnalysisPrompt(promptData);
+        return NextResponse.json({ prompt });
+      }
+
+      return NextResponse.json({
+        cycles: await listAnalysisCycles(user.id, sessionId),
+      });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
+    }
+  },
+);
+
+export const POST = withUser(
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
+    try {
+      const { id: sessionId } = await params;
+      const sourceId = await resolveSessionSource(req, user.id, sessionId);
+
+      const session = await ingestSession(user.id, sessionId, sourceId);
+      if (!session) {
         return NextResponse.json(
           { error: 'Session not found' },
           { status: 404 },
         );
+      }
 
-      const promptData = buildPromptData(sessionId, session, db, sourceId);
-      const prompt = generateExecutionAnalysisPrompt(promptData);
-      return NextResponse.json({ prompt });
-    }
+      if (!getWsServer()) {
+        return NextResponse.json(
+          {
+            error:
+              'WebSocket server is not running. Start with "npm run dev:server" to enable live streaming.',
+          },
+          { status: 503 },
+        );
+      }
 
-    return NextResponse.json({ cycles: listAnalysisCycles(db, sessionId) });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+      let customPrompt: string | undefined;
+      let model: string | undefined;
+      try {
+        const body = await req.json();
+        customPrompt = body.customPrompt;
+        model = body.model;
+      } catch {
+        /* no body is fine */
+      }
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id: sessionId } = await params;
-    const sourceId = await resolveSessionSource(req, sessionId);
-    const db = getDatabase(sourceId);
-
-    const session = ingestSession(sessionId, sourceId);
-    if (!session) {
-      return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    }
-
-    if (!getWsServer()) {
-      return NextResponse.json(
-        {
-          error:
-            'WebSocket server is not running. Start with "npm run dev:server" to enable live streaming.',
-        },
-        { status: 503 },
-      );
-    }
-
-    let customPrompt: string | undefined;
-    let model: string | undefined;
-    try {
-      const body = await req.json();
-      customPrompt = body.customPrompt;
-      model = body.model;
-    } catch {
-      /* no body is fine */
-    }
-
-    const promptData = buildPromptData(sessionId, session, db, sourceId);
-    const prompt =
-      customPrompt?.trim() || generateExecutionAnalysisPrompt(promptData);
-
-    const cycle = createAnalysisCycle(db, sessionId, prompt);
-
-    setImmediate(() => {
-      runExecutionAnalysis(
-        cycle.id,
+      const promptData = await buildPromptData(
+        user.id,
         sessionId,
-        prompt,
-        promptData.projectDir,
-        promptData.externalSkillDirs,
+        session,
         sourceId,
-        model,
-      ).catch((err) => {
-        console.error('Execution analysis failed:', err);
+      );
+      const prompt =
+        promptData &&
+        (customPrompt?.trim() || generateExecutionAnalysisPrompt(promptData));
+      const cycle =
+        prompt && (await createAnalysisCycle(user.id, sessionId, prompt));
+      if (!promptData || !prompt || !cycle) {
+        return NextResponse.json(
+          { error: 'Session not found' },
+          { status: 404 },
+        );
+      }
+
+      setImmediate(() => {
+        runExecutionAnalysis(
+          user.id,
+          cycle.id,
+          sessionId,
+          prompt,
+          promptData.projectDir,
+          promptData.externalSkillDirs,
+          sourceId,
+          model,
+        ).catch((err) => {
+          console.error('Execution analysis failed:', err);
+        });
       });
-    });
 
-    return NextResponse.json(cycle, { status: 201 });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+      return NextResponse.json(cycle, { status: 201 });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
+    }
+  },
+);
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    const { id: sessionId } = await params;
-    const sourceId = await resolveSessionSource(req, sessionId);
-    const db = getDatabase(sourceId);
-    const cycleId = req.nextUrl.searchParams.get('cycleId');
-    if (!cycleId)
-      return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
+export const DELETE = withUser(
+  async (
+    req: NextRequest,
+    { params }: { params: Promise<{ id: string }> },
+    user,
+  ) => {
+    try {
+      const { id: sessionId } = await params;
+      const cycleId = req.nextUrl.searchParams.get('cycleId');
+      if (!cycleId)
+        return NextResponse.json({ error: 'Missing cycleId' }, { status: 400 });
 
-    if (!deleteAnalysisCycle(db, sessionId, cycleId))
-      return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
-  }
-}
+      if (!(await deleteAnalysisCycle(user.id, sessionId, cycleId)))
+        return NextResponse.json({ error: 'Cycle not found' }, { status: 404 });
+      return NextResponse.json({ ok: true });
+    } catch (err) {
+      return NextResponse.json({ error: String(err) }, { status: 500 });
+    }
+  },
+);

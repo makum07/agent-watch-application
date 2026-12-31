@@ -42,7 +42,7 @@ function pushEvent(event: Record<string, unknown>) {
 describe('skills dashboard', () => {
   it('lists skills most used first and narrows them to a project', async () => {
     const { user } = renderApp(
-      <SkillsDashboard sourceSwitcher={null} search={null} />,
+      <SkillsDashboard navbarRight={null} search={null} />,
     );
 
     const names = await screen.findAllByText(/^\/(code-review|deploy)$/);
@@ -59,7 +59,7 @@ describe('skills dashboard', () => {
 
   it('syncs the registry and reloads the list', async () => {
     const { user } = renderApp(
-      <SkillsDashboard sourceSwitcher={null} search={null} />,
+      <SkillsDashboard navbarRight={null} search={null} />,
     );
     await screen.findByText('/deploy');
     db.skills.push(buildSkill({ id: 'skill-3', name: 'triage' }));
@@ -74,7 +74,7 @@ describe('skills dashboard', () => {
         HttpResponse.json({ error: 'database is locked' }, { status: 500 }),
       ),
     );
-    renderApp(<SkillsDashboard sourceSwitcher={null} search={null} />);
+    renderApp(<SkillsDashboard navbarRight={null} search={null} />);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'database is locked',
     );

@@ -1,16 +1,21 @@
-import path from 'path';
-import { getDatabase } from '@/lib/db/database';
+import { eq, sql } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { skills } from '@/lib/db/schema/skills';
 import { getWsServer } from '@/lib/websocket/ws-server';
 import type {
   AnalysisRecommendation,
   SkillGrowthOpportunity,
   PhaseGrowthOpportunity,
 } from '@/types/skills';
-import { getSkillDetail, checkSelfHealingThreshold } from './skill-registry';
 import {
-  getNextCycleNumber,
+  getSkillDetail,
+  checkSelfHealingThreshold,
+  listSkillFeedbackIds,
+} from './skill-registry';
+import {
   createAnalysisCycle,
   updateAnalysisCycle,
+  type AnalysisCycleUpdate,
 } from './skill-analysis-cycles';
 import {
   registerActiveCycle,
@@ -43,25 +48,60 @@ import {
   resolveSkillDefinitionPath,
 } from './skill-definition';
 
+// A run outlives the request that started it, so a failed write has no
+// caller to go to: log it instead of letting it become an unhandled
+// rejection that stops the server.
+function updateInBackground(
+  userId: string,
+  cycleId: string,
+  updates: AnalysisCycleUpdate,
+): void {
+  updateAnalysisCycle(userId, cycleId, updates).catch((err) =>
+    console.error(`Could not update skill analysis cycle ${cycleId}:`, err),
+  );
+}
+
+/** Records a failure even when the fuller update is what failed to save. */
+async function markFailed(
+  userId: string,
+  cycleId: string,
+  updates: AnalysisCycleUpdate = {},
+): Promise<void> {
+  try {
+    await updateAnalysisCycle(userId, cycleId, {
+      ...updates,
+      status: 'failed',
+    });
+  } catch {
+    await updateAnalysisCycle(userId, cycleId, { status: 'failed' }).catch(
+      (err) =>
+        console.error(
+          `Could not record the failure of skill analysis cycle ${cycleId}:`,
+          err,
+        ),
+    );
+  }
+}
+
 export async function runSkillAnalysis(
+  userId: string,
   cycleId: string,
   skillId: string,
   customPrompt?: string,
   sourceId?: string,
   model?: string,
 ): Promise<void> {
-  const db = getDatabase(sourceId);
   const resolvedModel = sanitizeClaudeCliModel(model);
 
-  const broadcast = createCycleBroadcaster({ skillId, cycleId });
+  const broadcast = createCycleBroadcaster(userId, { skillId, cycleId });
   const log = createStreamLogger('sa');
 
   try {
     broadcast('skill_analysis_started', {});
 
-    const detail = getSkillDetail(skillId, sourceId);
+    const detail = await getSkillDetail(userId, skillId, sourceId);
     if (!detail) {
-      updateAnalysisCycle(cycleId, { status: 'failed' }, sourceId);
+      await updateAnalysisCycle(userId, cycleId, { status: 'failed' });
       broadcast('skill_analysis_failed', { error: 'Skill not found' });
       return;
     }
@@ -74,7 +114,7 @@ export async function runSkillAnalysis(
     });
 
     const externalDirs = skillCwd
-      ? resolveExternalSkillDirs(skillId, skillCwd, sourceId)
+      ? await resolveExternalSkillDirs(userId, skillId, skillCwd)
       : [];
 
     // WSL-sourced skill: cwd is a native Linux path — a Windows-side spawn
@@ -106,11 +146,10 @@ export async function runSkillAnalysis(
       const resolvedActualModel = extractResolvedModel(event);
       const cliSessionId = extractCliSessionId(event);
       if (resolvedActualModel || cliSessionId) {
-        updateAnalysisCycle(
-          cycleId,
-          { model: resolvedActualModel, cliSessionId },
-          sourceId,
-        );
+        updateInBackground(userId, cycleId, {
+          model: resolvedActualModel,
+          cliSessionId,
+        });
       }
       for (const entry of translateStreamEvent(event)) log.push(entry);
     }
@@ -140,15 +179,11 @@ export async function runSkillAnalysis(
 
     if (cancelled) {
       log.push({ kind: 'system', text: 'Analysis stopped by user.' });
-      updateAnalysisCycle(
-        cycleId,
-        {
-          status: 'cancelled',
-          analysisResponse: responseText || null,
-          streamEntries: log.entries.length > 0 ? log.entries : null,
-        },
-        sourceId,
-      );
+      await updateAnalysisCycle(userId, cycleId, {
+        status: 'cancelled',
+        analysisResponse: responseText || null,
+        streamEntries: log.entries.length > 0 ? log.entries : null,
+      });
       broadcast('skill_analysis_failed', {
         error: 'Stopped by user',
         cancelled: true,
@@ -163,15 +198,10 @@ export async function runSkillAnalysis(
         kind: 'system',
         text: `Analysis process failed (exit code ${exitCode}): ${errorDetail.slice(0, 500)}`,
       });
-      updateAnalysisCycle(
-        cycleId,
-        {
-          status: 'failed',
-          analysisResponse: responseText || null,
-          streamEntries: log.entries.length > 0 ? log.entries : null,
-        },
-        sourceId,
-      );
+      await markFailed(userId, cycleId, {
+        analysisResponse: responseText || null,
+        streamEntries: log.entries.length > 0 ? log.entries : null,
+      });
       broadcast('skill_analysis_failed', { error: errorDetail.slice(0, 300) });
       return;
     }
@@ -208,10 +238,11 @@ export async function runSkillAnalysis(
       }
     }
 
-    const skillMode = db
-      .prepare('SELECT self_healing_mode FROM skills WHERE id = ?')
-      .get(skillId) as { self_healing_mode: string } | undefined;
-    const mode = skillMode?.self_healing_mode ?? 'analysis_only';
+    const [skillMode] = await getDb()
+      .select({ mode: skills.selfHealingMode })
+      .from(skills)
+      .where(eq(skills.id, skillId));
+    const mode = skillMode?.mode ?? 'analysis_only';
 
     let finalStatus: 'completed' | 'awaiting_review' = 'completed';
     if (mode === 'analysis_and_fix' && fixPrompt) {
@@ -225,55 +256,41 @@ export async function runSkillAnalysis(
       text: `Analysis ${finalStatus}. ${recommendations?.length ?? 0} recommendations generated.`,
     });
 
-    updateAnalysisCycle(
-      cycleId,
-      {
-        analysisResponse: fullResponse,
-        fixPrompt,
-        recommendations,
-        currentStatus,
-        growthOpportunities,
-        phaseGrowthOpportunities,
-        status: finalStatus,
-        streamEntries: log.entries.length > 0 ? log.entries : null,
-      },
-      sourceId,
-    );
+    await updateAnalysisCycle(userId, cycleId, {
+      analysisResponse: fullResponse,
+      fixPrompt,
+      recommendations,
+      currentStatus,
+      growthOpportunities,
+      phaseGrowthOpportunities,
+      status: finalStatus,
+      streamEntries: log.entries.length > 0 ? log.entries : null,
+    });
 
     broadcast('skill_analysis_complete', { status: finalStatus });
 
     if (mode === 'fully_automatic' && fixPrompt) {
-      await applySkillFix(cycleId, skillId, fixPrompt, sourceId, resolvedModel);
+      await applySkillFix(
+        userId,
+        cycleId,
+        skillId,
+        fixPrompt,
+        sourceId,
+        resolvedModel,
+      );
     }
   } catch (err) {
     log.push({ kind: 'system', text: `Analysis failed: ${String(err)}` });
 
-    try {
-      updateAnalysisCycle(
-        cycleId,
-        {
-          status: 'failed',
-          streamEntries: log.entries.length > 0 ? log.entries : null,
-        },
-        sourceId,
-      );
-    } catch (updateErr) {
-      try {
-        getDatabase(sourceId)
-          .prepare(
-            'UPDATE skill_analysis_cycles SET status = ?, completed_at = ? WHERE id = ?',
-          )
-          .run('failed', Date.now(), cycleId);
-      } catch {
-        /* best effort */
-      }
-      console.error('Failed to update analysis cycle:', updateErr);
-    }
+    await markFailed(userId, cycleId, {
+      streamEntries: log.entries.length > 0 ? log.entries : null,
+    });
     broadcast('skill_analysis_failed', { error: String(err) });
   }
 }
 
 export async function applySkillFix(
+  userId: string,
   cycleId: string,
   skillId: string,
   fixPrompt: string,
@@ -282,9 +299,9 @@ export async function applySkillFix(
 ): Promise<void> {
   const resolvedModel = sanitizeClaudeCliModel(model);
   const wss = getWsServer();
-  const broadcast = createCycleBroadcaster({ skillId, cycleId });
+  const broadcast = createCycleBroadcaster(userId, { skillId, cycleId });
 
-  const detail = getSkillDetail(skillId, sourceId);
+  const detail = await getSkillDetail(userId, skillId, sourceId);
   const skillCwd = detail
     ? resolveSkillProjectCwd(detail.skill.project, sourceId)
     : null;
@@ -296,16 +313,21 @@ export async function applySkillFix(
   let unsubscribe: (() => void) | undefined;
 
   try {
-    updateAnalysisCycle(cycleId, { status: 'applying' }, sourceId);
+    await updateAnalysisCycle(userId, cycleId, { status: 'applying' });
 
     const externalDirs = skillCwd
-      ? resolveExternalSkillDirs(skillId, skillCwd, sourceId)
+      ? await resolveExternalSkillDirs(userId, skillId, skillCwd)
       : [];
     const wslDistro = getWslDistro(sourceId);
 
-    unsubscribe = wss?.onClientMessage((msg: Record<string, unknown>) => {
-      if (msg.type === 'permission_response' && msg.cycleId === cycleId) {
-        resolveApproval(msg.requestId as string, msg.approved as boolean);
+    // Only the user who started the cycle may answer its approvals (ADR-0009).
+    unsubscribe = wss?.onClientMessage((msg, fromUserId) => {
+      if (
+        fromUserId === userId &&
+        msg.type === 'permission_response' &&
+        msg.cycleId === cycleId
+      ) {
+        resolveApproval(msg.requestId, msg.approved);
       }
     });
 
@@ -316,17 +338,16 @@ export async function applySkillFix(
         !registeredSessionId
       ) {
         registeredSessionId = event.session_id as string;
-        registerActiveCycle(registeredSessionId, cycleId);
+        registerActiveCycle(registeredSessionId, cycleId, userId);
       }
 
       const resolvedActualModel = extractResolvedModel(event);
       const cliSessionId = extractCliSessionId(event);
       if (resolvedActualModel || cliSessionId) {
-        updateAnalysisCycle(
-          cycleId,
-          { model: resolvedActualModel, cliSessionId },
-          sourceId,
-        );
+        updateInBackground(userId, cycleId, {
+          model: resolvedActualModel,
+          cliSessionId,
+        });
       }
 
       broadcast('skill_analysis_stream_event', { event });
@@ -347,7 +368,7 @@ export async function applySkillFix(
     });
 
     if (cancelled) {
-      updateAnalysisCycle(cycleId, { status: 'cancelled' }, sourceId);
+      await updateAnalysisCycle(userId, cycleId, { status: 'cancelled' });
       broadcast('skill_analysis_failed', {
         error: 'Stopped by user',
         cancelled: true,
@@ -355,15 +376,15 @@ export async function applySkillFix(
       return;
     }
 
-    const db = getDatabase(sourceId);
-    db.prepare(
-      'UPDATE skills SET version = version + 1, updated_at = ? WHERE id = ?',
-    ).run(Date.now(), skillId);
+    await getDb()
+      .update(skills)
+      .set({ version: sql`${skills.version} + 1`, updatedAt: Date.now() })
+      .where(eq(skills.id, skillId));
 
-    updateAnalysisCycle(cycleId, { status: 'completed' }, sourceId);
+    await updateAnalysisCycle(userId, cycleId, { status: 'completed' });
     broadcast('skill_analysis_complete', { status: 'completed' });
   } catch (err) {
-    updateAnalysisCycle(cycleId, { status: 'failed' }, sourceId);
+    await markFailed(userId, cycleId);
     broadcast('skill_analysis_failed', { error: String(err) });
   } finally {
     unsubscribe?.();
@@ -373,49 +394,39 @@ export async function applySkillFix(
 }
 
 export async function triggerAutoAnalysis(
+  userId: string,
   skillId: string,
   sourceId?: string,
 ): Promise<void> {
-  if (!checkSelfHealingThreshold(skillId, sourceId)) return;
+  if (!(await checkSelfHealingThreshold(userId, skillId))) return;
 
-  const detail = getSkillDetail(skillId, sourceId);
+  const detail = await getSkillDetail(userId, skillId, sourceId);
   if (!detail) return;
 
-  const cycleNumber = getNextCycleNumber(skillId, sourceId);
   const prompt =
-    generatePromptPreview(skillId, sourceId) ??
+    (await generatePromptPreview(userId, skillId, sourceId)) ??
     generateAnalysisPrompt(detail.skill, detail);
 
   const sessionIds = [
     ...new Set(detail.recentExecutions.map((e) => e.sessionId)),
   ];
-  const feedbackIds: string[] = [];
+  const feedbackIds = await listSkillFeedbackIds(userId, skillId);
 
-  const db = getDatabase(sourceId);
-  const fbRows = db
-    .prepare(
-      `
-    SELECT fi.id FROM feedback_items fi
-    INNER JOIN skill_executions se ON fi.session_id = se.session_id AND fi.agent_id = se.agent_id
-    WHERE se.skill_id = ?
-  `,
-    )
-    .all(skillId) as Array<{ id: string }>;
-  feedbackIds.push(...fbRows.map((r) => r.id));
-
-  const cycle = createAnalysisCycle(
+  const cycle = await createAnalysisCycle(
+    userId,
     skillId,
-    cycleNumber,
     'auto_threshold',
     prompt,
     sessionIds,
     feedbackIds,
-    sourceId,
   );
+  if (!cycle) return;
 
   setImmediate(() => {
-    runSkillAnalysis(cycle.id, skillId, undefined, sourceId).catch((err) => {
-      console.error('Auto skill analysis failed:', err);
-    });
+    runSkillAnalysis(userId, cycle.id, skillId, undefined, sourceId).catch(
+      (err) => {
+        console.error('Auto skill analysis failed:', err);
+      },
+    );
   });
 }

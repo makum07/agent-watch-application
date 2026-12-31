@@ -1,15 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { deleteSnapshot } from '@/features/workspace/server/workspace-snapshots';
-import { resolveSessionSource } from '@/lib/api/resolve-source';
+import { withUser } from '@/lib/auth/current-user';
 
-export async function DELETE(
-  req: NextRequest,
-  { params }: { params: Promise<{ sessionId: string; snapshotId: string }> },
-) {
-  const { sessionId, snapshotId } = await params;
-  const sourceId = await resolveSessionSource(req, sessionId);
-  const deleted = deleteSnapshot(sessionId, snapshotId, sourceId);
-  if (!deleted)
-    return NextResponse.json({ error: 'Not found' }, { status: 404 });
-  return NextResponse.json({ ok: true });
-}
+export const DELETE = withUser(
+  async (
+    _req: NextRequest,
+    { params }: { params: Promise<{ sessionId: string; snapshotId: string }> },
+    user,
+  ) => {
+    const { sessionId, snapshotId } = await params;
+    const deleted = await deleteSnapshot(user.id, sessionId, snapshotId);
+    if (!deleted)
+      return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    return NextResponse.json({ ok: true });
+  },
+);

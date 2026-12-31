@@ -7,7 +7,10 @@ import type {
   AgentTypeGroup,
 } from '@/types/analytics';
 import { estimateAgentCost } from '@/lib/pricing/pricebank';
-import { getDatabase } from '@/lib/db/database';
+import {
+  getAgentFileInfo,
+  getSessionFilePath,
+} from '@/lib/services/session-ingester';
 import { parseJsonlFile, resolveToolCalls } from '@/lib/parser/jsonl-parser';
 
 function agentDisplayName(agent: Agent): string {
@@ -57,7 +60,14 @@ function buildAgentFacts(agent: Agent, parentAgent: Agent | null): AgentFacts {
   };
 }
 
-export function computeExecutionFacts(session: Session): ExecutionFacts {
+/**
+ * Facts computed from a session the caller has loaded for `userId`; the
+ * agents' records are looked up as that user (ADR-0009).
+ */
+export async function computeExecutionFacts(
+  userId: string,
+  session: Session,
+): Promise<ExecutionFacts> {
   const agentById = new Map<string, Agent>();
   for (const a of session.agents) agentById.set(a.id, a);
 
@@ -161,7 +171,7 @@ export function computeExecutionFacts(session: Session): ExecutionFacts {
     }));
 
   const failedToolCategories =
-    totalFailed > 0 ? computeFailedToolCategories(session) : [];
+    totalFailed > 0 ? await computeFailedToolCategories(userId, session) : [];
 
   return {
     summary: {
@@ -220,36 +230,29 @@ function categorizeFailure(toolName: string, result: unknown): string {
   return 'Other';
 }
 
-function resolveAgentJsonlPath(
+async function resolveAgentJsonlPath(
+  userId: string,
   agentId: string,
   sessionId: string,
-): string | null {
-  const db = getDatabase();
-  const agent = db
-    .prepare('SELECT conversation_id, jsonl_path FROM agents WHERE id = ?')
-    .get(agentId) as
-    { conversation_id: string; jsonl_path?: string } | undefined;
+): Promise<string | null> {
+  const agent = await getAgentFileInfo(userId, agentId);
   if (!agent) return null;
 
-  if (agent.jsonl_path && fs.existsSync(agent.jsonl_path)) {
-    return agent.jsonl_path;
+  if (agent.jsonlPath && fs.existsSync(agent.jsonlPath)) {
+    return agent.jsonlPath;
   }
 
-  const conv = db
-    .prepare('SELECT file_path FROM conversations WHERE id = ?')
-    .get(sessionId) as { file_path: string } | undefined;
-  if (!conv) return null;
+  const filePath = await getSessionFilePath(userId, sessionId);
+  if (!filePath) return null;
 
-  const p = path.join(
-    path.dirname(conv.file_path),
-    `${agent.conversation_id}.jsonl`,
-  );
+  const p = path.join(path.dirname(filePath), `${agent.conversationId}.jsonl`);
   return fs.existsSync(p) ? p : null;
 }
 
-function computeFailedToolCategories(
+async function computeFailedToolCategories(
+  userId: string,
   session: Session,
-): Array<{ category: string; count: number; agentIds: string[] }> {
+): Promise<Array<{ category: string; count: number; agentIds: string[] }>> {
   const categoryMap = new Map<
     string,
     { count: number; agentIds: Set<string> }
@@ -258,7 +261,7 @@ function computeFailedToolCategories(
   for (const agent of session.agents) {
     if ((agent.errorToolCount ?? 0) === 0) continue;
 
-    const convPath = resolveAgentJsonlPath(agent.id, session.id);
+    const convPath = await resolveAgentJsonlPath(userId, agent.id, session.id);
     if (!convPath) continue;
 
     try {

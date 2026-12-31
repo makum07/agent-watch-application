@@ -1,12 +1,12 @@
-import { getDatabase } from '@/lib/db/database';
+import { and, eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { userPreferences } from '@/lib/db/schema/settings';
 
-export interface CustomSourceEntry {
-  id: string;
-  label: string;
-  path: string;
-}
+// Settings each user changes in the app, kept in Postgres per user
+// (ADR-0009). Settings that describe this machine (its data source folders)
+// are in local-settings.ts.
 
-interface UserPreferences {
+export interface UserPreferences {
   alwaysResumeWorkspace: boolean;
   defaultLayoutPreset: string;
   sidebarWidth: number;
@@ -15,7 +15,6 @@ interface UserPreferences {
   alertCostThreshold: number;
   alertDurationThresholdHours: number;
   teamsWebhookUrl: string;
-  customSources: CustomSourceEntry[];
 }
 
 const DEFAULTS: UserPreferences = {
@@ -27,53 +26,49 @@ const DEFAULTS: UserPreferences = {
   alertCostThreshold: 5,
   alertDurationThresholdHours: 0,
   teamsWebhookUrl: '',
-  customSources: [],
 };
 
-export function getPreferences(): UserPreferences {
-  const db = getDatabase();
-  const rows = db.prepare('SELECT key, value FROM user_preferences').all() as {
-    key: string;
-    value: string;
-  }[];
+export function isPreferenceKey(key: string): key is keyof UserPreferences {
+  return Object.hasOwn(DEFAULTS, key);
+}
 
-  const prefs = { ...DEFAULTS };
+/** Every preference, with the default for any the user has not set. */
+export async function getPreferences(userId: string): Promise<UserPreferences> {
+  const rows = await getDb()
+    .select()
+    .from(userPreferences)
+    .where(eq(userPreferences.userId, userId));
+  const prefs: Record<string, unknown> = { ...DEFAULTS };
   for (const row of rows) {
-    try {
-      (prefs as Record<string, unknown>)[row.key] = JSON.parse(row.value);
-    } catch {
-      (prefs as Record<string, unknown>)[row.key] = row.value;
-    }
+    if (isPreferenceKey(row.key)) prefs[row.key] = row.value;
   }
-
-  return prefs;
+  return prefs as unknown as UserPreferences;
 }
 
-export function getPreference<K extends keyof UserPreferences>(
+export async function getPreference<K extends keyof UserPreferences>(
+  userId: string,
   key: K,
-): UserPreferences[K] {
-  const db = getDatabase();
-  const row = db
-    .prepare('SELECT value FROM user_preferences WHERE key = ?')
-    .get(key) as { value: string } | undefined;
-
-  if (!row) return DEFAULTS[key];
-
-  try {
-    return JSON.parse(row.value) as UserPreferences[K];
-  } catch {
-    return row.value as UserPreferences[K];
-  }
+): Promise<UserPreferences[K]> {
+  const [row] = await getDb()
+    .select({ value: userPreferences.value })
+    .from(userPreferences)
+    .where(
+      and(eq(userPreferences.userId, userId), eq(userPreferences.key, key)),
+    );
+  return row ? (row.value as UserPreferences[K]) : DEFAULTS[key];
 }
 
-export function setPreference<K extends keyof UserPreferences>(
+export async function setPreference<K extends keyof UserPreferences>(
+  userId: string,
   key: K,
   value: UserPreferences[K],
-): void {
-  const db = getDatabase();
-  db.prepare(
-    `
-    INSERT OR REPLACE INTO user_preferences (key, value, updated_at) VALUES (?, ?, ?)
-  `,
-  ).run(key, JSON.stringify(value), Date.now());
+): Promise<void> {
+  const updatedAt = Date.now();
+  await getDb()
+    .insert(userPreferences)
+    .values({ userId, key, value, updatedAt })
+    .onConflictDoUpdate({
+      target: [userPreferences.userId, userPreferences.key],
+      set: { value, updatedAt },
+    });
 }

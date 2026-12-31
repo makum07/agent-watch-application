@@ -1,3 +1,4 @@
+import { AccountMenu } from '@/features/auth/components/account-menu';
 import { SkillsDashboard } from '@/features/skills/components/skills-dashboard';
 import { SourceSwitcher } from '@/features/sources/components/source-switcher';
 import { SessionSearch } from '@/features/sessions/components/session-search';
@@ -9,7 +10,12 @@ export default async function SkillsPage() {
   const sourceId = (await cookies()).get('aw-source')?.value ?? '';
   return (
     <SkillsDashboard
-      sourceSwitcher={<SourceSwitcher initialSourceId={sourceId} />}
+      navbarRight={
+        <>
+          <SourceSwitcher initialSourceId={sourceId} />
+          <AccountMenu />
+        </>
+      }
       search={<SessionSearch />}
     />
   );

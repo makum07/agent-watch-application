@@ -1,8 +1,20 @@
 import path from 'path';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
-import type Database from 'better-sqlite3';
-import { getDatabase } from '@/lib/db/database';
+import { and, asc, desc, eq, inArray, max, sql } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { executionAnalysisCycles } from '@/lib/db/schema/analysis';
+import {
+  feedbackItems as feedbackItemsTable,
+  improvementCycles as improvementCyclesTable,
+} from '@/lib/db/schema/feedback';
+import {
+  agents as agentsTable,
+  artifacts as artifactsTable,
+} from '@/lib/db/schema/sessions';
+import { ownsSession } from '@/lib/db/ownership';
+import { stripNul } from '@/lib/db/write-helpers';
+import { getSessionFilePath } from '@/lib/services/session-ingester';
 import { computeExecutionFacts } from '@/lib/services/execution-facts';
 import {
   parseJsonlFile,
@@ -12,120 +24,128 @@ import {
 import { readCwdFromJsonl } from '@/lib/parser/session-cwd';
 import { getWslDistro } from '@/lib/sources';
 import type { PromptToolCall } from './analysis-prompt';
-import type { ExecutionAnalysisCycle } from '@/types/analytics';
+import type {
+  ExecutionAnalysisCycle,
+  ExecutionEnhancementOpportunity,
+  ExecutionFinding,
+  ExecutionOutcomeFinding,
+} from '@/types/analytics';
+import type { StreamEntry } from '@/types/feedback';
 
-interface DbCycle {
-  id: string;
-  session_id: string;
-  cycle_number: number;
-  analysis_prompt: string;
-  analysis_response: string | null;
-  execution_findings: string | null;
-  outcome_findings: string | null;
-  enhancement_opportunities: string | null;
-  status: string;
-  stream_entries: string | null;
-  model: string | null;
-  cli_session_id: string | null;
-  created_at: number;
-  completed_at: number | null;
-}
+type CycleRow = typeof executionAnalysisCycles.$inferSelect;
 
-export function mapCycle(row: DbCycle): ExecutionAnalysisCycle {
+export function mapCycle(row: CycleRow): ExecutionAnalysisCycle {
   return {
     id: row.id,
-    sessionId: row.session_id,
-    cycleNumber: row.cycle_number,
-    analysisPrompt: row.analysis_prompt,
-    analysisResponse: row.analysis_response,
-    executionFindings: row.execution_findings
-      ? JSON.parse(row.execution_findings)
-      : null,
-    outcomeFindings: row.outcome_findings
-      ? JSON.parse(row.outcome_findings)
-      : null,
-    enhancementOpportunities: row.enhancement_opportunities
-      ? JSON.parse(row.enhancement_opportunities)
-      : null,
+    sessionId: row.sessionId,
+    cycleNumber: row.cycleNumber,
+    analysisPrompt: row.analysisPrompt,
+    analysisResponse: row.analysisResponse,
+    executionFindings:
+      (row.executionFindings as ExecutionFinding[] | null) ?? null,
+    outcomeFindings:
+      (row.outcomeFindings as ExecutionOutcomeFinding[] | null) ?? null,
+    enhancementOpportunities:
+      (row.enhancementOpportunities as
+        ExecutionEnhancementOpportunity[] | null) ?? null,
     status: row.status as ExecutionAnalysisCycle['status'],
-    streamEntries: row.stream_entries ? JSON.parse(row.stream_entries) : null,
+    streamEntries: (row.streamEntries as StreamEntry[] | null) ?? null,
     model: row.model || null,
-    cliSessionId: row.cli_session_id || null,
-    createdAt: new Date(row.created_at).toISOString(),
-    completedAt: row.completed_at
-      ? new Date(row.completed_at).toISOString()
+    cliSessionId: row.cliSessionId || null,
+    createdAt: new Date(row.createdAt).toISOString(),
+    completedAt: row.completedAt
+      ? new Date(row.completedAt).toISOString()
       : null,
   };
 }
 
-/** A session's analysis cycles, newest first. */
-export function listAnalysisCycles(
-  db: Database.Database,
-  sessionId: string,
-): ExecutionAnalysisCycle[] {
-  const cycles = db
-    .prepare(
-      'SELECT * FROM execution_analysis_cycles WHERE session_id = ? ORDER BY created_at DESC',
-    )
-    .all(sessionId) as DbCycle[];
-  return cycles.map(mapCycle);
+/** The condition "this cycle is `userId`'s, on this session". */
+function ownCycles(userId: string, sessionId: string) {
+  return and(
+    eq(executionAnalysisCycles.userId, userId),
+    eq(executionAnalysisCycles.sessionId, sessionId),
+  );
 }
 
-/** Records a new cycle in the 'analyzing' state, numbered after the session's last one. */
-export function createAnalysisCycle(
-  db: Database.Database,
+function inSession(userId: string, sessionId: string, cycleId: string) {
+  return and(
+    eq(executionAnalysisCycles.id, cycleId),
+    ownCycles(userId, sessionId),
+  );
+}
+
+/** The user's analysis cycles of a session, newest first. */
+export async function listAnalysisCycles(
+  userId: string,
+  sessionId: string,
+): Promise<ExecutionAnalysisCycle[]> {
+  const rows = await getDb()
+    .select()
+    .from(executionAnalysisCycles)
+    .where(ownCycles(userId, sessionId))
+    .orderBy(desc(executionAnalysisCycles.createdAt));
+  return rows.map(mapCycle);
+}
+
+/**
+ * Records a new cycle in the 'analyzing' state, numbered after the session's
+ * last one. A per-session lock around the number and the insert keeps two
+ * analyses started at once from sharing a number. Returns null when the
+ * session is not `userId`'s.
+ */
+export async function createAnalysisCycle(
+  userId: string,
   sessionId: string,
   prompt: string,
-): ExecutionAnalysisCycle {
-  const row = db
-    .prepare(
-      'SELECT MAX(cycle_number) as n FROM execution_analysis_cycles WHERE session_id = ?',
-    )
-    .get(sessionId) as { n: number | null };
-  const cycleNumber = (row?.n ?? 0) + 1;
-
-  const cycleId = randomUUID();
-  const now = Date.now();
-
-  db.prepare(
-    `
-      INSERT INTO execution_analysis_cycles
-        (id, session_id, cycle_number, analysis_prompt, status, created_at)
-      VALUES (?, ?, ?, ?, 'analyzing', ?)
-    `,
-  ).run(cycleId, sessionId, cycleNumber, prompt, now);
-
-  const cycle = db
-    .prepare('SELECT * FROM execution_analysis_cycles WHERE id = ?')
-    .get(cycleId) as DbCycle;
-  return mapCycle(cycle);
+): Promise<ExecutionAnalysisCycle | null> {
+  if (!(await ownsSession(userId, sessionId))) return null;
+  return getDb().transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`analysis-cycle:${sessionId}`}))`,
+    );
+    const [last] = await tx
+      .select({ n: max(executionAnalysisCycles.cycleNumber) })
+      .from(executionAnalysisCycles)
+      .where(ownCycles(userId, sessionId));
+    const [row] = await tx
+      .insert(executionAnalysisCycles)
+      .values({
+        id: randomUUID(),
+        userId,
+        sessionId,
+        cycleNumber: (last?.n ?? 0) + 1,
+        analysisPrompt: stripNul(prompt),
+        status: 'analyzing',
+        createdAt: Date.now(),
+      })
+      .returning();
+    return mapCycle(row);
+  });
 }
 
-/** Returns false when the session has no cycle with this id. */
-export function deleteAnalysisCycle(
-  db: Database.Database,
+/** Returns false when the user has no cycle with this id on the session. */
+export async function deleteAnalysisCycle(
+  userId: string,
   sessionId: string,
   cycleId: string,
-): boolean {
-  const result = db
-    .prepare(
-      'DELETE FROM execution_analysis_cycles WHERE id = ? AND session_id = ?',
-    )
-    .run(cycleId, sessionId);
-  return result.changes > 0;
+): Promise<boolean> {
+  const deleted = await getDb()
+    .delete(executionAnalysisCycles)
+    .where(inSession(userId, sessionId, cycleId))
+    .returning({ id: executionAnalysisCycles.id });
+  return deleted.length > 0;
 }
 
-/** The cycle's status, or null when the session has no cycle with this id. */
-export function getAnalysisCycleStatus(
-  db: Database.Database,
+/** The cycle's status, or null when the user has no cycle with this id on the session. */
+export async function getAnalysisCycleStatus(
+  userId: string,
   sessionId: string,
   cycleId: string,
-): string | null {
-  const cycle = db
-    .prepare(
-      'SELECT status FROM execution_analysis_cycles WHERE id = ? AND session_id = ?',
-    )
-    .get(cycleId, sessionId) as { status: string } | undefined;
+): Promise<string | null> {
+  const [cycle] = await getDb()
+    .select({ status: executionAnalysisCycles.status })
+    .from(executionAnalysisCycles)
+    .where(inSession(userId, sessionId, cycleId));
   return cycle?.status ?? null;
 }
 
@@ -142,62 +162,86 @@ function statJsonl(
   }
 }
 
-export function buildPromptData(
+/**
+ * Everything the analysis prompt says about a session, from the user's own
+ * feedback, improvement cycles and earlier analyses only; null when the
+ * session is not `userId`'s.
+ */
+export async function buildPromptData(
+  userId: string,
   sessionId: string,
   session: import('@/types/session').Session,
-  db: ReturnType<typeof getDatabase>,
   sourceId?: string,
 ) {
-  const conv = db
-    .prepare('SELECT file_path FROM conversations WHERE id = ?')
-    .get(sessionId) as { file_path: string } | undefined;
+  if (!(await ownsSession(userId, sessionId))) return null;
+  const sessionFilePath = await getSessionFilePath(userId, sessionId);
   let projectDir = session.project;
-  if (conv) {
-    const cwdFromHeader = readCwdFromJsonl(conv.file_path);
+  if (sessionFilePath) {
+    const cwdFromHeader = readCwdFromJsonl(sessionFilePath);
     if (cwdFromHeader) {
       projectDir = cwdFromHeader;
     } else {
-      const metaDir = path.dirname(conv.file_path);
+      const metaDir = path.dirname(sessionFilePath);
       const dirName = path.basename(metaDir);
       projectDir = decodeProjectPath(dirName);
     }
   }
 
+  const agentIds = session.agents.map((a) => a.id);
+  const recordedPaths = new Map(
+    agentIds.length > 0
+      ? (
+          await getDb()
+            .select({ id: agentsTable.id, jsonlPath: agentsTable.jsonlPath })
+            .from(agentsTable)
+            .where(inArray(agentsTable.id, agentIds))
+        ).map((r) => [r.id, r.jsonlPath])
+      : [],
+  );
   const agentJsonlPaths = new Map<string, string>();
   for (const agent of session.agents) {
-    const row = db
-      .prepare('SELECT jsonl_path FROM agents WHERE id = ?')
-      .get(agent.id) as { jsonl_path: string | null } | undefined;
-    if (row?.jsonl_path) {
-      agentJsonlPaths.set(agent.id, row.jsonl_path);
-    } else if (conv) {
+    const jsonlPath = recordedPaths.get(agent.id);
+    if (jsonlPath) {
+      agentJsonlPaths.set(agent.id, jsonlPath);
+    } else if (sessionFilePath) {
       const fallback = path.join(
-        path.dirname(conv.file_path),
+        path.dirname(sessionFilePath),
         `${agent.conversationId || agent.id}.jsonl`,
       );
       agentJsonlPaths.set(agent.id, fallback);
     }
   }
 
-  const feedbackItems = db
-    .prepare(
-      'SELECT * FROM feedback_items WHERE session_id = ? ORDER BY created_at ASC',
+  const db = getDb();
+  const feedbackItems = await db
+    .select()
+    .from(feedbackItemsTable)
+    .where(
+      and(
+        eq(feedbackItemsTable.userId, userId),
+        eq(feedbackItemsTable.sessionId, sessionId),
+      ),
     )
-    .all(sessionId) as Array<Record<string, unknown>>;
+    .orderBy(asc(feedbackItemsTable.createdAt));
 
-  const artifacts = db
-    .prepare(
-      'SELECT * FROM artifacts WHERE session_id = ? ORDER BY timestamp ASC',
+  const artifacts = await db
+    .select()
+    .from(artifactsTable)
+    .where(eq(artifactsTable.sessionId, sessionId))
+    .orderBy(asc(artifactsTable.timestamp));
+
+  const improvementCycles = await db
+    .select()
+    .from(improvementCyclesTable)
+    .where(
+      and(
+        eq(improvementCyclesTable.userId, userId),
+        eq(improvementCyclesTable.sessionId, sessionId),
+      ),
     )
-    .all(sessionId) as Array<Record<string, unknown>>;
+    .orderBy(asc(improvementCyclesTable.cycleNumber));
 
-  const improvementCycles = db
-    .prepare(
-      'SELECT * FROM improvement_cycles WHERE session_id = ? ORDER BY cycle_number ASC',
-    )
-    .all(sessionId) as Array<Record<string, unknown>>;
-
-  const facts = computeExecutionFacts(session);
+  const facts = await computeExecutionFacts(userId, session);
 
   // Load full tool call timeline for every agent + collect skill definition paths
   const agentToolTimelines = new Map<string, PromptToolCall[]>();
@@ -308,25 +352,25 @@ export function buildPromptData(
   // row is inserted, so this only ever contains earlier runs. Lets the
   // prompt trace whether a previous recommendation held instead of
   // re-deriving it blind on every re-run.
-  const priorCycleRows = db
-    .prepare(
-      'SELECT cycle_number, status, execution_findings, created_at FROM execution_analysis_cycles WHERE session_id = ? ORDER BY cycle_number ASC',
-    )
-    .all(sessionId) as Array<{
-    cycle_number: number;
-    status: string;
-    execution_findings: string | null;
-    created_at: number;
-  }>;
+  const priorCycleRows = await db
+    .select({
+      cycleNumber: executionAnalysisCycles.cycleNumber,
+      status: executionAnalysisCycles.status,
+      executionFindings: executionAnalysisCycles.executionFindings,
+      createdAt: executionAnalysisCycles.createdAt,
+    })
+    .from(executionAnalysisCycles)
+    .where(ownCycles(userId, sessionId))
+    .orderBy(asc(executionAnalysisCycles.cycleNumber));
   const priorExecutionAnalyses =
     priorCycleRows.length > 0
       ? priorCycleRows.map((c) => ({
-          cycleNumber: c.cycle_number,
-          createdAt: new Date(c.created_at).toISOString(),
-          status: c.status,
-          executionFindings: c.execution_findings
-            ? JSON.parse(c.execution_findings)
-            : null,
+          cycleNumber: c.cycleNumber,
+          createdAt: new Date(c.createdAt).toISOString(),
+          status: c.status as string,
+          executionFindings:
+            (c.executionFindings as
+              { severity: string; title: string }[] | null) ?? null,
         }))
       : undefined;
 

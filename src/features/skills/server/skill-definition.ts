@@ -1,6 +1,10 @@
 import path from 'path';
 import fs from 'fs';
-import { getDatabase } from '@/lib/db/database';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { sessionOwnedBy } from '@/lib/db/ownership';
+import { conversations } from '@/lib/db/schema/sessions';
+import { skillExecutions } from '@/lib/db/schema/skills';
 import {
   getClaudeProjectsDir,
   listProjectDirs,
@@ -58,27 +62,22 @@ export function resolveSkillProjectCwd(
 // from the JSONL of every session that has executed this skill and pass them
 // back via `--add-dir` — otherwise Edit/Write on the real definition file is
 // blocked by Claude Code's workspace boundary regardless of hook approval.
-export function resolveExternalSkillDirs(
+// Only the user's own sessions are read (ADR-0009).
+export async function resolveExternalSkillDirs(
+  userId: string,
   skillId: string,
   cwd: string,
-  sourceId?: string,
-): string[] {
+): Promise<string[]> {
   try {
-    const db = getDatabase(sourceId);
-    const sessionIds = db
-      .prepare(
-        'SELECT DISTINCT session_id FROM skill_executions WHERE skill_id = ?',
+    const rows = await getDb()
+      .selectDistinct({ filePath: conversations.filePath })
+      .from(skillExecutions)
+      .innerJoin(
+        conversations,
+        sessionOwnedBy(userId, skillExecutions.sessionId),
       )
-      .all(skillId) as Array<{ session_id: string }>;
-
-    const jsonlPaths: string[] = [];
-    for (const { session_id } of sessionIds) {
-      const conv = db
-        .prepare('SELECT file_path FROM conversations WHERE id = ?')
-        .get(session_id) as { file_path: string } | undefined;
-      if (conv?.file_path) jsonlPaths.push(conv.file_path);
-    }
-
+      .where(eq(skillExecutions.skillId, skillId));
+    const jsonlPaths = rows.map((r) => r.filePath).filter(Boolean);
     return findExternalSkillDirsForSessions(jsonlPaths, cwd);
   } catch {
     return [];
