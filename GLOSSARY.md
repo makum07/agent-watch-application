@@ -108,6 +108,12 @@ _Avoid_: dashboard, session page
 One resizable region of a workspace that holds tabs (agent detail, timeline, artifacts, analytics).
 _Avoid_: panel, window
 
+### Storage
+
+**Migration**:
+One numbered SQL file in `db/migrations/` that changes the database schema, applied once and in order, and never edited after it is merged. `0000_baseline` is the first one (see `docs/database.md`).
+_Avoid_: schema version, upgrade script
+
 ## Flagged ambiguities
 
 - The `conversations` table stores **sessions** (one row per root conversation); its name predates the Session term.

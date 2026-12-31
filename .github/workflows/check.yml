@@ -17,6 +17,44 @@ jobs:
       - run: npm ci
       - run: npm run check
 
+  # Migrations against a real Postgres, the same major version as docker-compose.yml.
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: agentwatch
+          POSTGRES_PASSWORD: agentwatch
+          POSTGRES_DB: agentwatch
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U agentwatch -d agentwatch"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://agentwatch:agentwatch@localhost:5433/agentwatch
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Every schema change has a migration
+        run: |
+          npx drizzle-kit generate --name schema-drift
+          if [ -n "$(git status --porcelain -- db/migrations)" ]; then
+            echo "::error::The schema in src/lib/db/schema differs from db/migrations. Run 'npm run db:generate -- --name <change>' and commit the migration."
+            git status --porcelain -- db/migrations
+            exit 1
+          fi
+      - run: npm run db:check
+      - run: npm run db:migrate
+      - name: Migrating again applies nothing
+        run: npm run db:migrate
+      - run: npm run db:status
+
   e2e:
     runs-on: ubuntu-latest
     steps:

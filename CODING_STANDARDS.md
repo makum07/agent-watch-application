@@ -47,9 +47,13 @@ Client code calls AgentWatch's own routes the bulletproof-react way:
 - Server settings come from `env` in `src/config/env.ts`, which validates them with zod at startup. Add a new setting to its schema and to `.env.local.example`; never read `process.env` directly for app settings.
 - Build page links with `paths` from `src/config/paths.ts`.
 
+## Database
+
+The schema lives in `src/lib/db/schema/` and changes only through a new migration in `db/migrations/`, generated with `npm run db:generate -- --name <change>`. Never edit a merged migration. `docs/database.md` explains the steps and the rules.
+
 ## Server and client
 
-- Code that touches the file system, SQLite, child processes or the WebSocket server is **server-only**: `src/config/env.ts`; in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
+- Code that touches the file system, SQLite, Postgres, child processes or the WebSocket server is **server-only**: `src/config/env.ts`; in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
 - Route handlers stay thin: read the request, call a service, and return `NextResponse.json`. Business logic belongs in a service, where it can be tested without HTTP.
 - A route handler reports failure as `{ error }` with a 4xx or 5xx status.
 

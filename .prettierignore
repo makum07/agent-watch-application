@@ -19,3 +19,4 @@ eslint-suppressions.json
 # Prose and images keep their authors' formatting
 *.md
 UI screenshots/
+db/migrations/

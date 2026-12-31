@@ -1,0 +1,107 @@
+# The database
+
+AgentWatch is moving from one SQLite file per data source to one Postgres database (ADR-0007). Until the queries are ported (epic B1-E2), the app still runs on SQLite. The Postgres schema and its migrations are already in place.
+
+The app connects through a single setting, `DATABASE_URL`. Locally it points at Postgres in Docker; in the cloud it points at the managed database. Nothing else changes between the two.
+
+## Where things are
+
+| What | Where |
+|---|---|
+| The schema: one TypeScript file per area | `src/lib/db/schema/` |
+| The migrations: numbered SQL files, applied in order | `db/migrations/` |
+| drizzle-kit's record of the schema after each migration (generated, never edit by hand) | `db/migrations/meta/` |
+| Which migrations a database has applied | the `drizzle.__drizzle_migrations` table in that database |
+| The connection | `src/lib/db/client.ts` |
+| Local Postgres | `docker-compose.yml` |
+
+## Running Postgres locally
+
+You need Docker Desktop running.
+
+```bash
+npm run db:up        # start Postgres on localhost:5433
+npm run db:migrate   # apply the migrations
+npm run db:status    # list the migrations and whether each is applied
+```
+
+Add this line to `.env.local` (it is also in `.env.local.example`):
+
+```env
+DATABASE_URL=postgres://agentwatch:agentwatch@localhost:5433/agentwatch
+```
+
+The port is 5433, not Postgres's usual 5432, so it does not clash with a Postgres installed on your machine. Set `POSTGRES_PORT` to change it, and change `DATABASE_URL` to match.
+
+`npm run db:down` stops the container and keeps the data. `docker compose down -v` deletes the data too, so the next `db:migrate` starts from an empty database.
+
+## Using the cloud database
+
+Set `DATABASE_URL` to the cloud database's connection string, then run `npm run db:status` and `npm run db:migrate` against it.
+
+Migrations are applied on purpose, by whoever deploys, never by the app when it starts. Many laptops will connect to the same database, and a laptop running a newer branch must not change the schema for everyone else.
+
+## Changing the schema
+
+Every change to the database goes through a migration, so the history of the schema is the list of files in `db/migrations/`, in order.
+
+1. Change the tables in `src/lib/db/schema/`.
+2. Generate the migration, with a name that says what changes:
+   ```bash
+   npm run db:generate -- --name add_owner_columns
+   ```
+   If drizzle-kit asks whether a column was renamed or replaced, answer carefully: a rename keeps the data, a replacement drops it.
+3. Read the generated SQL file. It is what will run on the cloud database.
+4. Run `npm run db:migrate` and `npm run db:status` locally.
+5. Commit the schema change, the SQL file and the `meta/` changes in the same pull request.
+
+For a change the schema cannot express, such as filling a new column from existing data, generate an empty migration and write the SQL yourself:
+
+```bash
+npm run db:generate -- --custom --name backfill_project_ids
+```
+
+### Rules
+
+- **Never edit or delete a migration once it is merged.** A database that already applied it keeps the old SQL, and `db:status` reports the file as `changed`. To undo or fix a change, add a new migration.
+- **One change per migration.** A small, well-named file is easier to review and easier to understand later.
+- **Keep the schema and the migrations in step.** CI regenerates the migrations from the schema and fails if anything is missing.
+
+### When another migration is merged before yours
+
+drizzle-kit numbers migrations in the order they are generated, and only applies migrations newer than the newest one a database has. If someone merges a migration while yours is still in review:
+
+1. Delete your unmerged migration with `npx drizzle-kit drop` (it removes the SQL file and its `meta/` entries).
+2. Merge `cloud-agentwatch` into your branch.
+3. Generate your migration again.
+
+Do the same when `meta/_journal.json` has a merge conflict. If you forget, `db:status` reports your migration as `out-of-order` instead of letting it be skipped silently.
+
+## What `db:status` reports
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `applied` | The database has this migration, with the same SQL as the file. | Nothing. |
+| `pending` | Not applied yet. | `npm run db:migrate` |
+| `changed` | Applied, but the file was edited afterwards. | Restore the file and put the change in a new migration. |
+| `out-of-order` | Not applied, and older than the newest applied migration, so `db:migrate` would skip it. | Regenerate it (see above). |
+| `unknown` | Applied from a branch that has a migration this branch does not. | Merge that branch's migration in before migrating. |
+
+`db:status` exits with an error for the last three.
+
+## How the Postgres schema differs from the SQLite one
+
+The first migration, `0000_baseline`, creates today's tables in their final shape, replacing the twenty or so SQLite schema steps and repairs in `src/lib/db/database.ts`. There is no data to move: the Postgres database starts empty.
+
+- **One database for every data source.** Tables that lived in a per-source file carry a `source_id` column instead: `conversations`, `session_history`, `skills` and `project_context_files`. The other tables belong to one of these through a session or skill id. Preferences and threshold alerts are app-wide.
+- **Real types.**
+  - Flags are `boolean`, not `0` and `1`.
+  - JSON values are `jsonb`, not text.
+  - Times stay epoch milliseconds (`bigint`), so the code can keep using `Date.now()`.
+- **Search.** SQLite's FTS5 tables are replaced:
+  - `session_history.search_vector` (title, summary, project and tags) replaces `session_history_fts`.
+  - The `message_search` table replaces `message_fts`.
+  - Both use Postgres full-text search with no stemming, like FTS5's default.
+- **Dropped.**
+  - `digest_runs`: nothing reads or writes it.
+  - `schema_version`: Drizzle's migrations table replaces it.

@@ -13,6 +13,8 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3456),
   /** The default data source's `.claude` folder; falls back to `~/.claude`. */
   CLAUDE_HOME: z.string().optional(),
+  /** Postgres connection string, e.g. the Docker database from docker-compose.yml (ADR-0007). */
+  DATABASE_URL: z.url().optional(),
   /** Database file for the default data source; others sit beside it as `agentwatch-<sourceId>.db`. */
   CLAUDE_DB_PATH: z.string().optional(),
   /** Fixed data sources, as `Label:/path,Label2:/path2`; replaces the default source when set. */
