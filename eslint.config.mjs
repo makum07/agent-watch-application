@@ -4,7 +4,7 @@ import nextTs from 'eslint-config-next/typescript';
 import prettier from 'eslint-config-prettier/flat';
 import checkFile from 'eslint-plugin-check-file';
 
-// Server-only modules: they touch the file system, SQLite or child processes.
+// Server-only modules: they touch the file system, the database or child processes.
 // Client code may import their types, never their values.
 const serverOnlyModules = [
   '@/lib/db/*',

@@ -30,7 +30,6 @@ export default defineConfig({
     env: {
       PORT: String(PORT),
       CLAUDE_HOME: path.resolve('e2e/fixtures/claude-home'),
-      CLAUDE_DB_PATH: path.resolve('e2e/.tmp/agentwatch.db'),
       DATABASE_URL,
       AGENTWATCH_DATA_DIR: path.resolve('e2e/.tmp'),
       // Keep the threshold monitor quiet during tests.

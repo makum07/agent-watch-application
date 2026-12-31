@@ -1,5 +1,5 @@
 // Gives each end-to-end run empty databases, so tests start from the fixture sessions only:
-// a fresh e2e/.tmp folder for SQLite and local settings, and a freshly migrated Postgres
+// a fresh e2e/.tmp folder for local settings, and a freshly migrated Postgres
 // database. playwright.config.ts sets DATABASE_URL to a database used only by these tests.
 import fs from 'node:fs';
 import path from 'node:path';

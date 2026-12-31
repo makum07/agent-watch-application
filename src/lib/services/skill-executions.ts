@@ -10,9 +10,8 @@ import type { SkillInvocation } from '@/types/session';
 // imports a feature.
 
 /**
- * A skill's id. Every data source keeps its own skills (as it did with one
- * SQLite file per source), so the same project and name in two sources are
- * two skills.
+ * A skill's id. Every data source keeps its own skills, so the same project
+ * and name in two sources are two skills.
  */
 export function computeSkillId(
   sourceId: string,

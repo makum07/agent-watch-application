@@ -117,7 +117,7 @@ export const timelineEvents = pgTable(
 
 /**
  * One row per session the user has seen: what the home page lists and
- * searches. `search_vector` replaces SQLite's session_history_fts table.
+ * searches, through `search_vector`.
  */
 export const sessionHistory = pgTable(
   'session_history',
@@ -144,7 +144,7 @@ export const sessionHistory = pgTable(
     notes: text(),
     sourceExists: boolean().default(true),
     lastIndexed: epochMs(),
-    // 'simple' does no stemming, like SQLite FTS5's default tokenizer did.
+    // 'simple' does no stemming, so a search matches the words as typed.
     searchVector: tsvector().generatedAlwaysAs(
       sql`to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(summary, '') || ' ' || project || ' ' || coalesce(tags::text, ''))`,
     ),
@@ -160,7 +160,7 @@ export const sessionHistory = pgTable(
 
 /**
  * The user and assistant text of every message, so a session can be found
- * by a remembered phrase. Replaces SQLite's message_fts table.
+ * by a remembered phrase.
  */
 export const messageSearch = pgTable(
   'message_search',

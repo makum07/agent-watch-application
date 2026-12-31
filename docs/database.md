@@ -1,15 +1,9 @@
 # The database
 
-AgentWatch is moving from one SQLite file per data source to one Postgres database (ADR-0007). The queries move over area by area (epic B1-E2). Until all of them have, the app uses both databases.
+AgentWatch keeps all its data in one Postgres database, and reaches it through [Drizzle](https://orm.drizzle.team) (ADR-0007). It holds two kinds of data:
 
-| Area | Database |
-|---|---|
-| Preferences and threshold alerts | Postgres |
-| Sessions: the index of agents, artifacts and timelines, session history, search and workspace layouts; the skill executions found while indexing | Postgres |
-| Feedback items, improvement cycles and execution analysis cycles | Postgres |
-| The skill registry, skill analysis cycles and context documents (the files stay under `data/`) | Postgres |
-
-Every query now uses Postgres; the SQLite code in `src/lib/db/database.ts` is unused and will be removed.
+- an index built from the `.claude` records (sessions, agents, artifacts, timelines, search), which can be rebuilt at any time;
+- data only AgentWatch has (feedback items, improvement cycles, skill analysis, threshold alerts, preferences), which cannot.
 
 The app needs Postgres to start: run the steps below once before `npm run dev:server`.
 
@@ -46,6 +40,14 @@ DATABASE_URL=postgres://agentwatch:agentwatch@localhost:5433/agentwatch
 The port is 5433, not Postgres's usual 5432, so it does not clash with a Postgres installed on your machine. Set `POSTGRES_PORT` to change it, and change `DATABASE_URL` to match.
 
 `npm run db:down` stops the container and keeps the data. `docker compose down -v` deletes the data too, so the next `db:migrate` starts from an empty database.
+
+### Starting again from an empty database
+
+```bash
+npm run db:reset
+```
+
+This erases **everything** in the database in `DATABASE_URL` and applies the migrations again, and prints how many rows it erased from each table. That includes feedback items and cycle history, which cannot be rebuilt from `.claude`; sessions are indexed again the next time you open them. It only works on a local database (`localhost`, `127.0.0.1` or `::1`) and refuses any other host, so it can never wipe the shared cloud database.
 
 ## Using the cloud database
 
@@ -103,9 +105,11 @@ Do the same when `meta/_journal.json` has a merge conflict. If you forget, `db:s
 
 `db:status` exits with an error for the last three.
 
-## How the Postgres schema differs from the SQLite one
+## How the schema differs from the old SQLite one
 
-The first migration, `0000_baseline`, creates today's tables in their final shape, replacing the twenty or so SQLite schema steps and repairs in `src/lib/db/database.ts`. There is no data to move: the Postgres database starts empty.
+Before ADR-0007, AgentWatch kept one SQLite file per data source (ADR-0003). This section is for anyone who knew that version.
+
+The first migration, `0000_baseline`, creates the tables in their final shape, replacing the twenty or so SQLite schema steps and repairs. No data was moved: the Postgres database starts empty, and old `data/*.db` files are no longer read (you can delete them).
 
 - **One database for every data source.** Tables that lived in a per-source file carry a `source_id` column instead: `conversations`, `session_history`, `skills` and `project_context_files`. The other tables belong to one of these through a session or skill id. Preferences and threshold alerts are app-wide.
 - **Real types.**

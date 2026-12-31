@@ -172,11 +172,11 @@ AgentWatch solves a different problem entirely. It is not a developer instrument
 | Layer | What it is |
 | --- | --- |
 | **Framework** | Next.js (App Router) + React, TypeScript |
-| **Data store** | SQLite (`better-sqlite3`) — a local file, no external database or server to stand up |
+| **Data store** | Postgres, through [Drizzle](https://orm.drizzle.team), with versioned migrations in `db/migrations/` — locally in Docker for now |
 | **Real-time** | WebSocket (`ws`) — pushes live analysis and approval events to the browser |
 | **Runtime** | Node.js 22+ |
 
-AgentWatch is **self-hosted** — no cloud, no account, no upload. It runs on your machine and reads your local `~/.claude` folder directly.
+AgentWatch is **self-hosted**: it runs on your machine and reads your local `~/.claude` folder directly. It needs a Postgres database, which for now runs locally in Docker; no account and no upload.
 
 ---
 
@@ -189,7 +189,7 @@ git clone https://github.com/makum07/agent-watch-application.git
 cd agent-watch-application
 ```
 
-> This branch is moving AgentWatch to Postgres and needs Docker Desktop. For the current local app without Docker, use the [v1.0.0 release](https://github.com/makum07/agent-watch-application/releases/tag/v1.0.0).
+> This branch runs AgentWatch on Postgres and needs Docker Desktop. For the current local app without Docker, use the [v1.0.0 release](https://github.com/makum07/agent-watch-application/releases/tag/v1.0.0).
 
 **Prerequisites:** Node.js 22+, npm and Docker Desktop.
 
@@ -238,13 +238,7 @@ To read from **more than one** `.claude` folder (e.g. a WSL distro or Claude Des
 
 Open [http://localhost:3456](http://localhost:3456).
 
-If you update Node.js or switch versions and see a 500 error on load, rebuild the native SQLite module:
-
-```bash
-npm run rebuild-native
-```
-
-**Reset the database** (clears the SQLite cache; sessions are re-indexed on next open):
+**Reset the database** (local databases only). This erases everything AgentWatch has stored, including feedback items and cycle history, which cannot be rebuilt from `.claude`. Sessions are indexed again the next time you open them:
 
 ```bash
 npm run db:reset
@@ -252,7 +246,7 @@ npm run db:reset
 
 ### What happens on first open
 
-The home page auto-discovers all Claude sessions from your `~/.claude/projects/` directory and lists them sorted by most recent. Click any session to open it. The first open of a session parses and indexes it — subsequent opens are served from the local SQLite cache instantly.
+The home page auto-discovers all Claude sessions from your `~/.claude/projects/` directory and lists them sorted by most recent. Click any session to open it. The first open of a session parses it and stores the index in the database, so later opens are served from there instantly.
 
 ---
 

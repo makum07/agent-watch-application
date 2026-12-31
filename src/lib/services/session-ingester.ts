@@ -592,7 +592,7 @@ async function indexSession(
       .where(eq(messageSearch.sessionId, discovered.id));
 
     // Two correlated conversations can hash to the same agent id; the last
-    // one wins, as SQLite's INSERT OR REPLACE did.
+    // one wins.
     const uniqueAgents = [
       ...new Map(agentRows.map((row) => [row.id, row])).values(),
     ];
@@ -745,8 +745,8 @@ async function buildSessionFromDb(sessionId: string): Promise<Session | null> {
 
 /**
  * The order a session's agents are listed in: the orchestrator first, then
- * by start time. SQLite returned them in insertion order, which Postgres
- * does not promise.
+ * by start time. Postgres does not promise insertion order, so queries that
+ * list agents sort by this.
  */
 export const agentIndexOrder = [
   asc(agentsTable.depth),

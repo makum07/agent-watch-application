@@ -17,8 +17,6 @@ const EnvSchema = z.object({
   DATABASE_URL: z.url().optional(),
   /** Folder for this machine's own files, such as local-settings.json; defaults to ./data. */
   AGENTWATCH_DATA_DIR: z.string().optional(),
-  /** Database file for the default data source; others sit beside it as `agentwatch-<sourceId>.db`. */
-  CLAUDE_DB_PATH: z.string().optional(),
   /** Fixed data sources, as `Label:/path,Label2:/path2`; replaces the default source when set. */
   AGENTWATCH_SOURCES: z.string().optional(),
   /** Base URL used in links inside Teams notifications. */

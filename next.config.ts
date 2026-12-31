@@ -10,8 +10,6 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
 
-  serverExternalPackages: ['better-sqlite3'],
-
   turbopack: {},
 
   experimental: {

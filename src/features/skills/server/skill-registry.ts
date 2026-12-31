@@ -98,7 +98,8 @@ export async function listSkills(
 
   // Feedback counts per skill come from every feedback item in the sessions
   // that ran it, so feedback on a skill's sub-agents counts too.
-  // Ordered by byte value, as SQLite's default collation did.
+  // Ordered by byte value, not by the server's locale, so uppercase names
+  // sort before lowercase ones.
   const rows = await rawRows(sql`
     WITH s AS (
       SELECT * FROM skills

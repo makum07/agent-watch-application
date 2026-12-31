@@ -28,4 +28,4 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR-0003 (SQLite per data source), but worth reopening because…_
+> _Contradicts ADR-0002 (custom server hosts Next.js and the WebSocket), but worth reopening because…_

@@ -28,7 +28,7 @@
     "pretest": "node scripts/check-node-version.js",
     "test": "vitest",
     "test:e2e": "playwright test",
-    "db:reset": "node -e \"const fs=require('fs');const p=require('path').join(process.cwd(),'data','agentwatch.db');[p,p+'-wal',p+'-shm'].forEach(f=>{try{fs.unlinkSync(f);console.log('Deleted',f)}catch{}});console.log('DB reset — will recreate on next request')\"",
+    "db:reset": "tsx scripts/db-reset.ts",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:generate": "drizzle-kit generate",
@@ -36,8 +36,6 @@
     "db:check": "drizzle-kit check",
     "db:status": "tsx scripts/db-status.ts",
     "pricing:sync": "tsx scripts/sync-model-pricing.ts",
-    "rebuild-native": "npm rebuild better-sqlite3",
-    "postinstall": "npm rebuild better-sqlite3",
     "prepare": "husky"
   },
   "dependencies": {
@@ -55,7 +53,6 @@
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-query-devtools": "^5.108.4",
     "@use-gesture/react": "^10.3.1",
-    "better-sqlite3": "^12.10.0",
     "chokidar": "^5.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -91,7 +88,6 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.13",
-    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",
     "@types/react": "^19",

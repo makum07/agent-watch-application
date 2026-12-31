@@ -7,7 +7,7 @@ AgentWatch reads the session records Claude Code already writes under a `.claude
 ### Recorded runs
 
 **Data Source**:
-One `.claude` folder AgentWatch reads from (the default `~/.claude`, a WSL distro's, Claude Desktop's). Each has its own SQLite database.
+One `.claude` folder AgentWatch reads from (the default `~/.claude`, a WSL distro's, Claude Desktop's). All sources share one database; the rows that belong to a source carry its id in a `source_id` column.
 _Avoid_: source path, Claude home, environment
 
 **Session**:

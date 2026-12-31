@@ -14,7 +14,7 @@ export const tsvector = customType<{ data: string }>({
 
 /**
  * The data source a row came from (see "Data Source" in GLOSSARY.md). One
- * database holds every source, so tables that used to live in a per-source
- * SQLite file carry this column instead.
+ * database holds every source, so the tables a source owns directly carry
+ * this column.
  */
 export const DEFAULT_SOURCE_ID = 'default';

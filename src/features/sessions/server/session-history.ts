@@ -183,11 +183,11 @@ export async function listSessionHistory(
     conditions.push(eq(sessionHistory.isFavorite, favorite));
   }
   if (project) {
-    // SQLite's LIKE ignored case; Postgres needs ILIKE for the same match.
+    // The project filter ignores case.
     conditions.push(ilike(sessionHistory.project, `%${project}%`));
   }
 
-  // NULLS LAST keeps SQLite's order, where NULL sorted below every value.
+  // NULLS LAST lists sessions with no creation time after every dated one.
   const orderMap = {
     lastOpened: desc(sessionHistory.lastOpened),
     created: sql`${sessionHistory.sessionCreated} desc nulls last`,

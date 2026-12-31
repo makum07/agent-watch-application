@@ -53,7 +53,7 @@ The schema lives in `src/lib/db/schema/` and changes only through a new migratio
 
 ## Server and client
 
-- Code that touches the file system, SQLite, Postgres, child processes or the WebSocket server is **server-only**: `src/config/env.ts`; in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
+- Code that touches the file system, the database, child processes or the WebSocket server is **server-only**: `src/config/env.ts`; in `src/lib/`, the `db`, `services`, `parser`, `websocket`, `api` and `hooks` folders and `sources`, `session-cost` and `pricing/pricebank`; and every feature's `server/` folder. Client code (components, a feature's `api/`, `hooks`, `store`) may import its types with `import type`, never its values. ESLint enforces this.
 - Route handlers stay thin: read the request, call a service, and return `NextResponse.json`. Business logic belongs in a service, where it can be tested without HTTP.
 - A route handler reports failure as `{ error }` with a 4xx or 5xx status.
 
@@ -78,7 +78,7 @@ Catch an error only where there is a sensible fallback, and add a comment saying
 
 Put a test next to the file it covers. Vitest runs two projects (`vitest.config.ts`):
 
-- **server** (`*.test.ts`, Node): server code, `src/lib/` and other logic, tested through exported functions. Each worker gets a temporary database and an empty `.claude` folder (`src/testing/setup-test-db.ts`), never `data/agentwatch.db` or your real sessions. For code that reads files, write real temporary files (see `src/lib/parser/jsonl-parser.test.ts`) instead of mocking `fs`.
+- **server** (`*.test.ts`, Node): server code, `src/lib/` and other logic, tested through exported functions. Each test file gets its own in-memory Postgres (PGlite) and an empty `.claude` folder (`src/testing/setup-test-db.ts`), never the Docker database or your real sessions. For code that reads files, write real temporary files (see `src/lib/parser/jsonl-parser.test.ts`) instead of mocking `fs`.
 - **ui** (`*.test.tsx`, jsdom): components and hooks, rendered with `renderApp` from `src/testing/test-utils.tsx` against MSW handlers in `src/testing/mocks/handlers/`, which mirror the routes and read an in-memory `db` reset before each test. Test what a person sees and does (Testing Library queries by role, label and text), not implementation details.
 
 End-to-end tests (`e2e/tests/`, Playwright) run the real server in headless Chromium against the fixture `.claude` folder in `e2e/fixtures/`: `npm run test:e2e`. CI runs them in a separate job.
