@@ -1,5 +1,5 @@
 import path from 'path';
-import { getPreference, setPreference } from '@/lib/services/preferences';
+import { readLocalSettings, updateLocalSettings } from '@/lib/local-settings';
 import { env } from '@/config/env';
 
 export interface SourceConfig {
@@ -27,10 +27,11 @@ function getBaseSources(): SourceConfig[] {
 }
 
 // User-added sources (e.g. a WSL distro's .claude, or a Claude Desktop data
-// dir) persisted via the Home page's source settings panel — additive on
-// top of whatever the env/Docker config already provides.
+// dir) added in the Home page's source settings panel, on top of whatever
+// the env/Docker config already provides. Kept in this machine's local
+// settings, not the shared database, because they are folders on this machine.
 export function getCustomSources(): SourceConfig[] {
-  return getPreference('customSources');
+  return readLocalSettings().customSources;
 }
 
 export function getSources(): SourceConfig[] {
@@ -65,7 +66,7 @@ export function addCustomSource(
 
   const custom = getCustomSources();
   custom.push({ id, label: trimmedLabel, path: normalizedPath });
-  setPreference('customSources', custom);
+  updateLocalSettings({ customSources: custom });
   return getSources();
 }
 
@@ -75,7 +76,7 @@ export function removeCustomSource(id: string): SourceConfig[] {
   if (next.length === custom.length) {
     throw new Error('Source not found or not removable');
   }
-  setPreference('customSources', next);
+  updateLocalSettings({ customSources: next });
   return getSources();
 }
 

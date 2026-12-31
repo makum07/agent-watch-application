@@ -1,6 +1,13 @@
 # The database
 
-AgentWatch is moving from one SQLite file per data source to one Postgres database (ADR-0007). Until the queries are ported (epic B1-E2), the app still runs on SQLite. The Postgres schema and its migrations are already in place.
+AgentWatch is moving from one SQLite file per data source to one Postgres database (ADR-0007). The queries move over area by area (epic B1-E2). Until all of them have, the app uses both databases.
+
+| Area | Database |
+|---|---|
+| Preferences and threshold alerts | Postgres |
+| Everything else (sessions, feedback, cycles, skills, workspace layouts) | SQLite, for now |
+
+The app needs Postgres to start: run the steps below once before `npm run dev:server`.
 
 The app connects through a single setting, `DATABASE_URL`. Locally it points at Postgres in Docker; in the cloud it points at the managed database. Nothing else changes between the two.
 
@@ -14,6 +21,7 @@ The app connects through a single setting, `DATABASE_URL`. Locally it points at 
 | Which migrations a database has applied | the `drizzle.__drizzle_migrations` table in that database |
 | The connection | `src/lib/db/client.ts` |
 | Local Postgres | `docker-compose.yml` |
+| Settings that describe this machine, such as its data source folders (not in the database) | `data/local-settings.json` |
 
 ## Running Postgres locally
 
@@ -39,7 +47,9 @@ The port is 5433, not Postgres's usual 5432, so it does not clash with a Postgre
 
 Set `DATABASE_URL` to the cloud database's connection string, then run `npm run db:status` and `npm run db:migrate` against it.
 
-Migrations are applied on purpose, by whoever deploys, never by the app when it starts. Many laptops will connect to the same database, and a laptop running a newer branch must not change the schema for everyone else.
+Migrations are applied on purpose, by whoever deploys, never by the app when it starts. Many laptops will connect to the same database, and a laptop running a newer branch must not change the schema for everyone else. Instead, the server checks at start-up that the database has every migration it knows, and stops with the command to run when one is missing.
+
+The folders of a machine's data sources (added in the Data Sources panel on the home page) are not stored in the database: one laptop's folders mean nothing on another. They are in `data/local-settings.json` on each machine; set `AGENTWATCH_DATA_DIR` to keep that file elsewhere.
 
 ## Changing the schema
 
@@ -105,3 +115,8 @@ The first migration, `0000_baseline`, creates today's tables in their final shap
 - **Dropped.**
   - `digest_runs`: nothing reads or writes it.
   - `schema_version`: Drizzle's migrations table replaces it.
+
+## Tests
+
+- **Unit and server tests** (`npm test`) need no Docker. Before they run, `src/testing/global-setup-postgres.ts` migrates an in-memory Postgres (PGlite) and saves it. Each test file that uses the database gets its own copy of it.
+- **End-to-end tests** (`npm run test:e2e`) use the Docker Postgres. `e2e/reset-data.mjs` drops and recreates a separate database, `agentwatch_e2e`, and applies the migrations, so they never touch your data. Set `E2E_DATABASE_URL` to use another server; the database name must end in `_e2e`.

@@ -13,7 +13,7 @@ A local Next.js app that reads Claude Code's `.claude` records and shows, review
 - Start with `npm run dev:server`. Plain `npm run dev` skips the WebSocket and background services, so live updates and edit approval silently stop working (ADR-0002).
 - `npm run db:reset` also erases feedback items and cycle history, which cannot be rebuilt from `.claude` (ADR-0003). Ask before running it.
 - After switching Node versions, run `npm run rebuild-native` for `better-sqlite3`.
-- The move to Postgres has started (ADR-0007): `npm run db:up` starts it in Docker, `npm run db:migrate` applies the migrations. Every schema change is a new migration; read `docs/database.md` before changing `src/lib/db/schema/`.
+- The move to Postgres is under way (ADR-0007), and the server needs it to start: `npm run db:up` starts it in Docker, `npm run db:migrate` applies the migrations, and `DATABASE_URL` goes in `.env.local`. Every schema change is a new migration; read `docs/database.md` before changing `src/lib/db/schema/`.
 
 ## Agent skills
 

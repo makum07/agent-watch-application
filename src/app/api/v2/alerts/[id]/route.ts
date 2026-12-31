@@ -17,7 +17,7 @@ export async function PATCH(
     );
   }
 
-  const alert = setAlertStatus(id, status);
+  const alert = await setAlertStatus(id, status);
   if (!alert) {
     return NextResponse.json({ error: 'Alert not found' }, { status: 404 });
   }

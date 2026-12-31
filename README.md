@@ -189,14 +189,26 @@ git clone https://github.com/makum07/agent-watch-application.git
 cd agent-watch-application
 ```
 
-**Prerequisites:** Node.js 22+ and npm.
+> This branch is moving AgentWatch to Postgres and needs Docker Desktop. For the current local app without Docker, use the [v1.0.0 release](https://github.com/makum07/agent-watch-application/releases/tag/v1.0.0).
+
+**Prerequisites:** Node.js 22+, npm and Docker Desktop.
 
 **Step 1 — Install and start**
 
 ```bash
 npm install
+npm run db:up        # start Postgres in Docker, on localhost:5433
+npm run db:migrate   # create its tables
 npm run dev:server
 ```
+
+Before the first start, add the database's address to `.env.local`:
+
+```env
+DATABASE_URL=postgres://agentwatch:agentwatch@localhost:5433/agentwatch
+```
+
+See [docs/database.md](docs/database.md) for how the database works.
 
 (`npm run aw` is a shorter alias for the same command.)
 

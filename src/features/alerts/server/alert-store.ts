@@ -1,95 +1,204 @@
-import { getDatabase } from '@/lib/db/database';
+import { randomUUID } from 'node:crypto';
+import { and, count, desc, eq, inArray, ne, notInArray } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { thresholdAlerts } from '@/lib/db/schema/settings';
 import type { ThresholdAlert } from '@/types/events';
 
-export function mapAlertRow(row: Record<string, unknown>): ThresholdAlert {
+// Every read and write of threshold alerts. The threshold monitor decides
+// when a session breaches a threshold; this module records it.
+
+type AlertRow = typeof thresholdAlerts.$inferSelect;
+
+export function mapAlertRow(row: AlertRow): ThresholdAlert {
   return {
-    id: row.id as string,
-    sessionId: row.session_id as string,
-    source: row.source as string,
-    project: row.project as string,
-    title: row.title as string,
-    thresholdType: row.threshold_type as 'cost' | 'duration',
-    thresholdValue: row.threshold_value as number,
-    actualValue: row.actual_value as number,
-    status: row.status as 'active' | 'resolved' | 'dismissed',
-    createdAt: row.created_at as number,
-    updatedAt: row.updated_at as number,
-    resolvedAt: (row.resolved_at as number) ?? null,
-    sessionCost: row.session_cost as number,
-    sessionTokens: row.session_tokens as number,
-    sessionDurationMs: row.session_duration_ms as number,
+    id: row.id,
+    sessionId: row.sessionId,
+    source: row.source,
+    project: row.project,
+    title: row.title,
+    thresholdType: row.thresholdType as ThresholdAlert['thresholdType'],
+    thresholdValue: row.thresholdValue,
+    actualValue: row.actualValue,
+    status: row.status as ThresholdAlert['status'],
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    resolvedAt: row.resolvedAt ?? null,
+    sessionCost: row.sessionCost,
+    sessionTokens: row.sessionTokens,
+    sessionDurationMs: row.sessionDurationMs,
   };
 }
 
-export function listAlerts(opts: {
+export async function listAlerts(opts: {
   status: string | null;
   limit: number;
   offset: number;
 }) {
-  const db = getDatabase();
+  const db = getDb();
+  const where = opts.status
+    ? eq(thresholdAlerts.status, opts.status)
+    : undefined;
 
-  let query = 'SELECT * FROM threshold_alerts';
-  const params: unknown[] = [];
+  const rows = await db
+    .select()
+    .from(thresholdAlerts)
+    .where(where)
+    .orderBy(desc(thresholdAlerts.createdAt))
+    .limit(opts.limit)
+    .offset(opts.offset);
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(thresholdAlerts)
+    .where(where);
+  const [{ activeCount }] = await db
+    .select({ activeCount: count() })
+    .from(thresholdAlerts)
+    .where(eq(thresholdAlerts.status, 'active'));
 
-  if (opts.status) {
-    query += ' WHERE status = ?';
-    params.push(opts.status);
-  }
-
-  query += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
-  params.push(opts.limit, opts.offset);
-
-  const rows = db.prepare(query).all(...params) as Record<string, unknown>[];
-  const alerts = rows.map(mapAlertRow);
-
-  let countQuery = 'SELECT COUNT(*) as count FROM threshold_alerts';
-  const countParams: unknown[] = [];
-  if (opts.status) {
-    countQuery += ' WHERE status = ?';
-    countParams.push(opts.status);
-  }
-  const total = (
-    db.prepare(countQuery).get(...countParams) as { count: number }
-  ).count;
-  const activeCount = (
-    db
-      .prepare(
-        'SELECT COUNT(*) as count FROM threshold_alerts WHERE status = ?',
-      )
-      .get('active') as { count: number }
-  ).count;
-
-  return { alerts, total, activeCount };
+  return { alerts: rows.map(mapAlertRow), total, activeCount };
 }
 
 /** Returns the updated alert, or null when no alert has this id. */
-export function setAlertStatus(
+export async function setAlertStatus(
   id: string,
   status: 'dismissed' | 'resolved',
-): ThresholdAlert | null {
-  const db = getDatabase();
+): Promise<ThresholdAlert | null> {
+  return getDb().transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        sessionId: thresholdAlerts.sessionId,
+        thresholdType: thresholdAlerts.thresholdType,
+      })
+      .from(thresholdAlerts)
+      .where(eq(thresholdAlerts.id, id));
+    if (!existing) return null;
+
+    const now = Date.now();
+    const change = { status, resolvedAt: now, updatedAt: now };
+    // Dismiss or resolve every active alert for the same session and
+    // threshold type, so no duplicate stays behind.
+    await tx
+      .update(thresholdAlerts)
+      .set(change)
+      .where(
+        and(
+          eq(thresholdAlerts.sessionId, existing.sessionId),
+          eq(thresholdAlerts.thresholdType, existing.thresholdType),
+          eq(thresholdAlerts.status, 'active'),
+        ),
+      );
+    // And the alert itself, if it was not active.
+    const [row] = await tx
+      .update(thresholdAlerts)
+      .set(change)
+      .where(
+        and(eq(thresholdAlerts.id, id), ne(thresholdAlerts.status, status)),
+      )
+      .returning();
+    if (row) return mapAlertRow(row);
+
+    const [current] = await tx
+      .select()
+      .from(thresholdAlerts)
+      .where(eq(thresholdAlerts.id, id));
+    return mapAlertRow(current);
+  });
+}
+
+export interface Breach {
+  sessionId: string;
+  source: string;
+  project: string;
+  title: string;
+  thresholdType: 'cost' | 'duration';
+  thresholdValue: number;
+  actualValue: number;
+  sessionCost: number;
+  sessionTokens: number;
+  sessionDurationMs: number;
+}
+
+export type BreachResult =
+  | { outcome: 'dismissed' }
+  | { outcome: 'created' | 'updated'; alert: ThresholdAlert };
+
+/**
+ * Records that an active session is over a threshold: creates its alert, or
+ * updates the numbers on the one already open. Returns `dismissed` when the
+ * user dismissed this session's alert, which also stops Teams notifications
+ * for it until the session ends.
+ */
+export async function recordBreach(breach: Breach): Promise<BreachResult> {
+  const db = getDb();
+  const sameAlert = and(
+    eq(thresholdAlerts.sessionId, breach.sessionId),
+    eq(thresholdAlerts.thresholdType, breach.thresholdType),
+  );
+
+  const [dismissed] = await db
+    .select({ id: thresholdAlerts.id })
+    .from(thresholdAlerts)
+    .where(and(sameAlert, eq(thresholdAlerts.status, 'dismissed')))
+    .limit(1);
+  if (dismissed) return { outcome: 'dismissed' };
+
   const now = Date.now();
+  const [updated] = await db
+    .update(thresholdAlerts)
+    .set({
+      actualValue: breach.actualValue,
+      sessionCost: breach.sessionCost,
+      sessionTokens: breach.sessionTokens,
+      sessionDurationMs: breach.sessionDurationMs,
+      updatedAt: now,
+    })
+    .where(and(sameAlert, eq(thresholdAlerts.status, 'active')))
+    .returning();
+  if (updated) return { outcome: 'updated', alert: mapAlertRow(updated) };
 
-  const existing = db
-    .prepare(
-      'SELECT id, session_id, threshold_type FROM threshold_alerts WHERE id = ?',
+  const [created] = await db
+    .insert(thresholdAlerts)
+    .values({
+      ...breach,
+      id: randomUUID(),
+      status: 'active',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  return { outcome: 'created', alert: mapAlertRow(created) };
+}
+
+/** Resolves the active alerts of sessions that are no longer running. */
+export async function resolveEndedSessionAlerts(
+  activeSessionIds: string[],
+): Promise<ThresholdAlert[]> {
+  const now = Date.now();
+  const rows = await getDb()
+    .update(thresholdAlerts)
+    .set({ status: 'resolved', resolvedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(thresholdAlerts.status, 'active'),
+        activeSessionIds.length > 0
+          ? notInArray(thresholdAlerts.sessionId, activeSessionIds)
+          : undefined,
+      ),
     )
-    .get(id) as
-    { id: string; session_id: string; threshold_type: string } | undefined;
-  if (!existing) return null;
+    .returning();
+  return rows.map(mapAlertRow);
+}
 
-  // Dismiss/resolve all active alerts for the same session+type to prevent duplicates
-  db.prepare(
-    `UPDATE threshold_alerts SET status = ?, resolved_at = ?, updated_at = ? WHERE session_id = ? AND threshold_type = ? AND status = 'active'`,
-  ).run(status, now, now, existing.session_id, existing.threshold_type);
-
-  // Also update the target alert if it wasn't active
-  db.prepare(
-    `UPDATE threshold_alerts SET status = ?, resolved_at = ?, updated_at = ? WHERE id = ? AND status != ?`,
-  ).run(status, now, now, id, status);
-
-  const row = db
-    .prepare('SELECT * FROM threshold_alerts WHERE id = ?')
-    .get(id) as Record<string, unknown>;
-  return mapAlertRow(row);
+/** Records that Teams was told about these sessions' active alerts. */
+export async function markNotifiedInTeams(sessionIds: string[]): Promise<void> {
+  if (sessionIds.length === 0) return;
+  await getDb()
+    .update(thresholdAlerts)
+    .set({ notifiedTeams: true })
+    .where(
+      and(
+        inArray(thresholdAlerts.sessionId, sessionIds),
+        eq(thresholdAlerts.status, 'active'),
+      ),
+    );
 }

@@ -110,6 +110,10 @@ _Avoid_: panel, window
 
 ### Storage
 
+**Local Settings**:
+Settings that describe one machine rather than the user, such as the folders of its data sources. Kept in `data/local-settings.json` on that machine, never in the shared database.
+_Avoid_: machine config, local preferences
+
 **Migration**:
 One numbered SQL file in `db/migrations/` that changes the database schema, applied once and in order, and never edited after it is merged. `0000_baseline` is the first one (see `docs/database.md`).
 _Avoid_: schema version, upgrade script

@@ -1,9 +1,10 @@
 import { loadEnvConfig } from '@next/env';
-import { Client } from 'pg';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
 import {
   compareMigrations,
+  readAppliedMigrations,
   readMigrationFiles,
-  type AppliedMigration,
 } from '../src/lib/db/migration-status';
 
 // `npm run db:status`: lists every migration in db/migrations and whether
@@ -19,27 +20,17 @@ async function main() {
     process.exit(1);
   }
 
-  const client = new Client({ connectionString: url });
-  await client.connect();
-  let applied: AppliedMigration[] = [];
+  const pool = new Pool({ connectionString: url });
+  let states;
   try {
-    const exists = await client.query(
-      `SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS ok`,
+    states = compareMigrations(
+      readMigrationFiles(),
+      await readAppliedMigrations(drizzle({ client: pool })),
     );
-    if (exists.rows[0].ok) {
-      const result = await client.query<{ hash: string; created_at: string }>(
-        'SELECT hash, created_at FROM drizzle.__drizzle_migrations ORDER BY created_at',
-      );
-      applied = result.rows.map((r) => ({
-        hash: r.hash,
-        createdAt: Number(r.created_at),
-      }));
-    }
   } finally {
-    await client.end();
+    await pool.end();
   }
 
-  const states = compareMigrations(readMigrationFiles(), applied);
   const { host, pathname } = new URL(url);
   console.log(`Database: ${host}${pathname}\n`);
   for (const s of states) {

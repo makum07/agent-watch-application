@@ -1,12 +1,14 @@
 import { PGlite } from '@electric-sql/pglite';
 import { getTableName, is, sql } from 'drizzle-orm';
-import { drizzle } from 'drizzle-orm/pglite';
+import { drizzle, type PgliteDatabase } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { PgTable } from 'drizzle-orm/pg-core';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   MIGRATIONS_FOLDER,
+  assertDatabaseUpToDate,
   compareMigrations,
+  readAppliedMigrations,
   readMigrationFiles,
 } from './migration-status';
 import * as analysis from './schema/analysis';
@@ -18,11 +20,12 @@ import * as skills from './schema/skills';
 // Applies db/migrations to an in-memory Postgres (PGlite), the same way
 // `npm run db:migrate` applies them to the Docker or cloud database.
 
-async function migratedDb() {
-  const db = drizzle({ client: new PGlite(), casing: 'snake_case' });
+// One database for the whole file: starting PGlite is the slow part.
+let db: PgliteDatabase;
+beforeAll(async () => {
+  db = drizzle({ client: new PGlite(), casing: 'snake_case' });
   await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
-  return db;
-}
+});
 
 const schemaTables = [analysis, feedback, sessions, settings, skills]
   .flatMap((module) => Object.values(module))
@@ -32,7 +35,6 @@ const schemaTables = [analysis, feedback, sessions, settings, skills]
 
 describe('database migrations', () => {
   it('create every table the schema defines on an empty database', async () => {
-    const db = await migratedDb();
     const result = await db.execute<{ table_name: string }>(
       sql`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`,
     );
@@ -40,7 +42,6 @@ describe('database migrations', () => {
   });
 
   it('apply nothing the second time', async () => {
-    const db = await migratedDb();
     await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
     const result = await db.execute<{ n: number }>(
       sql`SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
@@ -49,7 +50,6 @@ describe('database migrations', () => {
   });
 
   it('record hashes that db:status recognises as applied', async () => {
-    const db = await migratedDb();
     const result = await db.execute<{ hash: string; created_at: string }>(
       sql`SELECT hash, created_at FROM drizzle.__drizzle_migrations`,
     );
@@ -62,7 +62,6 @@ describe('database migrations', () => {
   });
 
   it('find sessions by a word prefix in the title, project or tags', async () => {
-    const db = await migratedDb();
     await db.insert(sessions.sessionHistory).values({
       sessionId: 's1',
       title: 'Refactor the billing service',
@@ -85,6 +84,23 @@ describe('database migrations', () => {
     expect(await find('zeron')).toEqual(['s1']);
     expect(await find('payment')).toEqual(['s1']);
     expect(await find('invoice')).toEqual([]);
+  });
+});
+
+describe('assertDatabaseUpToDate', () => {
+  it('passes when every migration is applied', async () => {
+    expect(await readAppliedMigrations(db)).toHaveLength(
+      readMigrationFiles().length,
+    );
+    await expect(assertDatabaseUpToDate(db)).resolves.toBeUndefined();
+  });
+
+  it('stops the server with the command to run when migrations are missing', async () => {
+    const db = drizzle({ client: new PGlite(), casing: 'snake_case' });
+    expect(await readAppliedMigrations(db)).toEqual([]);
+    await expect(assertDatabaseUpToDate(db)).rejects.toThrow(
+      /0000_baseline is pending.*npm run db:migrate/,
+    );
   });
 });
 

@@ -57,6 +57,18 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: agentwatch
+          POSTGRES_PASSWORD: agentwatch
+          POSTGRES_DB: agentwatch
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U agentwatch -d agentwatch"
+          --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

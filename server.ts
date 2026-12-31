@@ -6,6 +6,8 @@ import { initServices } from './src/lib/services/index';
 import { initWsServer } from './src/lib/websocket/ws-server';
 import { startThresholdMonitor } from './src/features/alerts/server/threshold-monitor';
 import { env } from './src/config/env';
+import { getDb } from './src/lib/db/client';
+import { assertDatabaseUpToDate } from './src/lib/db/migration-status';
 
 const dev = env.NODE_ENV !== 'production';
 const port = env.PORT;
@@ -14,6 +16,15 @@ const app = next({ dev, port });
 const handle = app.getRequestHandler();
 
 app.prepare().then(async () => {
+  // The server never migrates the database itself (ADR-0007), so stop here
+  // with a clear message instead of failing on the first query.
+  try {
+    await assertDatabaseUpToDate(getDb());
+  } catch (error) {
+    console.error(`> ${error instanceof Error ? error.message : error}`);
+    process.exit(1);
+  }
+
   const server = createServer((req, res) => {
     const parsedUrl = parse(req.url!, true);
     handle(req, res, parsedUrl);
@@ -65,7 +76,7 @@ app.prepare().then(async () => {
   (globalThis as Record<string, unknown>).__wss = appWss;
 
   initServices();
-  startThresholdMonitor();
+  await startThresholdMonitor();
 
   server.listen(port, () => {
     console.log(`> AgentWatch ready on http://localhost:${port}`);

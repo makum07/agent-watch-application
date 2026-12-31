@@ -63,6 +63,7 @@ data/project-attachments/
 
 # live-synced model pricing cache (runtime data — see lib/pricing/default-pricing.json for the committed baseline)
 data/model-pricing.json
+data/local-settings.json
 
 # Claude Code internals
 .claude/worktrees/

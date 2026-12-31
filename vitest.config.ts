@@ -16,6 +16,7 @@ export default defineConfig({
           name: 'server',
           environment: 'node',
           include: ['src/**/*.test.ts'],
+          globalSetup: ['src/testing/global-setup-postgres.ts'],
           setupFiles: ['src/testing/setup-test-db.ts'],
         },
       },

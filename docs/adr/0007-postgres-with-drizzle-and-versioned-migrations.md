@@ -9,8 +9,9 @@ The SQLite schema had grown as ordered `if (currentVersion < N)` blocks with ad-
 ## Consequences
 
 - The app connects through `DATABASE_URL` alone. Locally that is Postgres in Docker (`docker-compose.yml`); in the cloud, the managed database.
-- Migrations are applied by whoever deploys (`npm run db:migrate`), never by the app at startup. Many laptops share one database, so no single laptop may change its schema.
+- Migrations are applied by whoever deploys (`npm run db:migrate`), never by the app at startup. Many laptops share one database, so no single laptop may change its schema. The server only checks at startup that every migration is applied, and stops if not.
+- Settings that describe one machine, such as its data source folders, stay in a file on that machine (`data/local-settings.json`), not in the shared database.
 - drizzle-kit only applies migrations newer than the newest applied one. A migration generated on a branch before another was merged must be regenerated; `npm run db:status` flags it. Its other checks are described in `docs/database.md`.
 - CI regenerates the migrations from the schema and fails on any difference, then applies them to a real Postgres twice.
-- Tests run the migrations on PGlite, an in-memory Postgres, so they need no Docker.
-- Calls to the database become asynchronous. Until every query is ported (B1-E2-7), the app keeps running on SQLite (ADR-0003). Once porting is finished, this ADR supersedes ADR-0003 (B1-E2-11).
+- Unit and server tests run on PGlite, an in-memory Postgres, so they need no Docker; end-to-end tests use a separate database on the real Postgres.
+- Calls to the database become asynchronous. Queries move one area at a time (B1-E2-7); until all have, the rest of the app keeps running on SQLite (ADR-0003). Once porting is finished, this ADR supersedes ADR-0003 (B1-E2-11).
